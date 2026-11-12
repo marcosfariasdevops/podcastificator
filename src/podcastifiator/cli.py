@@ -50,7 +50,32 @@ def prepare(
     """Clean up audio, transcribe, and write edit.md with suggested cuts. Only stale clips are redone."""
     ep = Episode.open(episode)
     _warn(ep.prepare(log=lambda m: con.print(f"[dim]{m}[/]"), rebuild=rebuild, reset_edit=reset_edit))
-    con.print(f"edit [bold]{ep.edit_md}[/], then: [bold]podcastifiator render {episode}[/]")
+    con.print(f"edit [bold]{ep.edit_md}[/] (or [bold]podcastifiator edit {episode}[/]), then: "
+              f"[bold]podcastifiator render {episode}[/]")
+
+
+@app.command()
+def edit(
+    episode: Path,
+    port: int = typer.Option(8765, help="Local port for the page"),
+    browser: bool = typer.Option(True, help="Open the page in a browser"),
+):
+    """Pick cuts in a web page: strike words, drop or reorder clips, listen as edited. Save writes edit.md."""
+    import webbrowser
+
+    from .webui import Editor, server
+
+    editor = Editor.open(Episode.open(episode))
+    editor.state()  # a broken edit.md fails here, not in the page
+    srv = server(editor, port)
+    url = f"http://localhost:{srv.server_address[1]}/"
+    con.print(f"editing [bold]{episode}[/] at [bold]{url}[/]  (Ctrl+C to stop)")
+    if browser:
+        webbrowser.open(url)
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        con.print(f"stopped. next: [bold]podcastifiator render {episode}[/]")
 
 
 def _mmss(s: float) -> str:

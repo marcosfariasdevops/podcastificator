@@ -1,0 +1,231 @@
+<!doctype html>
+<!-- `podcastifiator edit`: edit.md as a page. Served by webui.py; state lives here until Save writes edit.md. -->
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Podcast Cut Editor</title>
+<style>
+  :root { --bg:#fafaf7; --fg:#1d1d1b; --mute:#75736d; --line:#e3e1da; --panel:#fff; --cut:#c0392b; --ok:#2f8a4e;
+          --warn:#a35a00; --now:#ffe58a; --host:#2e6fba; --guest:#c77d14; --hover:#0000000f; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#17171a; --fg:#e8e6e1; --mute:#9a978f; --line:#34343a; --panel:#202024; --cut:#ec7063; --ok:#58d68d;
+            --warn:#f5b041; --now:#6b5a12; --host:#6fa8e8; --guest:#e8a84c; --hover:#ffffff14; }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.55 system-ui, sans-serif; }
+  button { font:inherit; font-size:14px; cursor:pointer; color:var(--fg); border:1px solid var(--line); background:var(--panel); border-radius:6px; padding:3px 10px; }
+  button:hover:not(:disabled) { border-color:var(--mute); }
+  button:disabled { opacity:.45; cursor:default; }
+  button.primary { background:var(--fg); color:var(--bg); border-color:var(--fg); }
+  .mute { color:var(--mute); }
+  .wrap { max-width:840px; margin:0 auto; padding:0 16px 60px; }
+  header { position:sticky; top:0; z-index:2; background:var(--bg); padding:14px 0 10px; border-bottom:1px solid var(--line); }
+  header .top { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  header h1 { font-size:18px; margin:0; flex:1; min-width:200px; }
+  .meter { height:8px; margin-top:10px; background:var(--line); border-radius:4px; overflow:hidden; }
+  .meter > i { display:block; height:100%; background:var(--ok); }
+  .meter.over > i { background:var(--cut); }
+  .stat { font-size:13px; margin-top:4px; display:flex; gap:12px; flex-wrap:wrap; }
+  .notes { font-size:13px; color:var(--warn); margin-top:6px; }
+  .hint { font-size:12px; margin-top:4px; }
+  section { margin:16px 0; padding:10px 14px; background:var(--panel); border:1px solid var(--line); border-left:4px solid var(--spk); border-radius:8px; }
+  section.dropped { opacity:.5; }
+  section.dropped .body { display:none; }
+  section.dragover { outline:2px dashed var(--mute); outline-offset:2px; }
+  .spk-Host { --spk:var(--host); } .spk-Guest { --spk:var(--guest); } section { --spk:var(--mute); }
+  .sh { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  .grip { cursor:grab; color:var(--mute); padding:0 2px; user-select:none; }
+  .ln { position:relative; padding:2px 76px 2px 0; }
+  .ts { color:var(--mute); font-size:12px; cursor:pointer; margin-right:6px; font-variant-numeric:tabular-nums; }
+  .ts:hover { color:var(--fg); }
+  .lb { position:absolute; right:0; top:3px; font-size:12px; padding:0 6px; visibility:hidden; }
+  .ln:hover .lb { visibility:visible; }
+  .w { border-radius:3px; padding:0 1px; cursor:pointer; user-select:none; }
+  .w:hover { background:var(--hover); }
+  .w.cut { color:var(--cut); text-decoration:line-through; opacity:.65; }
+  .w.now { background:var(--now); }
+  #md { display:none; position:fixed; inset:0 0 0 auto; width:min(560px, 100vw); z-index:5; overflow:auto; background:var(--panel);
+        border-left:1px solid var(--line); padding:14px 16px; font:12px/1.45 ui-monospace, monospace; white-space:pre-wrap; }
+  #md.open { display:block; }
+  @media (max-width:600px) { .ln { padding-right:0; } .lb { display:none; } }
+</style>
+</head>
+<body>
+<div class="wrap" id="app">loading…</div>
+<pre id="md"></pre>
+<audio id="au" preload="none"></audio>
+<script>
+const S = { clips:{}, order:[], dropped:new Set(), cut:{}, preview:null, now:null, version:'', saved:'', undo:[], msg:'' };
+const fmt = t => `${Math.floor(t/60)}:${String(Math.floor(t%60)).padStart(2,'0')}`;
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const isCut = (cid, i) => S.cut[cid].has(i);
+const body = () => JSON.stringify({ version:S.version, order:S.order, dropped:[...S.dropped],
+  cut:Object.fromEntries(Object.entries(S.cut).map(([k, v]) => [k, [...v]])) });
+const snapshot = () => JSON.stringify([S.order, [...S.dropped].sort(), Object.values(S.cut).map(v => [...v].sort((a,b)=>a-b))]);
+const dirty = () => S.saved !== snapshot();
+
+// ---- changes (each one undoable) ----
+function change(fn) {
+  S.undo.push([ [...S.order], new Set(S.dropped), Object.fromEntries(Object.entries(S.cut).map(([k, v]) => [k, new Set(v)])) ]);
+  if (S.undo.length > 200) S.undo.shift();
+  fn(); S.msg = ''; changed();
+}
+function undo() {
+  const u = S.undo.pop(); if (!u) return;
+  [S.order, S.dropped, S.cut] = u; changed();
+}
+const setCut = (cid, idxs, val) => change(() => { for (const i of idxs) val ? S.cut[cid].add(i) : S.cut[cid].delete(i); });
+const toggleDrop = cid => change(() => S.dropped.has(cid) ? S.dropped.delete(cid) : S.dropped.add(cid));
+const moveTo = (cid, idx) => change(() => { S.order.splice(S.order.indexOf(cid), 1); S.order.splice(idx, 0, cid); });
+
+let pt = null;
+function changed() {
+  render();
+  clearTimeout(pt);
+  pt = setTimeout(async () => {
+    const r = await fetch('/api/preview', { method:'POST', body:body() });
+    S.preview = await r.json();
+    if (!r.ok) S.msg = S.preview.error;
+    render();
+  }, 120);
+}
+async function save() {
+  const r = await fetch('/api/save', { method:'POST', body:body() });
+  const j = await r.json();
+  if (r.ok) { S.version = j.version; S.saved = snapshot(); S.respelled = []; S.msg = 'saved edit.md (previous one kept as edit.md.bak)'; }
+  else S.msg = j.error;
+  render();
+}
+
+// ---- audio: plays a clip as edited, skipping struck words ----
+const au = document.getElementById('au');
+let playing = null;
+function playFrom(cid, t) {
+  if (au.dataset.cid !== cid) { au.src = `/audio/${cid}`; au.dataset.cid = cid; }
+  playing = cid;
+  const go = () => { au.currentTime = t; au.play(); };
+  au.readyState >= 1 ? go() : au.addEventListener('loadedmetadata', go, { once:true });
+}
+function stop() { au.pause(); playing = null; S.now = null; markNow(); }
+au.addEventListener('timeupdate', () => {
+  if (!playing) return;
+  const ws = S.clips[playing].words, t = au.currentTime;
+  let i = ws.findIndex(w => w.e > t);
+  if (i < 0) return stop();
+  if (isCut(playing, i)) {
+    let j = i; while (j < ws.length && isCut(playing, j)) j++;
+    if (j >= ws.length) return stop();
+    au.currentTime = ws[j].s; i = j;
+  }
+  S.now = { cid:playing, i }; markNow();
+});
+au.addEventListener('ended', stop);
+function markNow() {
+  document.querySelectorAll('.w.now').forEach(x => x.classList.remove('now'));
+  if (S.now) document.querySelector(`.w[data-cid="${S.now.cid}"][data-i="${S.now.i}"]`)?.classList.add('now');
+}
+
+function lines(cid) {
+  const out = []; let cur = null;
+  S.clips[cid].words.forEach((w, i) => { if (w.line !== cur) { out.push([]); cur = w.line; } out.at(-1).push(i); });
+  return out;
+}
+
+// ---- render ----
+function render() {
+  const p = S.preview, d = p?.duration ?? 0, over = S.max && d > S.max;
+  const kept = cid => p?.perClip?.[cid] ?? 0;
+  const app = document.getElementById('app'), y = scrollY;
+  app.innerHTML = `
+    <header>
+      <div class="top"><h1>${esc(S.title)}</h1>
+        <button id="undo" ${S.undo.length ? '' : 'disabled'} title="Ctrl+Z">Undo</button>
+        <button id="mdb" title="the edit.md that Save writes">edit.md</button>
+        <button id="save" class="primary" ${dirty() ? '' : 'disabled'} title="Ctrl+S">Save</button></div>
+      ${S.max ? `<div class="meter ${over ? 'over' : ''}"><i style="width:${Math.min(100, 100*d/S.max)}%"></i></div>` : ''}
+      <div class="stat"><span>${fmt(d)}${S.max ? ` of ${fmt(S.max)} max` : ''}${over ? ` <b style="color:var(--cut)">over by ${fmt(d - S.max)}</b>` : ''}</span>
+        <span class="mute">${dirty() ? 'unsaved changes' : 'saved'}</span>${S.msg ? `<span>${esc(S.msg)}</span>` : ''}</div>
+      ${S.respelled.length ? `<div class="notes">edit.md has words you corrected by hand in ${S.respelled.join(', ')}. Saving here writes the transcript's spelling back (the old file is kept as edit.md.bak).</div>` : ''}
+      ${p?.notes?.length ? `<div class="notes">${p.notes.map(esc).join('<br>')}</div>` : ''}
+      <div class="hint mute">click or drag across words to cut or restore them · click a timestamp to listen from there · drag ⠿ to reorder · Esc stops audio</div>
+    </header>
+    ${S.order.map(cid => {
+      const c = S.clips[cid], drop = S.dropped.has(cid);
+      return `<section class="spk-${esc(c.speaker)} ${drop ? 'dropped' : ''}" data-cid="${cid}">
+        <div class="sh"><span class="grip" draggable="true" data-cid="${cid}" title="drag to reorder">⠿</span>
+          <b>${esc(cid)}</b><span>${esc(c.speaker)}</span>
+          <span class="mute">${fmt(c.duration)} → ${drop ? 'dropped' : fmt(kept(cid))}</span><span style="flex:1"></span>
+          ${drop ? '' : `<button data-play="${cid}">▶ Listen as edited</button>`}
+          <button data-drop="${cid}">${drop ? 'Restore clip' : 'Drop clip'}</button></div>
+        <div class="body">${c.words.length ? lines(cid).map(idxs => `<div class="ln"><span class="ts" data-cid="${cid}" data-t="${c.words[idxs[0]].s}">[${fmt(c.words[idxs[0]].s)}]</span>${
+            idxs.map(i => `<span class="w ${isCut(cid, i) ? 'cut' : ''}" data-cid="${cid}" data-i="${i}">${esc(c.words[i].t)}</span>`).join(' ')}
+            <button class="lb" data-line="${cid}:${idxs[0]}:${idxs.at(-1)}">${idxs.every(i => isCut(cid, i)) ? 'Keep line' : 'Cut line'}</button></div>`).join('')
+          : '<p class="mute">(no speech detected)</p>'}</div>
+      </section>`;
+    }).join('')}`;
+  scrollTo(0, y); markNow();
+  const md = document.getElementById('md'); if (p) md.textContent = p.text;
+}
+
+// ---- input ----
+let paint = null;
+const range = (a, b) => Array.from({ length:Math.abs(b - a) + 1 }, (_, k) => Math.min(a, b) + k);
+document.addEventListener('mousedown', e => {
+  const w = e.target.closest('.w'); if (!w || e.button !== 0) return;
+  e.preventDefault();
+  paint = { cid:w.dataset.cid, from:+w.dataset.i, to:+w.dataset.i, val:!isCut(w.dataset.cid, +w.dataset.i) };
+  w.classList.toggle('cut', paint.val);
+});
+document.addEventListener('mouseover', e => {
+  const w = e.target.closest('.w'); if (!paint || !w || w.dataset.cid !== paint.cid) return;
+  paint.to = +w.dataset.i;
+  const sel = new Set(range(paint.from, paint.to));
+  document.querySelectorAll(`.w[data-cid="${paint.cid}"]`).forEach(x => {
+    const i = +x.dataset.i; x.classList.toggle('cut', sel.has(i) ? paint.val : isCut(paint.cid, i));
+  });
+});
+document.addEventListener('mouseup', () => {
+  if (!paint) return;
+  const p = paint; paint = null; setCut(p.cid, range(p.from, p.to), p.val);
+});
+document.addEventListener('click', e => {
+  const t = e.target.closest('button,.ts'); if (!t) return;
+  if (t.id === 'save') save();
+  if (t.id === 'undo') undo();
+  if (t.id === 'mdb') document.getElementById('md').classList.toggle('open');
+  if (t.dataset.drop) toggleDrop(t.dataset.drop);
+  if (t.dataset.play) playFrom(t.dataset.play, 0);
+  if (t.classList.contains('ts')) playFrom(t.dataset.cid, +t.dataset.t);
+  if (t.dataset.line) {
+    const [cid, a, b] = t.dataset.line.split(':'), idxs = range(+a, +b);
+    setCut(cid, idxs, !idxs.every(i => isCut(cid, i)));
+  }
+});
+document.addEventListener('dragstart', e => { if (e.target.classList?.contains('grip')) e.dataTransfer.setData('text/plain', e.target.dataset.cid); });
+document.addEventListener('dragover', e => { const s = e.target.closest?.('section'); if (s) { e.preventDefault(); s.classList.add('dragover'); } });
+document.addEventListener('dragleave', e => e.target.closest?.('section')?.classList.remove('dragover'));
+document.addEventListener('drop', e => {
+  const s = e.target.closest?.('section'), cid = e.dataTransfer.getData('text/plain');
+  if (!s || !S.clips[cid]) return;
+  e.preventDefault();
+  if (cid !== s.dataset.cid) moveTo(cid, S.order.indexOf(s.dataset.cid)); else render();
+});
+document.addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); if (dirty()) save(); }
+  else if ((e.ctrlKey || e.metaKey) && e.key === 'z') { e.preventDefault(); undo(); }
+  else if (e.key === 'Escape') stop();
+});
+addEventListener('beforeunload', e => { if (dirty()) e.preventDefault(); });
+
+(async () => {
+  const d = await (await fetch('/api/state')).json();
+  Object.assign(S, { title:d.title, max:d.maxDuration, clips:d.clips, order:d.order, dropped:new Set(d.dropped),
+                     version:d.version, respelled:d.respelled });
+  for (const cid of Object.keys(d.clips)) S.cut[cid] = new Set(d.cut[cid] || []);
+  S.saved = snapshot();
+  changed();
+})();
+</script>
+</body>
+</html>
