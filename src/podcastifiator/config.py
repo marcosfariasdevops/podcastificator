@@ -20,6 +20,7 @@ DEFAULTS: dict = {
     "vocabulary": "",
     "clip_pattern": r"^(?P<order>\d+(?:\.\d+)*)_(?P<speaker>[^.]+)$",
     "speakers": {},
+    "speaker_rules": [],
     "chains": {"voice": ["highpass=f=80", "afftdn=nf=-25:tn=1", "loudnorm=I=-18:TP=-2:LRA=7"]},
     "edit": {"gap": 0.35, "max_pause": 0.9, "pad": 0.06, "autocut_phrases": [], "edge_window": 8},
     "output": {
@@ -84,6 +85,14 @@ class CheckSettings:
 
 
 @dataclass(frozen=True)
+class SpeakerRule:
+    speaker: str
+    codec: str | None = None
+    handler: str | None = None
+    default: bool = False
+
+
+@dataclass(frozen=True)
 class Format:
     path: Path
     name: str
@@ -97,6 +106,19 @@ class Format:
     output: OutputSettings
     transcription: TranscriptionSettings
     check: CheckSettings
+    speaker_rules: tuple[SpeakerRule, ...] = ()
+
+    def guess_speaker(self, p) -> str | None:
+        """Speaker of the first speaker_rules entry that matches probe `p` (.codec, .handler), else None."""
+        for r in self.speaker_rules:
+            if r.default:
+                return r.speaker
+            if r.codec is not None and (p.codec is None or p.codec.lower() != r.codec.lower()):
+                continue
+            if r.handler is not None and (p.handler is None or r.handler.lower() not in p.handler.lower()):
+                continue
+            return r.speaker
+        return None
 
     def chain_for(self, speaker: str) -> list[str]:
         return self.chains[self.speakers.get(speaker, "voice")]
@@ -112,6 +134,35 @@ def _merge(base: dict, over: dict, where: str) -> dict:
         else:
             out[k] = v
     return out
+
+
+def _speaker_rules(raw) -> tuple[SpeakerRule, ...]:
+    if not isinstance(raw, list):
+        raise FormatError("speaker_rules must be a list")
+    rules = []
+    for i, item in enumerate(raw):
+        w = f"speaker_rules[{i}]: "
+        if not isinstance(item, dict):
+            raise FormatError(w + "must be a mapping")
+        for k in item:
+            if k not in ("codec", "handler", "speaker", "default"):
+                raise FormatError(w + f"unknown key {k!r}")
+        for k, v in item.items():
+            if not isinstance(v, str) or not v.strip():
+                raise FormatError(w + f"{k} must be a non-empty string")
+        if "default" in item:
+            if len(item) > 1:
+                raise FormatError(w + "default must stand alone")
+            if i != len(raw) - 1:
+                raise FormatError(w + "default must be the last rule")
+            rules.append(SpeakerRule(item["default"], default=True))
+            continue
+        if "speaker" not in item:
+            raise FormatError(w + "needs a speaker")
+        if "codec" not in item and "handler" not in item:
+            raise FormatError(w + "needs codec or handler")
+        rules.append(SpeakerRule(item["speaker"], item.get("codec"), item.get("handler")))
+    return tuple(rules)
 
 
 def _build(path: Path, d: dict) -> Format:
@@ -169,7 +220,7 @@ def _build(path: Path, d: dict) -> Format:
         vocabulary=d["vocabulary"] or "", clip_re=clip_re, chains=d["chains"], speakers=speakers,
         edit=edit, output=output,
         transcription=TranscriptionSettings(d["transcription"]["model"], d["transcription"]["compute_type"]),
-        check=check,
+        check=check, speaker_rules=_speaker_rules(d["speaker_rules"]),
     )
 
 
