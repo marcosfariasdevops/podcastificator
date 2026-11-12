@@ -1,4 +1,8 @@
-"""Show format: everything that differs between podcasts lives in a YAML file under formats/."""
+"""Show format: everything that differs between podcasts lives in a YAML file under formats/.
+
+A format is merged over DEFAULTS and checked when it loads, so a misspelled key or a bad value fails
+before any audio is touched.
+"""
 
 from __future__ import annotations
 
@@ -10,6 +14,7 @@ from pathlib import Path
 import yaml
 
 DEFAULTS: dict = {
+    "name": None,  # falls back to the file name
     "language": "pt",
     "max_duration": None,
     "vocabulary": "",
@@ -23,39 +28,127 @@ DEFAULTS: dict = {
     },
     "transcription": {"model": "small", "compute_type": "int8"},
 }
+FREE_FORM = {"speakers", "chains"}  # user-named keys inside these maps
+
+# ffmpeg encoder arguments per output format.
+CODECS = {
+    "mp3": lambda o: ["-c:a", "libmp3lame", "-b:a", o.bitrate],
+    "m4a": lambda o: ["-c:a", "aac", "-b:a", o.bitrate],
+    "wav": lambda o: ["-c:a", "pcm_s16le"],
+}
 
 FORMATS_DIR = Path(__file__).resolve().parents[2] / "formats"
 
 
-def _merge(base: dict, over: dict) -> dict:
+class FormatError(ValueError):
+    pass
+
+
+@dataclass(frozen=True)
+class EditSettings:
+    gap: float               # silence between clips (s)
+    max_pause: float         # longer pauses inside a clip are shortened to this
+    pad: float               # breathing room around every cut (s)
+    autocut_phrases: tuple[str, ...]
+    edge_window: float       # suggested cuts only within this many seconds of a clip edge
+
+
+@dataclass(frozen=True)
+class OutputSettings:
+    format: str
+    bitrate: str
+    sample_rate: int
+    channels: int
+    loudness: float          # LUFS
+    intro: Path | None
+    outro: Path | None
+
+    @property
+    def codec_args(self) -> list[str]:
+        return CODECS[self.format](self)
+
+
+@dataclass(frozen=True)
+class TranscriptionSettings:
+    model: str
+    compute_type: str
+
+
+@dataclass(frozen=True)
+class Format:
+    path: Path
+    name: str
+    language: str
+    max_duration: float | None
+    vocabulary: str
+    clip_re: re.Pattern
+    chains: dict[str, list[str]]
+    speakers: dict[str, str]  # speaker -> chain name
+    edit: EditSettings
+    output: OutputSettings
+    transcription: TranscriptionSettings
+
+    def chain_for(self, speaker: str) -> list[str]:
+        return self.chains[self.speakers.get(speaker, "voice")]
+
+
+def _merge(base: dict, over: dict, where: str) -> dict:
     out = copy.deepcopy(base)
     for k, v in (over or {}).items():
-        out[k] = _merge(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else v
+        if k not in base and where.rstrip(".") not in FREE_FORM:
+            raise FormatError(f"unknown key {where}{k!s} (known: {', '.join(base)})")
+        if isinstance(v, dict) and isinstance(out.get(k), dict):
+            out[k] = _merge(out[k], v, f"{where}{k}.")
+        else:
+            out[k] = v
     return out
 
 
-@dataclass
-class Format:
-    path: Path
-    data: dict
+def _build(path: Path, d: dict) -> Format:
+    try:
+        clip_re = re.compile(d["clip_pattern"])
+    except re.error as e:
+        raise FormatError(f"clip_pattern is not a valid regex: {e}") from None
+    if not {"order", "speaker"} <= set(clip_re.groupindex):
+        raise FormatError("clip_pattern needs named groups (?P<order>...) and (?P<speaker>...)")
 
-    @property
-    def name(self) -> str:
-        return self.data["name"]
+    speakers = {}
+    for spk, cfg in (d["speakers"] or {}).items():
+        chain = (cfg or {}).get("chain", "voice")
+        if chain not in d["chains"]:
+            raise FormatError(f"speakers.{spk}.chain: no chain named {chain!r} (chains: {', '.join(d['chains'])})")
+        speakers[spk] = chain
+    if "voice" not in d["chains"]:
+        raise FormatError("chains needs a 'voice' chain (used for speakers not listed under speakers)")
 
-    @property
-    def clip_re(self) -> re.Pattern:
-        return re.compile(self.data["clip_pattern"])
+    o = d["output"]
+    if o["format"] not in CODECS:
+        raise FormatError(f"output.format {o['format']!r} not supported (use {', '.join(CODECS)})")
+    resolve = lambda rel: (path.parent / rel).resolve() if rel else None  # noqa: E731
+    output = OutputSettings(o["format"], str(o["bitrate"]), int(o["sample_rate"]), int(o["channels"]),
+                            float(o["loudness"]), resolve(o["intro"]), resolve(o["outro"]))
+    for which, p in (("intro", output.intro), ("outro", output.outro)):
+        if p and not p.exists():
+            raise FormatError(f"output.{which}: {p} does not exist")
 
-    def chain_for(self, speaker: str) -> list[str]:
-        spk = self.data["speakers"].get(speaker) or {}
-        return self.data["chains"][spk.get("chain", "voice")]
+    e = d["edit"]
+    for k in ("gap", "max_pause", "pad", "edge_window"):
+        if not isinstance(e[k], (int, float)) or e[k] < 0:
+            raise FormatError(f"edit.{k} must be a number >= 0, got {e[k]!r}")
+    for pat in e["autocut_phrases"]:
+        try:
+            re.compile(pat)
+        except re.error as err:
+            raise FormatError(f"edit.autocut_phrases: {pat!r} is not a valid regex: {err}") from None
+    edit = EditSettings(float(e["gap"]), float(e["max_pause"]), float(e["pad"]),
+                        tuple(e["autocut_phrases"]), float(e["edge_window"]))
 
-    def resolve(self, rel: str | None) -> Path | None:
-        return None if not rel else (self.path.parent / rel).resolve()
-
-    def __getitem__(self, key):
-        return self.data[key]
+    return Format(
+        path=path, name=d["name"] or path.stem, language=d["language"], max_duration=d["max_duration"],
+        vocabulary=d["vocabulary"] or "", clip_re=clip_re, chains=d["chains"], speakers=speakers,
+        edit=edit, output=output,
+        transcription=TranscriptionSettings(d["transcription"]["model"], d["transcription"]["compute_type"]),
+    )
 
 
 def load_format(name_or_path: str | Path) -> Format:
@@ -65,4 +158,7 @@ def load_format(name_or_path: str | Path) -> Format:
     if not p.exists():
         known = ", ".join(f.stem for f in FORMATS_DIR.glob("*.yaml"))
         raise FileNotFoundError(f"format {name_or_path!r} not found (known: {known})")
-    return Format(p.resolve(), _merge(DEFAULTS, yaml.safe_load(p.read_text())))
+    try:
+        return _build(p.resolve(), _merge(DEFAULTS, yaml.safe_load(p.read_text()), ""))
+    except FormatError as e:
+        raise FormatError(f"format {p.name}: {e}") from None

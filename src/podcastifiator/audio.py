@@ -9,6 +9,8 @@ from pathlib import Path
 import numpy as np
 import static_ffmpeg
 
+from .config import OutputSettings
+
 static_ffmpeg.add_paths(weak=True)  # use system ffmpeg if present, else the bundled static build
 
 SR = 44100  # internal working rate
@@ -49,9 +51,9 @@ def save_wav(x: np.ndarray, dst: Path, sr: int = SR) -> None:
         raise RuntimeError(p.stderr.decode(errors="replace"))
 
 
-def master(src: Path, dst: Path, out: dict) -> None:
+def master(src: Path, dst: Path, out: OutputSettings) -> None:
     """Two-pass loudnorm to the target LUFS, then encode."""
-    target = f"I={out['loudness']}:TP=-1.5:LRA=11"
+    target = f"I={out.loudness}:TP=-1.5:LRA=11"
     stats = subprocess.run(
         ["ffmpeg", "-hide_banner", "-nostdin", "-i", str(src), "-af", f"loudnorm={target}:print_format=json",
          "-f", "null", "-"], capture_output=True, text=True,
@@ -60,8 +62,5 @@ def master(src: Path, dst: Path, out: dict) -> None:
     second = (f"loudnorm={target}:measured_I={m['input_i']}:measured_TP={m['input_tp']}"
               f":measured_LRA={m['input_lra']}:measured_thresh={m['input_thresh']}"
               f":offset={m['target_offset']}:linear=true")
-    codec = {"mp3": ["-c:a", "libmp3lame", "-b:a", out["bitrate"]],
-             "m4a": ["-c:a", "aac", "-b:a", out["bitrate"]],
-             "wav": ["-c:a", "pcm_s16le"]}[out["format"]]
-    run(["-y", "-i", str(src), "-af", second, "-ar", str(out["sample_rate"]), "-ac", str(out["channels"]),
-         *codec, str(dst)])
+    run(["-y", "-i", str(src), "-af", second, "-ar", str(out.sample_rate), "-ac", str(out.channels),
+         *out.codec_args, str(dst)])

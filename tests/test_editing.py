@@ -1,12 +1,39 @@
-from podcastifiator import autocut, editdoc, render
+"""Edit.md in, cut list out: what the listener will hear."""
+
+from pathlib import Path
+
+from podcastifiator import autocut, editdoc
+from podcastifiator.config import EditSettings
+from podcastifiator.cutlist import Source, plan
 from podcastifiator.transcribe import Word
+
+EDIT = EditSettings(gap=0.35, max_pause=0.9, pad=0.06, autocut_phrases=(), edge_window=8)
+PHRASES = [r"vou (come[cç]ar|gravar)( (o|a))?( (primeiro|pr[oó]ximo))? ?([aá]udio)?"]
 
 
 def words(text, line_every=100):
     return [Word(i * 0.5, i * 0.5 + 0.4, " " + t, i // line_every) for i, t in enumerate(text.split())]
 
 
-PHRASES = [r"vou (come[cç]ar|gravar)( (o|a))?( (primeiro|pr[oó]ximo))? ?([aá]udio)?"]
+def clip(cid, text):
+    w = words(text)
+    return Source(Path(f"{cid}.wav"), w[-1].end + 0.5, w)
+
+
+def doc(clips: dict[str, Source], strike=None):
+    strike = strike or {}
+    return editdoc.write("T", [(cid, "Host", s.words, strike.get(cid, set())) for cid, s in clips.items()])
+
+
+def heard(cut, clips):
+    """Per piece: (clip id, the words whose middle falls inside a kept span)."""
+    by_path = {s.path: (cid, s.words) for cid, s in clips.items()}
+    out = []
+    for p in cut.pieces:
+        cid, ws = by_path[p.source]
+        out.append((cid, " ".join(w.text.strip() for w in ws
+                                  if any(a <= (w.start + w.end) / 2 <= b for a, b in p.spans))))
+    return out
 
 
 def test_autocut_marks_production_talk_at_clip_start():
@@ -19,33 +46,57 @@ def test_autocut_ignores_phrase_in_the_middle_of_a_long_clip():
     assert autocut.suggest(w, PHRASES, edge_window=8) == set()
 
 
-def test_roundtrip_untouched_doc_keeps_everything_except_strikes():
-    w = words("vou começar agora bom dia a todos")
-    doc = editdoc.write("T", [("004", "Guest", w, {0, 1, 2})])
-    assert "~~vou começar agora~~" in doc
-    (e,) = editdoc.read(doc, {"004": w})
-    assert e.keep == [3, 4, 5, 6]
+def test_untouched_doc_keeps_everything_except_strikes():
+    c = {"004": clip("004", "vou começar agora bom dia a todos")}
+    md = doc(c, {"004": {0, 1, 2}})
+    assert "~~vou começar agora~~" in md
+    cut = plan(md, c, EDIT)
+    assert heard(cut, c) == [("004", "bom dia a todos")]
+    assert cut.notes == ()
 
 
 def test_deleting_words_cuts_them_and_typo_fix_keeps_audio():
-    w = words("bom dia quiter hoje é um ótimo dia")
-    doc = editdoc.write("T", [("001", "Host", w, set())])
-    doc = doc.replace("quiter", "Cuité").replace("hoje é um ", "")
-    (e,) = editdoc.read(doc, {"001": w})
-    assert e.keep == [0, 1, 2, 6, 7]
+    c = {"001": clip("001", "bom dia quiter hoje é um ótimo dia")}
+    md = doc(c).replace("quiter", "Cuité").replace("hoje é um ", "")
+    assert heard(plan(md, c, EDIT), c) == [("001", "bom dia quiter ótimo dia")]
 
 
 def test_section_order_and_removal():
-    a, b, c = words("um dois"), words("três quatro"), words("cinco")
-    doc = editdoc.write("T", [("001", "Host", a, set()), ("002", "Guest", b, set()), ("003", "Host", c, set())])
-    s1, s2, s3 = doc.split("\n## ")[1:]
-    doc = doc.split("\n## ")[0] + "\n## " + s3 + "\n## " + s1        # 003 first, 002 dropped
-    assert [e.clip_id for e in editdoc.read(doc, {"001": a, "002": b, "003": c})] == ["003", "001"]
+    c = {"001": clip("001", "um dois"), "002": clip("002", "três quatro"), "003": clip("003", "cinco")}
+    head, s1, s2, s3 = doc(c).split("\n## ")
+    cut = plan(head + "\n## " + s3 + "\n## " + s1, c, EDIT)     # 003 first, 002 dropped
+    assert heard(cut, c) == [("003", "cinco"), ("001", "um dois")]
 
 
-def test_spans_shorten_long_pauses_and_skip_cut_words():
+def test_long_pauses_shrink_and_spans_never_bleed_into_cut_words():
     w = [Word(0.0, 0.5, "a", 0), Word(0.6, 1.0, "b", 0), Word(5.0, 5.5, "c", 0), Word(5.6, 6.0, "d", 0)]
-    sp = render.spans(w, [0, 1, 2], pad=0.05, max_pause=0.8, clip_len=7.0)
-    assert len(sp) == 2
-    assert sum(b - a for a, b in sp) < 2.5                       # 4 s pause shrank
-    assert sp[-1][1] <= 5.6                                      # never bleeds into cut word "d"
+    c = {"001": Source(Path("001.wav"), 7.0, w)}
+    cut = plan(doc(c).replace(" d\n", "\n"), c, EditSettings(0.35, 0.8, 0.05, (), 8))
+    (piece,) = cut.pieces
+    assert piece.duration < 2.5                                  # 4 s pause shrank
+    assert piece.spans[-1][1] <= 5.6                             # never bleeds into cut word "d"
+
+
+def test_duration_counts_gaps_and_bookends_and_flags_overrun():
+    c = {"001": clip("001", "um dois"), "002": clip("002", "três")}
+    intro, outro = Source(Path("intro.mp3"), 10.0), Source(Path("outro.mp3"), 5.0)
+    cut = plan(doc(c), c, EDIT, intro=intro, outro=outro, max_duration=15)
+    assert [p.source.name for p in cut.pieces] == ["intro.mp3", "001.wav", "002.wav", "outro.mp3"]
+    assert abs(cut.duration - (15.0 + sum(p.duration for p in cut.pieces[1:3]) + 3 * EDIT.gap)) < 1e-9
+    assert any(n.startswith("OVER max duration") for n in cut.notes)
+
+
+def test_retranscribed_clip_and_new_clip_are_flagged():
+    c = {"001": clip("001", "bom dia a todos")}
+    md = doc(c)
+    later = {"001": clip("001", "bom dia a todas"), "002": clip("002", "novo")}
+    notes = plan(md, later, EDIT).notes
+    assert any("001: transcript changed" in n for n in notes)
+    assert any("clip 002 is not in edit.md" in n for n in notes)
+
+
+def test_edit_md_without_stamps_still_works_silently():
+    c = {"001": clip("001", "bom dia")}
+    md = "\n".join(line for line in doc(c).splitlines() if "transcripts:" not in line)
+    cut = plan(md, c, EDIT)
+    assert heard(cut, c) == [("001", "bom dia")] and cut.notes == ()

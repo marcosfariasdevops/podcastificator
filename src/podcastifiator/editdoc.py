@@ -11,6 +11,7 @@ Editing rules, also printed at the top of the file:
 from __future__ import annotations
 
 import difflib
+import hashlib
 import re
 from dataclasses import dataclass
 
@@ -27,6 +28,12 @@ EDIT THIS FILE, then run `podcastifiator render`.
 SECTION_RE = re.compile(r"^##\s+(\S+)", re.M)
 STAMP_RE = re.compile(r"^\s*\[\d+:\d\d\]\s*", re.M)
 STRIKE_RE = re.compile(r"~~.*?~~", re.S)
+STAMPS_RE = re.compile(r"<!-- transcripts: (.*?) -->")
+
+
+def fingerprint(words: list[Word]) -> str:
+    """Identifies one transcript; edit.md records it per clip so a re-transcription is noticed."""
+    return hashlib.sha256(repr([(w.start, w.end, w.text) for w in words]).encode()).hexdigest()[:10]
 
 
 def tok(s: str) -> str:
@@ -39,7 +46,8 @@ def _stamp(t: float) -> str:
 
 def write(title: str, clips: list[tuple[str, str, list[Word], set[int]]]) -> str:
     """clips: (clip_id, speaker, words, indices_to_strike)."""
-    out = [f"# {title}\n", HEADER]
+    stamps = " ".join(f"{cid}={fingerprint(words)}" for cid, _, words, _ in clips)
+    out = [f"# {title}\n", HEADER, f"<!-- transcripts: {stamps} -->\n"]
     for cid, speaker, words, strike in clips:
         dur = words[-1].end if words else 0
         out.append(f"\n## {cid} · {speaker} · {int(dur // 60)}:{int(dur % 60):02d}\n")
@@ -88,9 +96,15 @@ class ClipEdit:
     notes: list[str]
 
 
-def read(text: str, words_by_clip: dict[str, list[Word]]) -> list[ClipEdit]:
-    """Sections in document order; each lists the word indices the user kept."""
-    edits = []
+def read(text: str, words_by_clip: dict[str, list[Word]]) -> tuple[list[ClipEdit], list[str]]:
+    """Sections in document order, each with the word indices the user kept, plus document-wide notes."""
+    edits, notes = [], []
+    m = STAMPS_RE.search(text)  # absent in edit.md files written before stamps existed
+    stamps = dict(kv.split("=", 1) for kv in m[1].split()) if m else None
+    for cid in words_by_clip:
+        if stamps is not None and cid not in stamps:
+            notes.append(f"clip {cid} is not in edit.md (added after it was written); add a '## {cid}' "
+                         "section by hand or regenerate with `prepare --reset-edit`")
     heads = list(SECTION_RE.finditer(text))
     for n, h in enumerate(heads):
         cid = h[1]
@@ -102,8 +116,10 @@ def read(text: str, words_by_clip: dict[str, list[Word]]) -> list[ClipEdit]:
         body = body.split("\n", 1)[1] if "\n" in body else ""   # drop rest of header line
         edited = [t for t in (tok(x) for x in body.split()) if t]
         orig_words = words_by_clip[cid]
+        if stamps and cid in stamps and stamps[cid] != fingerprint(orig_words):
+            notes.append(f"{cid}: transcript changed since edit.md was written; check that section's cuts")
         orig = [tok(w.text) for w in orig_words]
-        keep, notes = [], []
+        keep, cnotes = [], []
         sm = difflib.SequenceMatcher(None, orig, edited, autojunk=False)
         for op, a0, a1, b0, b1 in sm.get_opcodes():
             if op == "equal" or (op == "replace" and a1 - a0 == b1 - b0):
@@ -112,8 +128,8 @@ def read(text: str, words_by_clip: dict[str, list[Word]]) -> list[ClipEdit]:
                 kept, extra = _fuzzy(orig[a0:a1], edited[b0:b1])
                 keep += [a0 + k for k in kept]
                 if extra:
-                    notes.append(f"{cid}: text with no audio ignored: {' '.join(extra)!r}")
+                    cnotes.append(f"{cid}: text with no audio ignored: {' '.join(extra)!r}")
             elif op == "insert":
-                notes.append(f"{cid}: text with no audio ignored: {' '.join(edited[b0:b1])!r}")
-        edits.append(ClipEdit(cid, [i for i in keep if orig[i]], notes))
-    return edits
+                cnotes.append(f"{cid}: text with no audio ignored: {' '.join(edited[b0:b1])!r}")
+        edits.append(ClipEdit(cid, [i for i in keep if orig[i]], cnotes))
+    return edits, notes

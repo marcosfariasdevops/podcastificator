@@ -22,7 +22,7 @@ def formats():
     """List show formats in formats/."""
     for f in sorted(FORMATS_DIR.glob("*.yaml")):
         fmt = load_format(f)
-        con.print(f"[bold]{f.stem}[/]  {fmt.name}  max {fmt['max_duration']}s")
+        con.print(f"[bold]{f.stem}[/]  {fmt.name}  max {fmt.max_duration}s")
 
 
 @app.command()
@@ -42,20 +42,39 @@ def new(
 
 
 @app.command()
-def prepare(episode: Path, force: bool = typer.Option(False, help="Redo enhance/transcribe and overwrite edit.md")):
-    """Clean up audio, transcribe, and write edit.md with suggested cuts."""
+def prepare(
+    episode: Path,
+    rebuild: bool = typer.Option(False, help="Redo enhance/transcribe even for clips that are up to date"),
+    reset_edit: bool = typer.Option(False, help="Overwrite edit.md with a fresh transcript (loses your edits)"),
+):
+    """Clean up audio, transcribe, and write edit.md with suggested cuts. Only stale clips are redone."""
     ep = Episode.open(episode)
-    _warn(ep.prepare(log=lambda m: con.print(f"[dim]{m}[/]"), force=force))
+    _warn(ep.prepare(log=lambda m: con.print(f"[dim]{m}[/]"), rebuild=rebuild, reset_edit=reset_edit))
     con.print(f"edit [bold]{ep.edit_md}[/], then: [bold]podcastifiator render {episode}[/]")
 
 
+def _mmss(s: float) -> str:
+    return f"{int(s // 60)}:{int(s % 60):02d}"
+
+
 @app.command()
-def render(episode: Path, out: Path = typer.Option(None, help="Output file")):
+def render(
+    episode: Path,
+    out: Path = typer.Option(None, help="Output file"),
+    dry_run: bool = typer.Option(False, help="Only show what edit.md keeps and the episode length"),
+):
     """Apply edit.md and write the finished episode."""
     ep = Episode.open(episode)
+    if dry_run:
+        cut = ep.plan()
+        for p in cut.pieces:
+            con.print(f"  {p.source.name:<24} {len(p.spans):>3} spans  {_mmss(p.duration)}")
+        _warn(cut.notes)
+        con.print(f"total {_mmss(cut.duration)}")
+        return
     path, dur, notes = ep.render(out, log=lambda m: con.print(f"[dim]{m}[/]"))
     _warn(notes)
-    con.print(f"[green]wrote {path}[/]  {int(dur // 60)}:{int(dur % 60):02d}")
+    con.print(f"[green]wrote {path}[/]  {_mmss(dur)}")
 
 
 def main():
