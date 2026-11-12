@@ -119,6 +119,18 @@ def test_http_api(editor, tmp_path):
         st = json.load(urllib.request.urlopen(base + "/api/state"))
         assert st["order"] == ["001", "002", "003"] and st["clips"]["002"]["words"][0]["t"] == "três"
         assert b"<title>" in urllib.request.urlopen(base + "/").read()
+        for path in ("/api/state", "/api/save"):                       # DNS rebinding: another site's name
+            req = urllib.request.Request(base + path, b"{}" if "save" in path else None, headers={"Host": "evil.example"})
+            with pytest.raises(urllib.error.HTTPError) as e:
+                urllib.request.urlopen(req)
+            assert e.value.code == 403
+        for rng in ("bytes=5000-", "bytes=-99999"):
+            try:
+                with urllib.request.urlopen(urllib.request.Request(base + "/audio/001", headers={"Range": rng})) as r:
+                    status, n = r.status, len(r.read())
+            except urllib.error.HTTPError as e:
+                status, n = e.code, 0
+            assert (status, n) == ((416, 0) if rng == "bytes=5000-" else (206, 1024))
 
         req = urllib.request.Request(base + "/audio/001", headers={"Range": "bytes=10-19"})
         with urllib.request.urlopen(req) as r:

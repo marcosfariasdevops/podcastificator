@@ -41,8 +41,8 @@ def tok(s: str) -> str:
     return norm(s).replace("?", "")
 
 
-def _stamp(t: float) -> str:
-    return f"[{int(t // 60)}:{int(t % 60):02d}]"
+def mmss(t: float) -> str:
+    return f"{int(t // 60)}:{int(t % 60):02d}"
 
 
 def _comment_text(s: str) -> str:
@@ -65,7 +65,7 @@ def write(title: str, clips: list[tuple[str, str, list[Word], set[int]]], droppe
             continue
         dur = words[-1].end if words else 0
         why = f" <!-- order: {_comment_text(provenance[cid])} -->" if cid in provenance else ""
-        out.append(f"\n## {cid} · {speaker} · {int(dur // 60)}:{int(dur % 60):02d}{why}\n")
+        out.append(f"\n## {cid} · {speaker} · {mmss(dur)}{why}\n")
         if not words:
             out.append("(no speech detected)\n")
             continue
@@ -87,7 +87,7 @@ def write(title: str, clips: list[tuple[str, str, list[Word], set[int]]], droppe
                 parts.append(words[i].text.strip())
             if run:
                 parts.append(f"~~{' '.join(run)}~~")
-            out.append(f"{_stamp(words[idxs[0]].start)} {' '.join(parts)}\n")
+            out.append(f"[{mmss(words[idxs[0]].start)}] {' '.join(parts)}\n")
     return "".join(out)
 
 

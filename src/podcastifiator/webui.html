@@ -157,13 +157,16 @@ const setCut = (cid, idxs, val) => change(() => { for (const i of idxs) val ? S.
 const toggleDrop = cid => change(() => S.dropped.has(cid) ? S.dropped.delete(cid) : S.dropped.add(cid));
 const moveTo = (cid, idx) => change(() => { S.order.splice(S.order.indexOf(cid), 1); S.order.splice(idx, 0, cid); });
 
-let pt = null;
+let pt = null, asked = 0;   // asked: number of the latest preview request; older answers are dropped
 function changed() {
   render();
   clearTimeout(pt);
   pt = setTimeout(async () => {
+    const n = ++asked;
     const r = await fetch('/api/preview', { method:'POST', body:body() });
-    S.preview = await r.json();
+    const j = await r.json();
+    if (n !== asked) return;
+    S.preview = j;
     if (!r.ok) S.msg = S.preview.error;
     render();
   }, 120);

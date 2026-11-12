@@ -56,13 +56,10 @@ class Editor:
     @classmethod
     def open(cls, ep) -> "Editor":
         """Raises StaleClip if a clip needs `prepare` first."""
-        store = ep.prepared()
-        ready = [store.get(c, build=False) for c in ep.clips()[0]]
-        o = ep.fmt.output
-        bookend = lambda p: Source(p, audio.duration(p)) if p else None  # noqa: E731
-        return cls(ep.edit_md, ep.title, {p.clip.id: p.clip.speaker for p in ready},
-                   {p.clip.id: Source(p.wav, p.duration, p.words) for p in ready}, ep.fmt.edit,
-                   bookend(o.intro), bookend(o.outro), ep.fmt.max_duration, ep.out, ep.auto_order)
+        clips, intro, outro = ep.sources()
+        return cls(ep.edit_md, ep.title, {cid: spk for cid, (spk, _) in clips.items()},
+                   {cid: s for cid, (_, s) in clips.items()}, ep.fmt.edit,
+                   intro, outro, ep.fmt.max_duration, ep.out, ep.auto_order)
 
     def _text(self) -> str:
         return self.edit_md.read_text() if self.edit_md.exists() else ""
@@ -209,7 +206,17 @@ def _handler(editor: Editor):
         def _json(self, obj, code=200):
             self._send(code, json.dumps(obj, ensure_ascii=False).encode(), "application/json")
 
+        def _foreign(self) -> bool:
+            """A request naming another host: a web page that DNS-rebound its own name to 127.0.0.1."""
+            port = self.server.server_address[1]
+            if self.headers.get("Host") in (f"localhost:{port}", f"127.0.0.1:{port}"):
+                return False
+            self._send(403, b"forbidden", "text/plain")
+            return True
+
         def do_GET(self):
+            if self._foreign():
+                return
             path = self.path.split("?")[0]
             if path == "/":
                 return self._send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
@@ -235,7 +242,9 @@ def _handler(editor: Editor):
             m = re.fullmatch(r"bytes=(\d*)-(\d*)", self.headers.get("Range", ""))
             a, b, code = 0, size - 1, 200
             if m and (m[1] or m[2]):
-                a, b, code = (int(m[1]), min(int(m[2] or size - 1), size - 1), 206) if m[1] else (size - int(m[2]), size - 1, 206)
+                a, b, code = (int(m[1]), min(int(m[2] or size - 1), size - 1), 206) if m[1] else (max(0, size - int(m[2])), size - 1, 206)
+                if a >= size or a > b:
+                    return self._send(416, b"", ctype, [("Content-Range", f"bytes */{size}")])
             with path.open("rb") as f:   # the browser asks for ranges while seeking; never read the whole file
                 f.seek(a)
                 data = f.read(b - a + 1)
@@ -243,6 +252,8 @@ def _handler(editor: Editor):
             self._send(code, data, ctype, hdrs)
 
         def do_POST(self):
+            if self._foreign():
+                return
             try:
                 body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or "{}")
                 sel = _load(body, editor.sources)

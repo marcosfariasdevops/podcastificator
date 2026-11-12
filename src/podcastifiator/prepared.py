@@ -53,7 +53,7 @@ class PreparedClips:
         wav, meta_path = self.work / f"{clip.label}.wav", self.work / f"{clip.label}.words.json"
         ekey = _sha(_file_sha(clip.src), *self.chain_for(clip.speaker), str(audio.SR))
         tkey = _sha(ekey, self.transcriber.key, self.vocabulary or "")
-        meta = self._read(meta_path, wav, ekey, tkey, clip, log)
+        meta = self._read(meta_path)
         need_enhance = rebuild or not wav.exists() or meta.get("enhance_key") != ekey
         need_transcribe = need_enhance or meta.get("transcript_key") != tkey
 
@@ -72,15 +72,10 @@ class PreparedClips:
             self._write(meta_path, meta)
         return PreparedClip(clip, wav, meta["duration"], [Word(**w) for w in meta["words"]])
 
-    def _read(self, path: Path, wav: Path, ekey: str, tkey: str, clip: Clip, log) -> dict:
-        if not path.exists():
-            return {}
-        data = json.loads(path.read_text())
-        if isinstance(data, list) and wav.exists():
-            # Cache written before keys were recorded: adopt it as built from the current inputs.
-            log(f"adopting existing cache for {clip.label}")
-            data = {"enhance_key": ekey, "duration": audio.duration(wav), "transcript_key": tkey, "words": data}
-            self._write(path, data)
+    @staticmethod
+    def _read(path: Path) -> dict:
+        """The cache record, or {} when there is none or it is not one (rebuilt as stale)."""
+        data = json.loads(path.read_text()) if path.exists() else {}
         return data if isinstance(data, dict) else {}
 
     @staticmethod
