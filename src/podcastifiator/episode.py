@@ -17,7 +17,7 @@ from pathlib import Path
 
 import yaml
 
-from . import audio, autocut, check, editdoc, render
+from . import audio, autocut, autoorder, check, editdoc, render
 from .clips import Clip, discover
 from .config import CODECS, Format, load_format
 from .cutlist import CutList, Source, plan
@@ -30,6 +30,7 @@ class Episode:
     root: Path
     meta: dict
     fmt: Format
+    auto: autoorder.AutoOrder | None = None
 
     raw = property(lambda s: s.root / "raw")
     work = property(lambda s: s.root / "work")
@@ -43,16 +44,36 @@ class Episode:
         return cls(root, meta, load_format(meta["format"]))
 
     @classmethod
-    def create(cls, root: Path, fmt_name: str, sources: list[Path], title: str | None) -> "Episode":
+    def create(cls, root: Path, fmt_name: str, sources: list[Path], title: str | None,
+               probe=audio.probe) -> "Episode":
         fmt = load_format(fmt_name)
+        files = expand_sources(sources)
+        auto = autoorder.plan(files, fmt, probe)
+        by_original = {p.original: p for p in auto.placements}
+        copies = [(f, root / "raw" / (by_original[f.name].target_name() if f.name in by_original else f.name))
+                  for f in files]
+        seen: dict[Path, Path] = {}
+        for f, dst in copies:
+            if dst in seen or (dst.exists() and not dst.samefile(f)):
+                raise FileExistsError(f"{f} would be copied to {dst}, which is already taken")
+            seen[dst] = f
         (root / "raw").mkdir(parents=True, exist_ok=True)
-        for src in sources:
-            for f in (sorted(src.iterdir()) if src.is_dir() else [src]):
-                if f.is_file():
-                    shutil.copy2(f, root / "raw" / f.name)
+        for f, dst in copies:
+            shutil.copy2(f, dst)
         meta = {"format": fmt.path.stem, "title": title or f"{fmt.name} — {root.name}", "vocabulary": ""}
-        (root / "episode.yaml").write_text(yaml.safe_dump(meta, allow_unicode=True, sort_keys=False))
-        return cls(root, meta, fmt)
+        if any(p.method != autoorder.NUMBERED for p in auto.placements):
+            meta["auto_order"] = auto.to_yaml()
+        ep = cls(root, meta, fmt, auto)
+        ep.save_meta()
+        return ep
+
+    def save_meta(self) -> None:
+        (self.root / "episode.yaml").write_text(yaml.safe_dump(self.meta, allow_unicode=True, sort_keys=False))
+
+    @property
+    def auto_order(self) -> autoorder.AutoOrder | None:
+        d = self.meta.get("auto_order")
+        return autoorder.AutoOrder.from_yaml(d) if d else None
 
     def clips(self) -> tuple[list[Clip], list[str]]:
         return discover(self.raw, self.fmt)
@@ -67,6 +88,10 @@ class Episode:
                 transcriber: Transcriber | None = None) -> list[str]:
         """Bring every prepared clip up to date, check them, then write edit.md if missing (or when reset_edit)."""
         clips, warnings = self.clips()
+        unknown = [c.src.name for c in clips if c.speaker == autoorder.UNKNOWN]
+        if unknown:
+            raise ValueError(f"speaker unknown for {', '.join(unknown)}: rename each to NNN_Host / NNN_Guest "
+                             "(or add a speaker_rules entry to the format), then prepare again")
         store = self.prepared(transcriber)
         ready = [store.get(c, build=True, rebuild=rebuild, log=log) for c in clips]
         log("checking clips")
@@ -124,6 +149,11 @@ class Episode:
         else:
             notes.append(f"{out or self.out} has no render yet, episode checks skipped")
         return notes
+
+
+def expand_sources(sources: list[Path]) -> list[Path]:
+    """Regular files from the sources: a directory gives its files in sorted order, a file gives itself."""
+    return [f for src in sources for f in (sorted(src.iterdir()) if src.is_dir() else [src]) if f.is_file()]
 
 
 def renders(out_dir: Path) -> list[Path]:
