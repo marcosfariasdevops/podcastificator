@@ -12,6 +12,7 @@ raw/004_Guest.mp3 ─┘   suggest cuts ("vou começar o primeiro áudio agora")
 
 ```bash
 uv sync            # Python deps + a bundled static ffmpeg (no system install needed)
+uv sync --extra llm   # optional: lets prepare ask Claude (claude-haiku-5-5) to order clips; needs ANTHROPIC_API_KEY
 ```
 
 The first `prepare` downloads the Whisper model (~500 MB for `small`). Everything runs on CPU.
@@ -27,6 +28,24 @@ $EDITOR episodes/bdc-2026-11-06/edit.md                  # cut by deleting text
 uv run podcastifiator render episodes/bdc-2026-11-06      # → out/bdc-2026-11-06-v1.mp3, then -v2, ...; warns if over max duration
 uv run podcastifiator check episodes/bdc-2026-11-06       # re-run every quality check without rendering
 ```
+
+### Files without numbers
+
+`new` orders the copies in `raw/` and renames them to `NNN_Speaker.ext` through this chain:
+
+1. Numbered files keep their number.
+2. Clues: a WhatsApp counter in the name (`PTT-20261106-WA0012`), then the `creation_time` tag. The file's modified
+   time is never used.
+3. Alternation of Host and Guest around the clued files.
+4. In `prepare`, content ordering. It always runs a heuristic (greeting first, goodbye last, an answer after a
+   question). Claude is used when installed and the key is set, and only for a fresh `edit.md` when the order was
+   uncertain.
+
+Every guess prints a warning, for example `005_Guest.mp3 ← guest-a.mp3 (placed by alternation, check it)`.
+`new --dry-run` previews and writes nothing. The result is recorded under `auto_order:` in `episode.yaml`.
+The speaker comes from the format's `speaker_rules`; a file no rule matches is named `NNN_Unknown`, and `prepare`
+refuses until it is renamed. Each `## ` heading in `edit.md` carries an `<!-- order: ... -->` comment saying how the
+clip got its place.
 
 ### Quality checks
 
@@ -78,6 +97,10 @@ because saving from the page writes the transcript's spelling back. **Renders** 
 in `out/`, newest first, to play in the page, each with the cut list it was made from. **Load these cuts** brings
 a render's cuts back into the page as unsaved changes (Ctrl+Z undoes); Save writes them to `edit.md`.
 
+The **Sorting** selector offers "Off (as received)" plus one entry per method; methods that could not run are greyed
+with the reason. Choosing one reorders the page only: Save writes it, Ctrl+Z undoes. Each clip has a badge for how it
+got its place, in the warning colour for guesses.
+
 ## Show formats
 
 Each show is one YAML file in `formats/`. See `formats/bom-dia-cuite.yaml`. It sets the file-name pattern,
@@ -86,7 +109,11 @@ encoding and loudness, plus optional intro and outro music. To add a show, copy 
 Keys you leave out fall back to `DEFAULTS` in `src/podcastifiator/config.py`. A misspelled key or a bad value
 is an error when the format loads.
 
+`speaker_rules` maps a file's codec and handler to its speaker when the name has none, first match wins, e.g.
+`{codec: aac, handler: Core Media, speaker: Host}` then `{default: Guest}` in `bom-dia-cuite`.
+
 Clips are ordered by the number in the file name (`001`, `003.1`, `003.2`, `004`…). Gaps in the numbering are flagged.
+Files without numbers: see "Files without numbers".
 
 ## Code map
 
@@ -94,6 +121,8 @@ Clips are ordered by the number in the file name (`001`, `003.1`, `003.2`, `004`
 |---|---|
 | `config.py` | load and validate a format YAML over defaults, as typed settings |
 | `clips.py` | find raw files, parse `NNN[.n]_Speaker`, order, flag gaps |
+| `autoorder.py` | order and name raw files with no number: clues, speaker_rules, alternation; the auto_order record |
+| `contentorder.py` | propose a play order from transcripts: heuristic, optional Claude |
 | `audio.py` | all ffmpeg calls: enhance chain, decode, loudness measurement, two-pass master |
 | `transcribe.py` | the transcriber interface and its faster-whisper adapter |
 | `prepared.py` | the `work/` cache: enhanced WAV + transcript per clip, rebuilt when its inputs change |
