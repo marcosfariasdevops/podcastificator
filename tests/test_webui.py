@@ -143,5 +143,44 @@ def test_http_api(editor, tmp_path):
         assert urllib.request.urlopen(base + "/out/ep-v1.edit.md").read().decode() == "# á"
         with pytest.raises(urllib.error.HTTPError):
             urllib.request.urlopen(base + "/out/..%2Fedit.md")
+        (editor.out_dir / "ep-v1.edit.md").write_text(p["text"])
+        assert json.load(urllib.request.urlopen(base + "/api/cuts/ep-v1.mp3"))["order"] == ["002", "001", "003"]
+        with pytest.raises(urllib.error.HTTPError) as e:
+            urllib.request.urlopen(base + "/api/cuts/nope.mp3")
+        assert e.value.code == 404
     finally:
         srv.shutdown()
+
+
+def test_a_renders_cut_list_loads_back_as_a_selection(editor, tmp_path):
+    c = editor.sources
+    out = tmp_path / "out"
+    out.mkdir()
+    old = Selection(["002", "001", "003"], {"003"}, {"001": {0, 1}, "002": set(), "003": set()})
+    (out / "ep-v1.mp3").write_bytes(b"x")
+    (out / "ep-v1.edit.md").write_text(written(c, old))
+    (out / "ep-v2.mp3").write_bytes(b"x")                                       # no cut list
+    (out / "ep-v3.mp3").write_bytes(b"x")
+    (out / "ep-v3.edit.md").write_text(written(c, old).replace("## 002", "## 099"))   # clip since removed
+    editor.out_dir = out
+    got = editor.cuts_of("ep-v1.mp3")
+    assert (got["order"], got["dropped"], got["cut"]["001"]) == (old.order, ["003"], [0, 1])
+    assert got["notes"] == [] and got["respelled"] == []
+    assert editor.edit_md.read_text() == doc(c)                                 # loading never writes
+    for bad in ("ep-v2.mp3", "ep-v1.edit.md", "../edit.md"):
+        with pytest.raises(LookupError):
+            editor.cuts_of(bad)
+    with pytest.raises(ValueError, match="no longer fits"):
+        editor.cuts_of("ep-v3.mp3")
+
+
+def test_cuts_of_flags_clips_newer_than_the_render(editor, tmp_path):
+    c = editor.sources
+    out = tmp_path / "out"
+    out.mkdir()
+    two = {k: c[k] for k in ("001", "002")}
+    (out / "ep-v1.mp3").write_bytes(b"x")
+    (out / "ep-v1.edit.md").write_text(written(two, Selection(["001", "002"], set(), {})))
+    editor.out_dir = out
+    got = editor.cuts_of("ep-v1.mp3")
+    assert "003" in got["dropped"] and got["notes"] == ["clip 003 is newer than ep-v1.mp3, so it loads as dropped"]
