@@ -11,18 +11,18 @@
 <style>
   :root {
     --paper:#eef1ea; --sheet:#fbfcf9; --ink:#1f2a2e; --mute:#66736f; --line:#d5dbd2; --track:#dfe4db;
-    --cut:#b3261e; --now:#ffd84d; --now-ink:#1f2a2e; --hover:#1f2a2e12;
+    --cut:#b3261e; --warn:#9a6400; --now:#ffd84d; --now-ink:#1f2a2e; --hover:#1f2a2e12;
     --s0:#1e6a7a; --s1:#8b4c8c; --s2:#5e6b1f; --s3:#3d4f9e; --other:#a3aca6;
     --ui:"Instrument Sans", system-ui, sans-serif; --read:"Literata", Georgia, serif;
   }
   @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
     --paper:#151a1b; --sheet:#1c2325; --ink:#e3e8e4; --mute:#8e9b97; --line:#2f393b; --track:#262f31;
-    --cut:#f2867d; --now:#e8c547; --now-ink:#151a1b; --hover:#ffffff14;
+    --cut:#f2867d; --warn:#e8b04a; --now:#e8c547; --now-ink:#151a1b; --hover:#ffffff14;
     --s0:#6fb7c7; --s1:#c99bcb; --s2:#a9b85e; --s3:#8fa0e6; --other:#55615e;
   } }
   :root[data-theme="dark"] {
     --paper:#151a1b; --sheet:#1c2325; --ink:#e3e8e4; --mute:#8e9b97; --line:#2f393b; --track:#262f31;
-    --cut:#f2867d; --now:#e8c547; --now-ink:#151a1b; --hover:#ffffff14;
+    --cut:#f2867d; --warn:#e8b04a; --now:#e8c547; --now-ink:#151a1b; --hover:#ffffff14;
     --s0:#6fb7c7; --s1:#c99bcb; --s2:#a9b85e; --s3:#8fa0e6; --other:#55615e;
   }
   * { box-sizing:border-box; }
@@ -45,6 +45,10 @@
   .state { margin:3px 0 0; font-size:13px; color:var(--mute); }
   .state.dirty::before { content:""; display:inline-block; width:7px; height:7px; border-radius:50%; background:var(--cut); margin-right:6px; vertical-align:1px; }
   .acts { display:flex; gap:6px; align-items:center; }
+  .sort { display:flex; align-items:center; gap:6px; font-size:13px; color:var(--mute); }
+  .sort select { font:500 13px/1 var(--ui); color:var(--ink); background:var(--sheet); border:1px solid var(--line); border-radius:999px; padding:6px 10px; }
+  .badge { display:inline-block; font-size:11px; font-weight:600; padding:2px 7px; border-radius:999px; border:1px solid var(--mute); color:var(--mute); }
+  .badge.guess { border-color:var(--warn); color:var(--warn); }
   .tape { position:relative; display:flex; gap:2px; height:30px; margin:18px 0 0; background:var(--track); border-radius:4px; }
   .seg { position:relative; min-width:2px; height:100%; background:var(--c); border-radius:3px; cursor:pointer; overflow:hidden;
          color:var(--sheet); font-size:11px; font-weight:600; padding:0 5px; line-height:30px; white-space:nowrap; text-overflow:clip; }
@@ -130,7 +134,7 @@
 <aside id="rd" aria-label="Renders"></aside>
 <audio id="au" preload="metadata"></audio>
 <script>
-const S = { clips:{}, order:[], dropped:new Set(), cut:{}, preview:null, now:null, version:'', saved:'', undo:[], msg:'', speakers:[], respelled:[], renders:[] };
+const S = { clips:{}, order:[], dropped:new Set(), cut:{}, preview:null, now:null, version:'', saved:'', undo:[], msg:'', speakers:[], respelled:[], renders:[], sorting:null, provenance:{} };
 const fmt = t => `${Math.floor(t/60)}:${String(Math.floor(t%60)).padStart(2,'0')}`;
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const isCut = (cid, i) => S.cut[cid].has(i);
@@ -227,6 +231,13 @@ function tape(p, d) {
     S.max && d > S.max ? `<span class="over-zone" style="left:${pct(S.max)}"></span>` : ''}${
     S.max ? `<span class="cap" style="left:${pct(S.max)}" title="Maximum length ${fmt(S.max)}"></span>` : ''}</div>`;
 }
+function sortSelect() {
+  if (!S.sorting) return '';
+  const active = S.sorting.options.find(o => o.order && o.order.join() === S.order.join())?.method;
+  return `<label class="sort">Sorting <select id="sort">${active ? '' : '<option value="" selected disabled>Custom</option>'}${
+    S.sorting.options.map(o => `<option value="${esc(o.method)}" ${o.order ? '' : 'disabled'} ${o.method === active ? 'selected' : ''}>${
+      esc(o.order ? o.label : `${o.label} - ${o.reason}`)}</option>`).join('')}</select></label>`;
+}
 function render() {
   const p = S.preview, d = p?.duration ?? 0, over = S.max && d > S.max;
   const kept = cid => p?.perClip?.[cid] ?? 0;
@@ -237,6 +248,7 @@ function render() {
         <div class="ttl"><h1>${esc(S.title)}</h1>
           <p class="state ${dirty() ? 'dirty' : ''}">${dirty() ? 'Unsaved changes' : 'Saved to edit.md'}</p></div>
         <div class="acts">
+          ${sortSelect()}
           <button id="undo" class="quiet" ${S.undo.length ? '' : 'disabled'} title="Ctrl+Z">Undo</button>
           <button id="mdb" class="quiet" title="Show the edit.md that Save writes">View edit.md</button>
           <button id="rdb" class="quiet" title="Every rendered file in out/">Renders${S.renders.length ? ` (${S.renders.length})` : ''}</button>
@@ -250,12 +262,12 @@ function render() {
         S.respelled.length ? `<p>You corrected words by hand in ${S.respelled.map(esc).join(', ')}. Saving here writes the transcript's spelling back; the old file is kept as edit.md.bak.</p>` : ''}${
         (p?.notes ?? []).map(n => `<p>${esc(n)}</p>`).join('')}</div>` : ''}
     </header>
-    <p class="hint">Click a word to cut it, or drag across several. Click a timestamp to listen from there, and drag a clip by its handle to move it. Esc stops playback.</p>
+    <p class="hint">Click a word to cut it, or drag across several. Click a timestamp to listen from there, and drag a clip by its handle to move it. Esc stops playback. Sorting reorders clips on the page only; Save writes it.</p>
     ${S.order.map(cid => {
       const c = S.clips[cid], drop = S.dropped.has(cid);
       return `<section class="${drop ? 'dropped' : ''}" data-cid="${cid}" id="clip-${esc(cid)}" style="--spk:${spkVar(c.speaker)}">
         <div class="gut">
-          <div class="gid"><span class="grip" draggable="true" data-cid="${cid}" title="Drag to move this clip">⠿</span><span class="cid">${esc(cid)}</span></div>
+          <div class="gid"><span class="grip" draggable="true" data-cid="${cid}" title="Drag to move this clip">⠿</span><span class="cid">${esc(cid)}</span>${S.provenance[cid] ? (p => `<span class="badge ${p.guess ? 'guess' : ''}" title="${esc(p.text)}">${esc(p.method)}</span>`)(S.provenance[cid]) : ''}</div>
           <div class="who">${esc(c.speaker)}</div>
           <div class="dur">${drop ? `${fmt(c.duration)}, dropped` : `${fmt(kept(cid))} kept of ${fmt(c.duration)}`}</div>
           <div class="acts">${drop ? '' : `<button data-play="${cid}">${playLabel(cid)}</button>`}
@@ -364,6 +376,11 @@ document.addEventListener('click', e => {
     setCut(cid, idxs, !idxs.every(i => isCut(cid, i)));
   }
 });
+document.addEventListener('change', e => {
+  if (e.target.id !== 'sort') return;
+  const opt = S.sorting.options.find(o => o.method === e.target.value);
+  if (opt?.order) change(() => { S.order = [...opt.order]; }); else render();
+});
 document.addEventListener('dragstart', e => { if (e.target.classList?.contains('grip')) e.dataTransfer.setData('text/plain', e.target.dataset.cid); });
 document.addEventListener('dragover', e => { const s = e.target.closest?.('section'); if (s) { e.preventDefault(); s.classList.add('dragover'); } });
 document.addEventListener('dragleave', e => e.target.closest?.('section')?.classList.remove('dragover'));
@@ -383,7 +400,7 @@ addEventListener('beforeunload', e => { if (dirty()) e.preventDefault(); });
 (async () => {
   const d = await (await fetch('/api/state')).json();
   Object.assign(S, { title:d.title, max:d.maxDuration, clips:d.clips, order:d.order, dropped:new Set(d.dropped),
-                     version:d.version, respelled:d.respelled, renders:d.renders,
+                     version:d.version, respelled:d.respelled, renders:d.renders, sorting:d.sorting, provenance:d.provenance,
                      speakers:[...new Set(d.order.map(cid => d.clips[cid].speaker))] });
   for (const cid of Object.keys(d.clips)) S.cut[cid] = new Set(d.cut[cid] || []);
   S.saved = snapshot();

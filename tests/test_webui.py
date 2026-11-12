@@ -184,3 +184,60 @@ def test_cuts_of_flags_clips_newer_than_the_render(editor, tmp_path):
     editor.out_dir = out
     got = editor.cuts_of("ep-v1.mp3")
     assert "003" in got["dropped"] and got["notes"] == ["clip 003 is newer than ep-v1.mp3, so it loads as dropped"]
+
+
+def auto3():
+    from podcastifiator import autoorder as ao
+    pl = [ao.Placement("b.opus", "001", "Host", ao.ALTERNATION, True),
+          ao.Placement("a.opus", "002", "Host", ao.NUMBERED, False),
+          ao.Placement("c.opus", "003", "Host", ao.TIMESTAMP, False, "creation_time 2026-11-06")]
+    return ao.AutoOrder(pl, {"received": ["002", "001", "003"], "alternation": ["001", "002", "003"]},
+                        {"timestamp": "1 file(s) have no clue: g.mp3", "claude": "no API key", "heuristic": "runs in prepare"})
+
+
+def test_state_offers_sorting_orders_and_greyed_reasons(editor):
+    editor.auto = auto3()
+    opts = editor.state()["sorting"]["options"]
+    assert [o["method"] for o in opts] == ["received", "timestamp", "alternation", "heuristic", "claude"]
+    by = {o["method"]: o for o in opts}
+    assert by["received"]["order"] == ["002", "001", "003"] and by["alternation"]["order"] == ["001", "002", "003"]
+    for m in ("timestamp", "heuristic", "claude"):
+        assert by[m]["order"] is None and by[m]["reason"]
+    assert by["claude"]["reason"] == "no API key"
+
+
+def test_state_without_auto_order_has_no_sorting_and_no_badges(editor):
+    s = editor.state()
+    assert s["sorting"] is None and s["provenance"] == {}
+
+
+def test_an_order_that_no_longer_fits_the_clips_is_greyed(editor):
+    editor.auto = auto3()
+    editor.auto.orders["alternation"] = ["001", "002", "009"]
+    alt = next(o for o in editor.state()["sorting"]["options"] if o["method"] == "alternation")
+    assert alt["order"] is None and alt["reason"] == "clips changed since this order was made"
+
+
+def test_state_has_provenance_per_clip(editor):
+    editor.auto = auto3()
+    prov = editor.state()["provenance"]
+    assert set(prov) == {"001", "002", "003"}
+    assert prov["001"]["guess"] is True and prov["001"]["method"] == "alternation" and prov["001"]["original"] == "b.opus"
+    assert prov["003"]["clue"] == "creation_time 2026-11-06"
+    assert prov["002"]["text"] == "numbered: a.opus"
+
+
+def test_save_keeps_provenance_comments_on_headings(editor):
+    editor.auto = auto3()
+    sel = Selection(["002", "001", "003"], set(), {cid: set() for cid in editor.sources})
+    editor.save(sel, editor.state()["version"])
+    text = editor.edit_md.read_text()
+    heads = [l for l in text.splitlines() if l.startswith("## ")]
+    assert len(heads) == 3 and all("<!-- order:" in h for h in heads)
+    assert editdoc.selection(text, words_of(editor.sources)) == sel
+
+
+def test_page_has_the_sorting_selector():
+    from podcastifiator import webui
+    html = webui.PAGE.read_text()
+    assert 'id="sort"' in html and 'class="badge' in html and "S.order = [..." in html
