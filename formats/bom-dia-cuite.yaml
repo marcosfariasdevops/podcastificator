@@ -1,0 +1,46 @@
+# Show format. Copy this file to add another show; every key not set falls back to defaults in config.py.
+name: Bom dia Cuité
+language: pt
+# Names/terms Whisper should spell right (biases transcription). Add episode guests in episode.yaml.
+vocabulary: Bom dia Cuité, Cuité, Paraíba, 89 FM, prefeitura, secretaria
+max_duration: 720          # seconds (12 min); render warns when the edit runs over
+
+# Raw file names: 001_Host.m4a, 003.1_Host.m4a, 004_Guest.mp3 ...
+# `order` sorts the clips, `speaker` picks the voice chain below.
+clip_pattern: '^(?P<order>\d+(?:\.\d+)*)_(?P<speaker>[^.]+)$'
+
+speakers:
+  Host:  {chain: voice}
+  Guest: {chain: voice}
+
+# ffmpeg filter chains applied to each clip before transcription/render.
+chains:
+  voice:
+    - highpass=f=80
+    - afftdn=nf=-25:tn=1           # broadband noise reduction, tracks noise floor
+    - acompressor=threshold=-21dB:ratio=3:attack=5:release=120:makeup=2
+    - loudnorm=I=-18:TP=-2:LRA=7   # level every clip the same so host/guest match
+
+edit:
+  gap: 0.35                # silence inserted between clips (s)
+  max_pause: 0.9           # pauses inside a clip longer than this get shortened to it
+  pad: 0.06                # breathing room kept around every cut (s)
+  # Spoken "production talk" auto-marked for cutting when it opens or closes a clip.
+  autocut_phrases:
+    - 'vou (come[cç]ar|gravar|mandar|enviar)( (o|a|os|as))?( (primeiro|primeira|segundo|segunda|pr[oó]ximo|pr[oó]xima|[uú]ltimo|[uú]ltima))? ?(parte|[aá]udio|[aá]udios|grava[cç][aã]o|pergunta|resposta)?'
+    - '(come[cç]ando|gravando|testando)( (o|a))?( (primeiro|segundo|[aá]udio|grava[cç][aã]o))?'
+    - '(pronto|t[aá] gravando|deu certo)\?'
+    - 'deixa eu (come[cç]ar|gravar|repetir|recome[cç]ar)( de novo)?'
+    - '(vou|deixa eu) (repetir|recome[cç]ar)'
+    - '(acabou|terminei|fim)( o| a)?( [aá]udio| grava[cç][aã]o)?'
+  edge_window: 8           # only look for those phrases in the first/last N seconds of a clip
+
+output:
+  format: mp3
+  bitrate: 128k
+  sample_rate: 44100
+  channels: 1
+  loudness: -16            # LUFS, podcast standard (the 2026-11-06 aired file measured -17.4)
+  # intro / outro / bed music are optional paths relative to this file
+  intro: null
+  outro: null

@@ -1,0 +1,7 @@
+.venv/
+__pycache__/
+*.pyc
+# audio is large: keep it out of git
+samples/
+episodes/*/
+!episodes/.gitkeep
