@@ -1,0 +1,96 @@
+"""prepare orders a fresh edit.md by content when the clip order is uncertain. Fake transcriber, no network."""
+
+import yaml
+
+from podcastifiator import editdoc, autoorder
+from podcastifiator.config import FORMATS_DIR
+from podcastifiator.episode import Episode
+from podcastifiator.transcribe import Word
+from test_prepared import tone
+
+TEXT = {"001_Host": "bom dia gente", "002_Guest": "obrigada, tchau", "003_Host": "falando do tema",
+        "004_Guest": "bom dia gente, tudo bem?"}
+
+
+class FakeTranscriber:
+    key = "fake"
+
+    def __call__(self, wav, prompt):
+        return [Word(0.1 + i * 0.1, 0.2 + i * 0.1, " " + t, 0) for i, t in enumerate(TEXT[wav.stem].split())]
+
+
+def make(tmp_path, monkeypatch, uncertain=True, auto=True):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    root = tmp_path / "ep"
+    (root / "raw").mkdir(parents=True)
+    pls = []
+    for cid, spk in (("001", "Host"), ("002", "Guest"), ("003", "Host"), ("004", "Guest")):
+        tone(root / "raw" / f"{cid}_{spk}.wav")
+        ts = cid in ("001", "003")
+        pls.append(autoorder.Placement(f"{cid}_{spk}.wav", cid, spk, autoorder.TIMESTAMP if ts else autoorder.ALTERNATION,
+                                       not ts))
+    meta = {"format": "bom-dia-cuite", "title": "T"}
+    if auto:
+        meta["auto_order"] = autoorder.AutoOrder(pls, uncertain=uncertain).to_yaml()
+    (root / "episode.yaml").write_text(yaml.safe_dump(meta))
+    return Episode.open(root)
+
+
+def ids(ep):
+    return editdoc.SECTION_RE.findall(ep.edit_md.read_text())
+
+
+def meta(ep):
+    return yaml.safe_load((ep.root / "episode.yaml").read_text())
+
+
+def test_uncertain_episode_gets_a_content_order_in_a_fresh_edit_md(tmp_path, monkeypatch):
+    ep = make(tmp_path, monkeypatch)
+    ep.prepare(log=lambda m: None, transcriber=FakeTranscriber())
+    text = ep.edit_md.read_text()
+    assert ids(ep) == ["001", "004", "003", "002"]
+    assert "Section order guessed from content" in text
+    words = {i: [Word(0, 1, " x", 0)] for i in ids(ep)}
+    assert editdoc.selection(text, words).order == ids(ep)
+
+
+def test_content_orders_and_reasons_are_stored_in_episode_yaml(tmp_path, monkeypatch):
+    ep = make(tmp_path, monkeypatch)
+    ep.prepare(log=lambda m: None, transcriber=FakeTranscriber())
+    a = meta(ep)["auto_order"]
+    assert "heuristic" in a["orders"]
+    assert a["unavailable"]["claude"] == "no API key"
+    assert a["clips"]["002"]["method"] == a["clips"]["004"]["method"] == "content"
+
+
+def test_claude_order_wins_when_it_answers(tmp_path, monkeypatch):
+    ep = make(tmp_path, monkeypatch)
+    ep.prepare(log=lambda m: None, transcriber=FakeTranscriber(), ask=lambda prompt: '["001","002","003","004"]')
+    assert meta(ep)["auto_order"]["orders"]["claude"] == ["001", "002", "003", "004"]
+    assert ids(ep) == ["001", "002", "003", "004"]
+
+
+def test_existing_edit_md_is_never_reordered(tmp_path, monkeypatch):
+    ep = make(tmp_path, monkeypatch)
+    ep.prepare(log=lambda m: None, transcriber=FakeTranscriber())
+    before, yml = ep.edit_md.read_bytes(), (ep.root / "episode.yaml").read_bytes()
+    ep = Episode.open(ep.root)
+    ep.prepare(log=lambda m: None, transcriber=FakeTranscriber())
+    assert ep.edit_md.read_bytes() == before and (ep.root / "episode.yaml").read_bytes() == yml
+
+
+def test_certain_episode_keeps_file_order_and_gets_provenance_comments(tmp_path, monkeypatch):
+    ep = make(tmp_path, monkeypatch, uncertain=False)
+    yml = (ep.root / "episode.yaml").read_bytes()
+    ep.prepare(log=lambda m: None, transcriber=FakeTranscriber())
+    text = ep.edit_md.read_text()
+    assert ids(ep) == ["001", "002", "003", "004"]
+    heads = [l for l in text.splitlines() if l.startswith("## ")]
+    assert len(heads) == 4 and all("<!-- order:" in h for h in heads)
+    assert (ep.root / "episode.yaml").read_bytes() == yml
+
+
+def test_episode_without_auto_order_writes_edit_md_as_before(tmp_path, monkeypatch):
+    ep = make(tmp_path, monkeypatch, auto=False)
+    ep.prepare(log=lambda m: None, transcriber=FakeTranscriber())
+    assert "<!-- order:" not in ep.edit_md.read_text()
