@@ -6,6 +6,7 @@ Editing rules, also printed at the top of the file:
   * fix a misheard word          -> fine, a same-length substitution keeps the audio
   * move a whole "## " section   -> clips play in the order of the sections
   * delete a whole "## " section -> clip dropped
+Headings may carry an `<!-- order: ... -->` comment (how the clip got its place); it is informational only.
 """
 
 from __future__ import annotations
@@ -44,15 +45,27 @@ def _stamp(t: float) -> str:
     return f"[{int(t // 60)}:{int(t % 60):02d}]"
 
 
-def write(title: str, clips: list[tuple[str, str, list[Word], set[int]]], dropped: set[str] = frozenset()) -> str:
-    """clips: (clip_id, speaker, words, indices_to_strike). Dropped clips get no section, as if deleted by hand."""
+def _comment_text(s: str) -> str:
+    return s.replace("--", "-")  # a "--" in the text could end the HTML comment early
+
+
+def write(title: str, clips: list[tuple[str, str, list[Word], set[int]]], dropped: set[str] = frozenset(),
+          provenance: dict[str, str] | None = None, note: str | None = None) -> str:
+    """clips: (clip_id, speaker, words, indices_to_strike). Dropped clips get no section, as if deleted by hand.
+
+    provenance: clip id -> text for an `<!-- order: ... -->` comment on that clip's heading. note: a comment
+    written below the transcripts line. Both are informational only; `read` ignores them."""
     stamps = " ".join(f"{cid}={fingerprint(words)}" for cid, _, words, _ in clips)
     out = [f"# {title}\n", HEADER, f"<!-- transcripts: {stamps} -->\n"]
+    if note:
+        out.append(f"<!-- {_comment_text(note)} -->\n")
+    provenance = provenance or {}
     for cid, speaker, words, strike in clips:
         if cid in dropped:
             continue
         dur = words[-1].end if words else 0
-        out.append(f"\n## {cid} · {speaker} · {int(dur // 60)}:{int(dur % 60):02d}\n")
+        why = f" <!-- order: {_comment_text(provenance[cid])} -->" if cid in provenance else ""
+        out.append(f"\n## {cid} · {speaker} · {int(dur // 60)}:{int(dur % 60):02d}{why}\n")
         if not words:
             out.append("(no speech detected)\n")
             continue
@@ -117,9 +130,11 @@ def selection(text: str, words_by_clip: dict[str, list[Word]]) -> Selection:
     return Selection(order, set(words_by_clip) - set(keep), cut)
 
 
-def write_selection(title: str, sel: Selection, clips: dict[str, tuple[str, list[Word]]]) -> str:
+def write_selection(title: str, sel: Selection, clips: dict[str, tuple[str, list[Word]]],
+                    provenance: dict[str, str] | None = None, note: str | None = None) -> str:
     """clips: clip id -> (speaker, words). Cuts come out struck (~~), so they stay visible and reversible."""
-    return write(title, [(cid, *clips[cid], sel.cut.get(cid, set())) for cid in sel.order], sel.dropped)
+    return write(title, [(cid, *clips[cid], sel.cut.get(cid, set())) for cid in sel.order], sel.dropped,
+                 provenance, note)
 
 
 def read(text: str, words_by_clip: dict[str, list[Word]]) -> tuple[list[ClipEdit], list[str]]:
