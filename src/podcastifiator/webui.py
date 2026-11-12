@@ -21,7 +21,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote
 
-from . import audio, editdoc
+from . import audio, autoorder, editdoc
 from .episode import cut_list, renders
 from .config import EditSettings
 from .cutlist import Source, plan
@@ -50,6 +50,7 @@ class Editor:
     outro: Source | None = None
     max_duration: float | None = None
     out_dir: Path | None = None         # where render writes; listed in the page
+    auto: autoorder.AutoOrder | None = None   # how the clips were ordered; None -> no Sorting selector
     _lengths: dict = field(default_factory=dict, repr=False)   # (name, mtime) -> seconds, so ffprobe runs once per file
 
     @classmethod
@@ -61,13 +62,37 @@ class Editor:
         bookend = lambda p: Source(p, audio.duration(p)) if p else None  # noqa: E731
         return cls(ep.edit_md, ep.title, {p.clip.id: p.clip.speaker for p in ready},
                    {p.clip.id: Source(p.wav, p.duration, p.words) for p in ready}, ep.fmt.edit,
-                   bookend(o.intro), bookend(o.outro), ep.fmt.max_duration, ep.out)
+                   bookend(o.intro), bookend(o.outro), ep.fmt.max_duration, ep.out, ep.auto_order)
 
     def _text(self) -> str:
         return self.edit_md.read_text() if self.edit_md.exists() else ""
 
     def _words(self) -> dict:
         return {cid: s.words for cid, s in self.sources.items()}
+
+    def sorting(self) -> dict | None:
+        """The Sorting selector: one option per method, greyed (order None) with a reason when it has no usable order."""
+        if self.auto is None:
+            return None
+        ids = sorted(self.sources)
+        options = []
+        for m in autoorder.ORDER_METHODS:
+            order = self.auto.orders.get(m)
+            reason = self.auto.unavailable.get(m)
+            if order is not None and sorted(order) != ids:
+                order, reason = None, "clips changed since this order was made"
+            if order is None and reason is None:
+                continue
+            options.append({"method": m, "label": autoorder.METHOD_LABELS[m], "order": order,
+                            "reason": None if order else reason})
+        return {"options": options}
+
+    def provenance(self) -> dict:
+        """Clip id -> how it got its place, for the badges."""
+        if self.auto is None:
+            return {}
+        return {cid: {"method": p.method, "guess": p.guess, "original": p.original, "clue": p.clue, "text": p.describe()}
+                for cid, p in self.auto.by_id().items() if cid in self.sources}
 
     def state(self) -> dict:
         """Everything the page starts from: clips with their words, the current selection, a version to save against."""
@@ -80,7 +105,8 @@ class Editor:
             sel, respelled = Selection(list(self.sources), set(), {cid: set() for cid in self.sources}), []
         return {
             "title": self.title, "maxDuration": self.max_duration, "version": _version(text),
-            "respelled": respelled, "renders": self.renders(), **_dump(sel),
+            "respelled": respelled, "renders": self.renders(), "sorting": self.sorting(),
+            "provenance": self.provenance(), **_dump(sel),
             "clips": {cid: {"speaker": self.speakers[cid], "duration": s.duration,
                             "words": [{"s": w.start, "e": w.end, "t": w.text.strip(), "line": w.line} for w in s.words]}
                       for cid, s in self.sources.items()},
@@ -88,7 +114,9 @@ class Editor:
 
     def preview(self, sel: Selection) -> dict:
         """The edit.md this selection writes, and what `render` would make of it."""
-        text = editdoc.write_selection(self.title, sel, {cid: (self.speakers[cid], s.words) for cid, s in self.sources.items()})
+        prov = {cid: v["text"] for cid, v in self.provenance().items()} or None
+        text = editdoc.write_selection(self.title, sel, {cid: (self.speakers[cid], s.words) for cid, s in self.sources.items()},
+                                       provenance=prov)
         cut = plan(text, self.sources, self.edit, intro=self.intro, outro=self.outro, max_duration=self.max_duration)
         by_path = {s.path: cid for cid, s in self.sources.items()}
         per_clip = {cid: 0.0 for cid in self.sources}
