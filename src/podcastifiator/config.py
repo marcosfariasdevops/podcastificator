@@ -27,6 +27,7 @@ DEFAULTS: dict = {
         "loudness": -16, "intro": None, "outro": None,
     },
     "transcription": {"model": "small", "compute_type": "int8"},
+    "check": {"silence_db": -50, "silence_min": 1.5, "loudness_tolerance": 1.0, "clip_spread": 3.0},
 }
 FREE_FORM = {"speakers", "chains"}  # user-named keys inside these maps
 
@@ -75,6 +76,14 @@ class TranscriptionSettings:
 
 
 @dataclass(frozen=True)
+class CheckSettings:
+    silence_db: float          # quieter than this (dBFS, 50 ms windows) counts as silence
+    silence_min: float         # silences at least this long in the episode are flagged (s)
+    loudness_tolerance: float  # episode may miss output.loudness by this many LU
+    clip_spread: float         # a prepared clip this many LU off the median clip is flagged
+
+
+@dataclass(frozen=True)
 class Format:
     path: Path
     name: str
@@ -87,6 +96,7 @@ class Format:
     edit: EditSettings
     output: OutputSettings
     transcription: TranscriptionSettings
+    check: CheckSettings
 
     def chain_for(self, speaker: str) -> list[str]:
         return self.chains[self.speakers.get(speaker, "voice")]
@@ -143,11 +153,23 @@ def _build(path: Path, d: dict) -> Format:
     edit = EditSettings(float(e["gap"]), float(e["max_pause"]), float(e["pad"]),
                         tuple(e["autocut_phrases"]), float(e["edge_window"]))
 
+    c = d["check"]
+    for k in ("silence_db", "silence_min", "loudness_tolerance", "clip_spread"):
+        if not isinstance(c[k], (int, float)):
+            raise FormatError(f"check.{k} must be a number, got {c[k]!r}")
+    if c["silence_db"] >= 0:
+        raise FormatError(f"check.silence_db must be below 0 dBFS, got {c['silence_db']!r}")
+    for k in ("silence_min", "loudness_tolerance", "clip_spread"):
+        if c[k] <= 0:
+            raise FormatError(f"check.{k} must be > 0, got {c[k]!r}")
+    check = CheckSettings(*(float(c[k]) for k in ("silence_db", "silence_min", "loudness_tolerance", "clip_spread")))
+
     return Format(
         path=path, name=d["name"] or path.stem, language=d["language"], max_duration=d["max_duration"],
         vocabulary=d["vocabulary"] or "", clip_re=clip_re, chains=d["chains"], speakers=speakers,
         edit=edit, output=output,
         transcription=TranscriptionSettings(d["transcription"]["model"], d["transcription"]["compute_type"]),
+        check=check,
     )
 
 

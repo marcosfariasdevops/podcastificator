@@ -4,7 +4,7 @@ Raw recorded clips in, edited podcast out. You edit **text**, not waveforms.
 
 ```
 raw/001_Host.m4a  ─┐   enhance (denoise, EQ, compress, level)
-raw/003.1_Host.m4a ├─► transcribe (Whisper, word timestamps) ─► edit.md ─► render ─► out/<episode>.mp3
+raw/003.1_Host.m4a ├─► transcribe (Whisper, word timestamps) ─► edit.md ─► render ─► out/<episode>-v<N>.mp3
 raw/004_Guest.mp3 ─┘   suggest cuts ("vou começar o primeiro áudio agora")      (you edit)    (loudness-mastered)
 ```
 
@@ -24,14 +24,32 @@ uv run podcastifiator new episodes/bdc-2026-11-06 ~/Downloads/0*_* -f bom-dia-cu
 # optional: add guest names to episodes/bdc-2026-11-06/episode.yaml → vocabulary: so Whisper spells them right
 uv run podcastifiator prepare episodes/bdc-2026-11-06     # enhance + transcribe + edit.md
 $EDITOR episodes/bdc-2026-11-06/edit.md                  # cut by deleting text
-uv run podcastifiator render episodes/bdc-2026-11-06      # → out/bdc-2026-11-06.mp3, warns if over max duration
+uv run podcastifiator render episodes/bdc-2026-11-06      # → out/bdc-2026-11-06-v1.mp3, then -v2, ...; warns if over max duration
+uv run podcastifiator check episodes/bdc-2026-11-06       # re-run every quality check without rendering
 ```
+
+### Quality checks
+
+`prepare` and `render` check the audio and list what they find as warnings, with timestamps:
+
+| stage | finds |
+|---|---|
+| raw files (`prepare`) | clipping (flat-topped or full-scale bursts), dropouts (short digital-zero holes mid-speech) |
+| prepared clips (`prepare`) | silent clips, clips more than `check.clip_spread` LU off the median clip |
+| rendered episode (`render`) | dead air longer than `check.silence_min`, mapped back to the clip and second it came from (e.g. `004_Guest @ 2:09`); loudness off target by more than `check.loudness_tolerance`; true peak above −1 dBTP |
+
+Dead air usually means Whisper stretched a word over a pause, so pause shortening never saw it. Cut or trim
+that word in `edit.md`. Thresholds live under `check:` in the format. Echo/reverb isn't detected yet.
 
 Re-run `render` as often as you like; only `prepare` is slow. It caches each clip in `work/` with a record of what
 it was built from, so after you change a raw file, a speaker chain, the vocabulary or the Whisper model, the next
 `prepare` redoes just the affected clips and leaves `edit.md` alone (`render` refuses until you do).
 `prepare --reset-edit` regenerates `edit.md` (losing your edits); `prepare --rebuild` redoes every clip regardless.
 `render --dry-run` prints what `edit.md` keeps and the episode length without touching audio.
+
+Renders never overwrite each other: each one is a new version in `out/` (`<episode>-v1.mp3`, `-v2`, ...) with the
+`edit.md` it was made from saved beside it (`<episode>-v1.edit.md`). To go back to an earlier cut, copy that file over
+`edit.md`. `--out` writes to a file you name instead (overwriting it). `check` checks the newest render.
 
 ### Editing `edit.md`
 
@@ -56,7 +74,8 @@ on hover, **Drop clip** per clip, drag ⠿ to reorder, and **Listen as edited** 
 with its cuts skipped. The header shows the episode length against the format's max as you go. **Save** (Ctrl+S)
 writes `edit.md` with cuts as `~~text~~` and the old file kept as `edit.md.bak`; Ctrl+Z undoes. Saving refuses if
 `edit.md` changed on disk since the page loaded. Words you corrected by hand in `edit.md` are flagged on load,
-because saving from the page writes the transcript's spelling back.
+because saving from the page writes the transcript's spelling back. **Renders** opens a drawer listing every file
+in `out/`, newest first, to play in the page, each with the cut list it was made from.
 
 ## Show formats
 
@@ -74,7 +93,7 @@ Clips are ordered by the number in the file name (`001`, `003.1`, `003.2`, `004`
 |---|---|
 | `config.py` | load and validate a format YAML over defaults, as typed settings |
 | `clips.py` | find raw files, parse `NNN[.n]_Speaker`, order, flag gaps |
-| `audio.py` | all ffmpeg calls: enhance chain, decode, two-pass loudness master |
+| `audio.py` | all ffmpeg calls: enhance chain, decode, loudness measurement, two-pass master |
 | `transcribe.py` | the transcriber interface and its faster-whisper adapter |
 | `prepared.py` | the `work/` cache: enhanced WAV + transcript per clip, rebuilt when its inputs change |
 | `autocut.py` | regex suggestions for production talk at clip edges |
@@ -82,6 +101,7 @@ Clips are ordered by the number in the file name (`001`, `003.1`, `003.2`, `004`
 | `webui.py` | `podcastifiator edit`: `edit.md` as a web page (`webui.html`), saved back as a selection |
 | `cutlist.py` | `plan()`: `edit.md` + transcripts → the episode's pieces in seconds (pure, the main test surface) |
 | `render.py` | play a cut list: decode, splice, master |
+| `check.py` | quality checks on raw files, prepared clips and the rendered episode, as notes with timestamps |
 | `episode.py` | the folder layout, wiring prepare/plan/render |
 
 ```bash

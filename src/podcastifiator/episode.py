@@ -5,20 +5,21 @@
       raw/             files as received (001_Host.m4a, ...)
       work/            prepared clips: enhanced WAVs and transcripts (cache, rebuilt when stale)
       edit.md          the editable transcript
-      out/             rendered episode
+      out/             every render kept: <name>-v1.mp3 + <name>-v1.edit.md (the cut list it was made from), -v2, ...
 """
 
 from __future__ import annotations
 
+import re
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
 import yaml
 
-from . import audio, autocut, editdoc, render
+from . import audio, autocut, check, editdoc, render
 from .clips import Clip, discover
-from .config import Format, load_format
+from .config import CODECS, Format, load_format
 from .cutlist import CutList, Source, plan
 from .prepared import PreparedClips
 from .transcribe import Transcriber, Whisper
@@ -33,6 +34,7 @@ class Episode:
     raw = property(lambda s: s.root / "raw")
     work = property(lambda s: s.root / "work")
     edit_md = property(lambda s: s.root / "edit.md")
+    out = property(lambda s: s.root / "out")
     title = property(lambda s: s.meta.get("title") or s.root.name)
 
     @classmethod
@@ -63,10 +65,12 @@ class Episode:
 
     def prepare(self, log=print, rebuild: bool = False, reset_edit: bool = False,
                 transcriber: Transcriber | None = None) -> list[str]:
-        """Bring every prepared clip up to date, then write edit.md if missing (or when reset_edit)."""
+        """Bring every prepared clip up to date, check them, then write edit.md if missing (or when reset_edit)."""
         clips, warnings = self.clips()
         store = self.prepared(transcriber)
         ready = [store.get(c, build=True, rebuild=rebuild, log=log) for c in clips]
+        log("checking clips")
+        warnings += check.raw_notes(clips) + check.clip_notes(ready, self.fmt.check)
         if self.edit_md.exists() and not reset_edit:
             warnings.append("edit.md already exists, left untouched (use --reset-edit to regenerate)")
         else:
@@ -76,8 +80,9 @@ class Episode:
             self.edit_md.write_text(editdoc.write(self.title, rows))
         return warnings
 
-    def plan(self, transcriber: Transcriber | None = None) -> CutList:
-        """What render would produce, without decoding any audio. Raises StaleClip if prepare is due."""
+    def plan(self, transcriber: Transcriber | None = None, text: str | None = None) -> CutList:
+        """What render would produce from `text` (default: edit.md), without decoding any audio.
+        Raises StaleClip if prepare is due."""
         store = self.prepared(transcriber)
         clips = {}
         for c in self.clips()[0]:
@@ -85,11 +90,48 @@ class Episode:
             clips[c.id] = Source(p.wav, p.duration, p.words)
         o = self.fmt.output
         bookend = lambda path: Source(path, audio.duration(path)) if path else None  # noqa: E731
-        return plan(self.edit_md.read_text(), clips, self.fmt.edit, intro=bookend(o.intro),
+        return plan(self.edit_md.read_text() if text is None else text, clips, self.fmt.edit, intro=bookend(o.intro),
                     outro=bookend(o.outro), max_duration=self.fmt.max_duration)
 
+    def next_output(self) -> Path:
+        """out/<name>-v<N>.<format>, one past the highest version already in out/ (in any format)."""
+        name = re.escape(self.root.name)
+        taken = [int(m[1]) for f in (self.out.iterdir() if self.out.is_dir() else [])
+                 if (m := re.fullmatch(rf"{name}-v(\d+)\..+", f.name))]
+        return self.out / f"{self.root.name}-v{max(taken, default=0) + 1}.{self.fmt.output.format}"
+
     def render(self, out: Path | None = None, log=print) -> tuple[Path, float, list[str]]:
-        cut = self.plan()
-        out = out or self.root / "out" / f"{self.root.name}.{self.fmt.output.format}"
+        """Write the episode as a new version (never over an earlier one unless `out` names it), with the
+        edit.md it came from beside it, then check it. Notes cover the edit and any problem heard in the result."""
+        text = self.edit_md.read_text()
+        cut = self.plan(text=text)
+        out = out or self.next_output()
         dur = render.realise(cut, out, self.fmt.output, self.work / "_mix.wav", log=log)
-        return out, dur, list(cut.notes)
+        cut_list(out).write_text(text)
+        log("checking episode")
+        return out, dur, list(cut.notes) + check.episode_notes(out, cut, self.fmt.output.loudness, self.fmt.check)
+
+    def check(self, out: Path | None = None, transcriber: Transcriber | None = None) -> list[str]:
+        """Every quality check: raw recordings, prepared clips, and `out` (default: the newest render) if there is one."""
+        clips = self.clips()[0]
+        store = self.prepared(transcriber)
+        notes = check.raw_notes(clips) + check.clip_notes([store.get(c, build=False) for c in clips], self.fmt.check)
+        out = out or next(iter(renders(self.out)), None)
+        if out and out.exists():
+            made_from = cut_list(out)
+            cut = self.plan(transcriber, made_from.read_text() if made_from.exists() else None)
+            notes += check.episode_notes(out, cut, self.fmt.output.loudness, self.fmt.check)
+        else:
+            notes.append(f"{out or self.out} has no render yet, episode checks skipped")
+        return notes
+
+
+def renders(out_dir: Path) -> list[Path]:
+    """The rendered episodes in out_dir, newest first."""
+    files = [f for f in out_dir.iterdir() if f.is_file() and f.suffix[1:] in CODECS] if out_dir.is_dir() else []
+    return sorted(files, key=lambda f: f.stat().st_mtime, reverse=True)
+
+
+def cut_list(rendered: Path) -> Path:
+    """Where render keeps the edit.md a rendered file was made from: <name>-v3.mp3 -> <name>-v3.edit.md."""
+    return rendered.with_suffix(".edit.md")
