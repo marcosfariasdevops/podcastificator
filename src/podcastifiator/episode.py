@@ -17,7 +17,7 @@ from pathlib import Path
 
 import yaml
 
-from . import audio, autocut, autoorder, check, editdoc, render
+from . import audio, autocut, autoorder, check, contentorder, editdoc, render
 from .clips import Clip, discover
 from .config import CODECS, Format, load_format
 from .cutlist import CutList, Source, plan
@@ -85,7 +85,7 @@ class Episode:
                              transcriber or Whisper(self.fmt.language, t.model, t.compute_type), vocab)
 
     def prepare(self, log=print, rebuild: bool = False, reset_edit: bool = False,
-                transcriber: Transcriber | None = None) -> list[str]:
+                transcriber: Transcriber | None = None, ask=None) -> list[str]:
         """Bring every prepared clip up to date, check them, then write edit.md if missing (or when reset_edit)."""
         clips, warnings = self.clips()
         unknown = [c.src.name for c in clips if c.speaker == autoorder.UNKNOWN]
@@ -102,7 +102,37 @@ class Episode:
             ed = self.fmt.edit
             rows = [(p.clip.id, p.clip.speaker, p.words, autocut.suggest(p.words, list(ed.autocut_phrases), ed.edge_window))
                     for p in ready]
-            self.edit_md.write_text(editdoc.write(self.title, rows))
+            auto = self.auto_order
+            note = None
+            if auto and auto.uncertain:
+                place = auto.by_id()
+                in_rows = {r[0] for r in rows}
+                movable = {cid for cid, p in place.items() if cid in in_rows
+                           and p.method in (autoorder.ALTERNATION, autoorder.RECEIVED, autoorder.CONTENT)}
+                items = [contentorder.Item(cid, spk, " ".join(w.text.strip() for w in words))
+                         for cid, spk, words, _ in rows]
+                prop = contentorder.propose(items, movable, ask=ask)
+                method = "claude" if "claude" in prop.orders else "heuristic"
+                auto.orders.pop("heuristic", None)
+                auto.orders.pop("claude", None)
+                auto.orders.update(prop.orders)
+                for m in ("heuristic", "claude"):
+                    auto.unavailable.pop(m, None)
+                auto.unavailable.update(prop.unavailable)
+                for cid in movable:
+                    place[cid].method = autoorder.CONTENT
+                order = prop.orders[method]
+                rows.sort(key=lambda r: order.index(r[0]) if r[0] in order else len(order))
+                label = autoorder.METHOD_LABELS[method]
+                note = (f"Section order guessed from content ({label}); "
+                        "check it, or pick another order under Sorting in `podcastifiator edit`.")
+                self.meta["auto_order"] = auto.to_yaml()
+                self.save_meta()
+                warnings.append(f"edit.md sections ordered by {label}, check the order")
+                if "claude" in prop.unavailable:
+                    warnings.append(f"content (Claude) not used: {prop.unavailable['claude']}")
+            provenance = auto.comments() if auto else None
+            self.edit_md.write_text(editdoc.write(self.title, rows, provenance=provenance, note=note))
         return warnings
 
     def plan(self, transcriber: Transcriber | None = None, text: str | None = None) -> CutList:
