@@ -45,6 +45,19 @@ it was built from, so after you change a raw file, a speaker chain, the vocabula
 
 Pauses longer than `edit.max_pause` are shortened automatically, and every clip is trimmed to its first and last word.
 
+### Editing in the browser
+
+```bash
+uv run podcastifiator edit episodes/bdc-2026-11-06       # opens http://localhost:8765/
+```
+
+The same `edit.md`, as a page: click a word or drag across words to cut them (click again to restore), **Cut line**
+on hover, **Drop clip** per clip, drag ⠿ to reorder, and **Listen as edited** or click a timestamp to hear a clip
+with its cuts skipped. The header shows the episode length against the format's max as you go. **Save** (Ctrl+S)
+writes `edit.md` with cuts as `~~text~~` and the old file kept as `edit.md.bak`; Ctrl+Z undoes. Saving refuses if
+`edit.md` changed on disk since the page loaded. Words you corrected by hand in `edit.md` are flagged on load,
+because saving from the page writes the transcript's spelling back.
+
 ## Show formats
 
 Each show is one YAML file in `formats/`. See `formats/bom-dia-cuite.yaml`. It sets the file-name pattern,
@@ -66,6 +79,7 @@ Clips are ordered by the number in the file name (`001`, `003.1`, `003.2`, `004`
 | `prepared.py` | the `work/` cache: enhanced WAV + transcript per clip, rebuilt when its inputs change |
 | `autocut.py` | regex suggestions for production talk at clip edges |
 | `editdoc.py` | write `edit.md`, diff your edits back to word indices |
+| `webui.py` | `podcastifiator edit`: `edit.md` as a web page (`webui.html`), saved back as a selection |
 | `cutlist.py` | `plan()`: `edit.md` + transcripts → the episode's pieces in seconds (pure, the main test surface) |
 | `render.py` | play a cut list: decode, splice, master |
 | `episode.py` | the folder layout, wiring prepare/plan/render |

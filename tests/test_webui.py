@@ -1,0 +1,120 @@
+"""The web editor: a Selection round-trips through edit.md, saving is safe, and the HTTP API serves it."""
+
+import json
+import threading
+import urllib.request
+from pathlib import Path
+
+import pytest
+
+from podcastifiator import editdoc
+from podcastifiator.cutlist import Source, plan
+from podcastifiator.editdoc import Selection
+from podcastifiator.webui import Conflict, Editor, server
+
+from test_editing import EDIT, clip, doc, heard
+
+
+def clips3():
+    return {"001": clip("001", "vou começar bom dia"), "002": clip("002", "três quatro"), "003": clip("003", "cinco seis")}
+
+
+def words_of(c):
+    return {cid: s.words for cid, s in c.items()}
+
+
+def written(c, sel):
+    return editdoc.write_selection("T", sel, {cid: ("Host", s.words) for cid, s in c.items()})
+
+
+def test_selection_reads_strikes_deleted_sections_and_order():
+    c = clips3()
+    head, s1, s2, s3 = doc(c, {"001": {0, 1}}).split("\n## ")
+    sel = editdoc.selection(head + "\n## " + s3 + "\n## " + s1, words_of(c))   # 003 first, 002 deleted
+    assert sel.order == ["003", "001", "002"]
+    assert sel.dropped == {"002"}
+    assert sel.cut == {"001": {0, 1}, "002": set(), "003": set()}
+
+
+def test_written_selection_plays_what_was_picked_without_notes():
+    c = clips3()
+    sel = Selection(["003", "001", "002"], {"002"}, {"001": {0, 1}, "002": set(), "003": {1}})
+    md = written(c, sel)
+    assert "~~vou começar~~" in md and "## 002" not in md
+    cut = plan(md, c, EDIT)
+    assert heard(cut, c) == [("003", "cinco"), ("001", "bom dia")]
+    assert cut.notes == ()                                   # a dropped clip is not "missing from edit.md"
+    assert editdoc.selection(md, words_of(c)) == sel
+
+
+def test_hand_corrections_are_flagged():
+    c = clips3()
+    edits, _ = editdoc.read(doc(c).replace("cinco", "Cinko"), words_of(c))
+    assert [e.clip_id for e in edits if e.respelled] == ["003"]
+
+
+@pytest.fixture
+def editor(tmp_path):
+    c = clips3()
+    (tmp_path / "edit.md").write_text(doc(c))
+    return Editor(tmp_path / "edit.md", "T", {cid: "Host" for cid in c}, c, EDIT, max_duration=60)
+
+
+def test_save_writes_edit_md_and_keeps_a_backup(editor):
+    before = editor.edit_md.read_text()
+    st = editor.state()
+    sel = Selection(st["order"], {"003"}, {"001": {0}, "002": set(), "003": set()})
+    editor.save(sel, st["version"])
+    assert editor.edit_md.with_name("edit.md.bak").read_text() == before
+    assert editdoc.selection(editor.edit_md.read_text(), words_of(editor.sources)) == sel
+
+
+def test_save_refuses_when_edit_md_changed_meanwhile(editor):
+    st = editor.state()
+    editor.edit_md.write_text(editor.edit_md.read_text().replace("três", ""))   # edited in a text editor
+    with pytest.raises(Conflict):
+        editor.save(Selection(st["order"], set(), {}), st["version"])
+
+
+def test_preview_reports_length_per_clip(editor):
+    p = editor.preview(Selection(["001", "002", "003"], {"002"}, {"001": set(), "002": set(), "003": set()}))
+    assert p["perClip"]["002"] == 0 and p["perClip"]["001"] > 0
+    assert abs(p["duration"] - (p["perClip"]["001"] + p["perClip"]["003"] + EDIT.gap)) < 1e-9
+
+
+def test_http_api(editor, tmp_path):
+    wav = tmp_path / "001.wav"
+    wav.write_bytes(bytes(range(256)) * 4)
+    old = editor.sources["001"]
+    editor.sources["001"] = Source(wav, old.duration, old.words)
+    srv = server(editor, 0)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{srv.server_address[1]}"
+
+    def post(path, obj):
+        req = urllib.request.Request(base + path, json.dumps(obj).encode(), method="POST")
+        try:
+            with urllib.request.urlopen(req) as r:
+                return r.status, json.load(r)
+        except urllib.error.HTTPError as e:
+            return e.code, json.load(e)
+
+    try:
+        st = json.load(urllib.request.urlopen(base + "/api/state"))
+        assert st["order"] == ["001", "002", "003"] and st["clips"]["002"]["words"][0]["t"] == "três"
+        assert b"<title>" in urllib.request.urlopen(base + "/").read()
+
+        req = urllib.request.Request(base + "/audio/001", headers={"Range": "bytes=10-19"})
+        with urllib.request.urlopen(req) as r:
+            assert r.status == 206 and r.read() == bytes(range(10, 20))
+            assert r.headers["Content-Range"] == "bytes 10-19/1024"
+
+        sel = {"version": st["version"], "order": ["002", "001", "003"], "dropped": ["003"], "cut": {"001": [0, 1]}}
+        code, p = post("/api/preview", sel)
+        assert code == 200 and "## 003" not in p["text"]
+        code, s = post("/api/save", sel)
+        assert code == 200 and editor.edit_md.read_text() == p["text"]
+        assert post("/api/save", sel)[0] == 409                       # stale version
+        assert post("/api/preview", {**sel, "order": ["001"]})[0] == 400
+    finally:
+        srv.shutdown()

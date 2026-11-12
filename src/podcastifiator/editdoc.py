@@ -44,11 +44,13 @@ def _stamp(t: float) -> str:
     return f"[{int(t // 60)}:{int(t % 60):02d}]"
 
 
-def write(title: str, clips: list[tuple[str, str, list[Word], set[int]]]) -> str:
-    """clips: (clip_id, speaker, words, indices_to_strike)."""
+def write(title: str, clips: list[tuple[str, str, list[Word], set[int]]], dropped: set[str] = frozenset()) -> str:
+    """clips: (clip_id, speaker, words, indices_to_strike). Dropped clips get no section, as if deleted by hand."""
     stamps = " ".join(f"{cid}={fingerprint(words)}" for cid, _, words, _ in clips)
     out = [f"# {title}\n", HEADER, f"<!-- transcripts: {stamps} -->\n"]
     for cid, speaker, words, strike in clips:
+        if cid in dropped:
+            continue
         dur = words[-1].end if words else 0
         out.append(f"\n## {cid} · {speaker} · {int(dur // 60)}:{int(dur % 60):02d}\n")
         if not words:
@@ -94,6 +96,30 @@ class ClipEdit:
     clip_id: str
     keep: list[int]          # indices into that clip's words
     notes: list[str]
+    respelled: bool = False  # the user corrected words; that text lives only in edit.md
+
+
+@dataclass
+class Selection:
+    """What edit.md keeps, as data: play order, dropped clips, and struck word indices per clip."""
+    order: list[str]                 # every clip id in play order, dropped ones included
+    dropped: set[str]
+    cut: dict[str, set[int]]
+
+
+def selection(text: str, words_by_clip: dict[str, list[Word]]) -> Selection:
+    """edit.md as a Selection. A clip with no section (deleted, or added after edit.md) counts as dropped."""
+    edits, _ = read(text, words_by_clip)
+    keep = {e.clip_id: set(e.keep) for e in edits}
+    order = [e.clip_id for e in edits] + [cid for cid in words_by_clip if cid not in keep]
+    cut = {cid: {i for i, w in enumerate(words) if i not in keep[cid] and tok(w.text)} if cid in keep else set()
+           for cid, words in words_by_clip.items()}
+    return Selection(order, set(words_by_clip) - set(keep), cut)
+
+
+def write_selection(title: str, sel: Selection, clips: dict[str, tuple[str, list[Word]]]) -> str:
+    """clips: clip id -> (speaker, words). Cuts come out struck (~~), so they stay visible and reversible."""
+    return write(title, [(cid, *clips[cid], sel.cut.get(cid, set())) for cid in sel.order], sel.dropped)
 
 
 def read(text: str, words_by_clip: dict[str, list[Word]]) -> tuple[list[ClipEdit], list[str]]:
@@ -119,17 +145,19 @@ def read(text: str, words_by_clip: dict[str, list[Word]]) -> tuple[list[ClipEdit
         if stamps and cid in stamps and stamps[cid] != fingerprint(orig_words):
             notes.append(f"{cid}: transcript changed since edit.md was written; check that section's cuts")
         orig = [tok(w.text) for w in orig_words]
-        keep, cnotes = [], []
+        keep, cnotes, respelled = [], [], False
         sm = difflib.SequenceMatcher(None, orig, edited, autojunk=False)
         for op, a0, a1, b0, b1 in sm.get_opcodes():
-            if op == "equal" or (op == "replace" and a1 - a0 == b1 - b0):
-                keep += range(a0, a1)          # same-length replace = typo fix
+            if op == "equal":
+                keep += range(a0, a1)
+            elif op == "replace" and a1 - a0 == b1 - b0:
+                keep += range(a0, a1); respelled = True       # same-length replace = typo fix
             elif op == "replace":
                 kept, extra = _fuzzy(orig[a0:a1], edited[b0:b1])
-                keep += [a0 + k for k in kept]
+                keep += [a0 + k for k in kept]; respelled = respelled or bool(kept)
                 if extra:
                     cnotes.append(f"{cid}: text with no audio ignored: {' '.join(extra)!r}")
             elif op == "insert":
                 cnotes.append(f"{cid}: text with no audio ignored: {' '.join(edited[b0:b1])!r}")
-        edits.append(ClipEdit(cid, [i for i in keep if orig[i]], cnotes))
+        edits.append(ClipEdit(cid, [i for i in keep if orig[i]], cnotes, respelled))
     return edits, notes
