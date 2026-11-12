@@ -10,6 +10,11 @@ from .config import Format
 AUDIO_EXT = {".m4a", ".mp3", ".wav", ".ogg", ".opus", ".flac", ".aac", ".webm", ".mp4", ".amr", ".3gp"}
 
 
+def clip_key(clip_id: str) -> tuple[int, ...]:
+    """Sort key of a clip id: "003.1" -> (3, 1)."""
+    return tuple(int(p) for p in clip_id.split("."))
+
+
 @dataclass(frozen=True)
 class Clip:
     id: str            # "003.1"
@@ -18,7 +23,7 @@ class Clip:
 
     @property
     def key(self) -> tuple[int, ...]:
-        return tuple(int(p) for p in self.id.split("."))
+        return clip_key(self.id)
 
     @property
     def label(self) -> str:

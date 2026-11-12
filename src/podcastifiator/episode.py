@@ -46,6 +46,8 @@ class Episode:
     @classmethod
     def create(cls, root: Path, fmt_name: str, sources: list[Path], title: str | None,
                probe=audio.probe) -> "Episode":
+        if (root / "episode.yaml").exists():
+            raise FileExistsError(f"{root} is already an episode; copy extra files into {root / 'raw'} by hand")
         fmt = load_format(fmt_name)
         files = expand_sources(sources)
         auto = autoorder.plan(files, fmt, probe)
@@ -135,18 +137,25 @@ class Episode:
             self.edit_md.write_text(editdoc.write(self.title, rows, provenance=provenance, note=note))
         return warnings
 
-    def plan(self, transcriber: Transcriber | None = None, text: str | None = None) -> CutList:
-        """What render would produce from `text` (default: edit.md), without decoding any audio.
-        Raises StaleClip if prepare is due."""
+    def sources(self, transcriber: Transcriber | None = None
+                ) -> tuple[dict[str, tuple[str, Source]], Source | None, Source | None]:
+        """Clip id -> (speaker, prepared audio + transcript), plus the intro and outro. Raises StaleClip if
+        prepare is due."""
         store = self.prepared(transcriber)
         clips = {}
         for c in self.clips()[0]:
             p = store.get(c, build=False)
-            clips[c.id] = Source(p.wav, p.duration, p.words)
+            clips[c.id] = (c.speaker, Source(p.wav, p.duration, p.words))
         o = self.fmt.output
         bookend = lambda path: Source(path, audio.duration(path)) if path else None  # noqa: E731
-        return plan(self.edit_md.read_text() if text is None else text, clips, self.fmt.edit, intro=bookend(o.intro),
-                    outro=bookend(o.outro), max_duration=self.fmt.max_duration)
+        return clips, bookend(o.intro), bookend(o.outro)
+
+    def plan(self, transcriber: Transcriber | None = None, text: str | None = None) -> CutList:
+        """What render would produce from `text` (default: edit.md), without decoding any audio.
+        Raises StaleClip if prepare is due."""
+        clips, intro, outro = self.sources(transcriber)
+        return plan(self.edit_md.read_text() if text is None else text, {cid: s for cid, (_, s) in clips.items()},
+                    self.fmt.edit, intro=intro, outro=outro, max_duration=self.fmt.max_duration)
 
     def next_output(self) -> Path:
         """out/<name>-v<N>.<format>, one past the highest version already in out/ (in any format)."""

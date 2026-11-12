@@ -18,6 +18,7 @@ from . import audio
 from .clips import Clip
 from .config import CheckSettings
 from .cutlist import CutList
+from .editdoc import mmss
 from .prepared import PreparedClip
 
 WINDOW = 0.05           # s, level-measuring window for silence
@@ -27,13 +28,9 @@ TP_MARGIN = 0.5         # dB the encoded file may overshoot audio.TRUE_PEAK befo
 SHOWN = 3               # timestamps listed per note before "+N more"
 
 
-def _mmss(s: float) -> str:
-    return f"{int(s // 60)}:{int(s % 60):02d}"
-
-
 def _times(ts: list[float]) -> str:
     more = f" (+{len(ts) - SHOWN} more)" if len(ts) > SHOWN else ""
-    return ", ".join(_mmss(t) for t in ts[:SHOWN]) + more
+    return ", ".join(mmss(t) for t in ts[:SHOWN]) + more
 
 
 def _2d(x: np.ndarray) -> np.ndarray:
@@ -95,7 +92,7 @@ def locate(cut: CutList, t: float) -> str:
             acc = t0
             for a, b in p.spans:
                 if t < acc + (b - a):
-                    return f"{p.source.stem} @ {_mmss(a + t - acc)}"
+                    return f"{p.source.stem} @ {mmss(a + t - acc)}"
                 acc += b - a
         t0 += p.duration
         if k + 1 < len(cut.pieces) and t < t0 + cut.gap:
@@ -130,7 +127,7 @@ def clip_notes(prepared: list[PreparedClip], check: CheckSettings) -> list[str]:
 
 def episode_notes(path: Path, cut: CutList, loudness: float, check: CheckSettings) -> list[str]:
     x = audio.load(path)
-    notes = [f"dead air {b - a:.1f}s at {_mmss(a)} ({locate(cut, a)})"
+    notes = [f"dead air {b - a:.1f}s at {mmss(a)} ({locate(cut, a)})"
              for a, b in silences(x, audio.SR, check.silence_db, check.silence_min)]
     m = audio.measure(path)
     i, tp = float(m["input_i"]), float(m["input_tp"])

@@ -117,7 +117,7 @@ def claude(items: list[Item], movable: set[str], ask) -> list[str]:
     prompt = (
         "These are transcripts of audio clips from a conversation. List the clips in the order they were "
         "recorded. Clips marked fixed must stay in their current positions; only movable clips may change place.\n"
-        "Answer with a JSON array of the clip ids and nothing else.\n\n" + "\n".join(lines)
+        'Answer with a JSON array of the clip ids as strings, e.g. ["001", "002"], and nothing else.\n\n' + "\n".join(lines)
     )
     answer = ask(prompt)
     bad = Unavailable("claude: answer was not a valid order")

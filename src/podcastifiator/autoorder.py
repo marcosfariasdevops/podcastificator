@@ -18,7 +18,7 @@ from datetime import timezone
 from pathlib import Path
 
 from . import audio
-from .clips import AUDIO_EXT
+from .clips import AUDIO_EXT, clip_key
 from .config import Format
 
 UNKNOWN = "Unknown"
@@ -30,10 +30,6 @@ ORDER_METHODS = ("received", "timestamp", "alternation", "heuristic", "claude")
 METHOD_LABELS = {"received": "Off (as received)", "timestamp": "Timestamps", "alternation": "Alternation",
                  "heuristic": "Content (heuristic)", "claude": "Content (Claude)"}
 _GUESS_METHODS = {ALTERNATION, RECEIVED, CONTENT}
-
-
-def _key(clip_id: str) -> tuple[int, ...]:
-    return tuple(int(p) for p in clip_id.split("."))
 
 
 @dataclass
@@ -87,7 +83,7 @@ class AutoOrder:
         clips = d.get("clips") or {}
         placements = [
             Placement(c["original"], str(cid), c["speaker"], c["method"], bool(c["guess"]), c.get("clue"))
-            for cid, c in sorted(clips.items(), key=lambda kv: _key(str(kv[0])))
+            for cid, c in sorted(clips.items(), key=lambda kv: clip_key(str(kv[0])))
         ]
         return cls(placements, {m: [str(i) for i in ids] for m, ids in (d.get("orders") or {}).items()},
                    dict(d.get("unavailable") or {}), bool(d.get("uncertain", False)), list(d.get("warnings") or []))
@@ -204,7 +200,7 @@ def plan(files: list[Path], fmt: Format, probe=audio.probe) -> AutoOrder:
                 uncertain = True
 
     # numbering: numbered files keep theirs, the rest take the lowest free top-level numbers
-    used = {_key(cid)[0] for _, cid, _ in numbered}
+    used = {clip_key(cid)[0] for _, cid, _ in numbered}
     n, assigned = 0, []
     for _ in ordered:
         n += 1
@@ -215,7 +211,7 @@ def plan(files: list[Path], fmt: Format, probe=audio.probe) -> AutoOrder:
     for it, cid in zip(ordered, assigned):
         placements.append(Placement(it.file.name, cid, it.speaker, it.method,
                                     it.method in _GUESS_METHODS or it.speaker == UNKNOWN, it.clue))
-    placements.sort(key=lambda p: _key(p.clip_id))
+    placements.sort(key=lambda p: clip_key(p.clip_id))
 
     by_name = {p.original: p for p in placements}
     for f, p in unknown_names:

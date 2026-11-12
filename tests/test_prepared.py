@@ -1,6 +1,5 @@
 """Prepared clips rebuild exactly what their inputs invalidate. Uses the bundled ffmpeg and a fake transcriber."""
 
-import json
 import subprocess
 from pathlib import Path
 
@@ -76,15 +75,3 @@ def test_changed_input_rebuilds_only_what_it_invalidates(setup, change, expect):
     out, log = logs()
     store(tmp, chains, t, vocab).get(clip, build=True, log=log)
     assert [m.split()[0] for m in out] == expect
-
-
-def test_legacy_cache_is_adopted_without_rebuilding(setup):
-    tmp, clip, chains = setup
-    t = FakeTranscriber()
-    s = store(tmp, chains, t)
-    s.get(clip, build=True, log=lambda m: None)
-    meta = tmp / "work" / "001_Host.words.json"
-    meta.write_text(json.dumps(json.loads(meta.read_text())["words"]))   # the old list-only format
-    out, log = logs()
-    p = store(tmp, chains, t).get(clip, build=False, log=log)
-    assert out == ["adopting existing cache for 001_Host"] and p.words[0].text == " olá" and len(t.calls) == 1

@@ -108,3 +108,27 @@ def test_auto_order_property_reads_episode_yaml(tmp_path):
     ffmpeg(src / "002_Guest.wav")
     Episode.create(tmp_path / "ep2", BDC, [src / "001_Host.wav", src / "002_Guest.wav"], None)
     assert Episode.open(tmp_path / "ep2").auto_order is None
+
+
+def test_new_refuses_a_folder_that_is_already_an_episode(tmp_path):
+    src = tmp_path / "src"
+    src.mkdir()
+    mp3(src / "001_Host.mp3")
+    Episode.create(tmp_path / "ep", BDC, [src], None)
+    meta = tmp_path / "ep" / "episode.yaml"
+    meta.write_text(meta.read_text().replace("vocabulary: ''", "vocabulary: Zé"))
+    mp3(src / "late.mp3")
+    with pytest.raises(FileExistsError, match="already an episode"):
+        Episode.create(tmp_path / "ep", BDC, [src / "late.mp3"], None)
+    assert "Zé" in meta.read_text() and not (tmp_path / "ep" / "raw" / "001_Guest.mp3").exists()
+
+
+def test_cli_prints_expected_errors_as_one_line(tmp_path, monkeypatch, capsys):
+    src = tmp_path / "src"
+    src.mkdir()
+    mp3(src / "001_Host.mp3")
+    Episode.create(tmp_path / "ep", BDC, [src], None)
+    monkeypatch.setattr("sys.argv", ["podcastifiator", "new", str(tmp_path / "ep"), str(src), "-f", BDC])
+    with pytest.raises(SystemExit) as e:
+        cli.main()
+    assert e.value.code == 1 and "already an episode" in capsys.readouterr().out

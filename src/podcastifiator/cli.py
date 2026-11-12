@@ -6,8 +6,10 @@ import typer
 from rich.console import Console
 
 from .config import FORMATS_DIR, load_format
+from .editdoc import mmss
 from . import autoorder
 from .episode import Episode, expand_sources
+from .prepared import StaleClip
 
 app = typer.Typer(no_args_is_help=True, add_completion=False, help="Raw clips in, edited podcast out.")
 con = Console()
@@ -66,11 +68,7 @@ def prepare(
 ):
     """Clean up audio, transcribe, and write edit.md with suggested cuts. Only stale clips are redone."""
     ep = Episode.open(episode)
-    try:
-        notes = ep.prepare(log=lambda m: con.print(f"[dim]{m}[/]"), rebuild=rebuild, reset_edit=reset_edit)
-    except ValueError as e:
-        con.print(f"[red]{e}[/]", markup=True, highlight=False)
-        raise typer.Exit(1)
+    notes = ep.prepare(log=lambda m: con.print(f"[dim]{m}[/]"), rebuild=rebuild, reset_edit=reset_edit)
     _warn(notes)
     con.print(f"edit [bold]{ep.edit_md}[/] (or [bold]podcastifiator edit {episode}[/]), then: "
               f"[bold]podcastifiator render {episode}[/]")
@@ -100,10 +98,6 @@ def edit(
         con.print(f"stopped. next: [bold]podcastifiator render {episode}[/]")
 
 
-def _mmss(s: float) -> str:
-    return f"{int(s // 60)}:{int(s % 60):02d}"
-
-
 @app.command()
 def render(
     episode: Path,
@@ -115,13 +109,13 @@ def render(
     if dry_run:
         cut = ep.plan()
         for p in cut.pieces:
-            con.print(f"  {p.source.name:<24} {len(p.spans):>3} spans  {_mmss(p.duration)}")
+            con.print(f"  {p.source.name:<24} {len(p.spans):>3} spans  {mmss(p.duration)}")
         _warn(cut.notes)
-        con.print(f"total {_mmss(cut.duration)}")
+        con.print(f"total {mmss(cut.duration)}")
         return
     path, dur, notes = ep.render(out, log=lambda m: con.print(f"[dim]{m}[/]"))
     _warn(notes)
-    con.print(f"[green]wrote {path}[/]  {_mmss(dur)}")
+    con.print(f"[green]wrote {path}[/]  {mmss(dur)}")
 
 
 @app.command()
@@ -134,4 +128,9 @@ def check(episode: Path, out: Path = typer.Option(None, help="Rendered file to c
 
 
 def main():
-    app()
+    """Expected failures (a stale clip, a broken edit.md or format, a file in the way) print one red line."""
+    try:
+        app()
+    except (ValueError, FileNotFoundError, FileExistsError, StaleClip) as e:
+        con.print(f"[red]{e}[/]", highlight=False, soft_wrap=True)
+        raise SystemExit(1)
