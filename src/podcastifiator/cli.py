@@ -6,7 +6,8 @@ import typer
 from rich.console import Console
 
 from .config import FORMATS_DIR, load_format
-from .episode import Episode
+from . import autoorder
+from .episode import Episode, expand_sources
 
 app = typer.Typer(no_args_is_help=True, add_completion=False, help="Raw clips in, edited podcast out.")
 con = Console()
@@ -31,14 +32,30 @@ def new(
     sources: list[Path] = typer.Argument(..., help="Raw audio files or a folder of them"),
     format: str = typer.Option(..., "--format", "-f", help="Format name from formats/"),
     title: str = typer.Option(None, help="Episode title"),
+    dry_run: bool = typer.Option(False, "--dry-run", help="Only show the order and names new would use"),
 ):
-    """Create an episode folder and copy the raw files into it."""
+    """Create an episode folder, copy the raw files into it and name them NNN_Speaker in play order."""
+    if dry_run:
+        auto = autoorder.plan(expand_sources(sources), load_format(format))
+        _show_order(auto)
+        _warn(auto.warnings)
+        return
     ep = Episode.create(episode, format, sources, title)
     clips, warnings = ep.clips()
-    for c in clips:
-        con.print(f"  {c.id:>6}  {c.speaker:<8} {c.src.name}")
+    if ep.auto_order:
+        _show_order(ep.auto)
+        warnings = ep.auto.warnings + warnings
+    else:
+        for c in clips:
+            con.print(f"  {c.id:>6}  {c.speaker:<8} {c.src.name}")
     _warn(warnings)
     con.print(f"next: [bold]podcastifiator prepare {episode}[/]")
+
+
+def _show_order(auto):
+    for p in auto.placements:
+        con.print(f"  {p.clip_id:>6}  {p.speaker:<8} {p.target_name():<16} ← {p.original}  [{p.method}]",
+                  markup=False, highlight=False)
 
 
 @app.command()
@@ -49,7 +66,12 @@ def prepare(
 ):
     """Clean up audio, transcribe, and write edit.md with suggested cuts. Only stale clips are redone."""
     ep = Episode.open(episode)
-    _warn(ep.prepare(log=lambda m: con.print(f"[dim]{m}[/]"), rebuild=rebuild, reset_edit=reset_edit))
+    try:
+        notes = ep.prepare(log=lambda m: con.print(f"[dim]{m}[/]"), rebuild=rebuild, reset_edit=reset_edit)
+    except ValueError as e:
+        con.print(f"[red]{e}[/]", markup=True, highlight=False)
+        raise typer.Exit(1)
+    _warn(notes)
     con.print(f"edit [bold]{ep.edit_md}[/] (or [bold]podcastifiator edit {episode}[/]), then: "
               f"[bold]podcastifiator render {episode}[/]")
 
