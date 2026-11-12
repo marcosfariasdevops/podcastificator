@@ -49,7 +49,7 @@ it was built from, so after you change a raw file, a speaker chain, the vocabula
 
 Renders never overwrite each other: each one is a new version in `out/` (`<episode>-v1.mp3`, `-v2`, ...) with the
 `edit.md` it was made from saved beside it (`<episode>-v1.edit.md`). To go back to an earlier cut, copy that file over
-`edit.md`. `--out` writes to a file you name instead (overwriting it). `check` checks the newest render.
+`edit.md`, or use **Load these cuts** in the web editor. `--out` writes to a file you name instead (overwriting it). `check` checks the newest render.
 
 ### Editing `edit.md`
 
@@ -75,7 +75,8 @@ with its cuts skipped. The header shows the episode length against the format's 
 writes `edit.md` with cuts as `~~text~~` and the old file kept as `edit.md.bak`; Ctrl+Z undoes. Saving refuses if
 `edit.md` changed on disk since the page loaded. Words you corrected by hand in `edit.md` are flagged on load,
 because saving from the page writes the transcript's spelling back. **Renders** opens a drawer listing every file
-in `out/`, newest first, to play in the page, each with the cut list it was made from.
+in `out/`, newest first, to play in the page, each with the cut list it was made from. **Load these cuts** brings
+a render's cuts back into the page as unsaved changes (Ctrl+Z undoes); Save writes them to `edit.md`.
 
 ## Show formats
 

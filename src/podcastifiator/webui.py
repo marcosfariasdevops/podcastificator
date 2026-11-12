@@ -3,7 +3,8 @@
 The page shows edit.md as a document: strike words by clicking or dragging across them, drop whole
 clips, drag clips into a new order, listen to any clip as edited. Saving writes edit.md (struck words
 come out as ~~text~~, dropped clips lose their section), keeping the previous file as edit.md.bak.
-A drawer lists every render in out/ to play, each with the cut list it was made from.
+A drawer lists every render in out/ to play, each with the cut list it was made from, which the page can
+load back in as unsaved changes.
 
     Editor   the episode's edit.md as a Selection: preview it, save it (refuses if edit.md changed meanwhile)
     server() a local HTTP server for webui.html, the JSON API and the clips' enhanced audio
@@ -124,6 +125,24 @@ class Editor:
                 return None
         return self._lengths[key]
 
+    def cuts_of(self, name: str) -> dict:
+        """The selection a render was made from, to load into the page. Raises LookupError if `name` is not a
+        render with a cut list, ValueError if that cut list no longer fits the clips."""
+        f = next((f for f in renders(self.out_dir) if f.name == name) if self.out_dir else (), None)
+        if not f or not cut_list(f).exists():
+            raise LookupError(f"{name} is not a render with a cut list")
+        text = cut_list(f).read_text()
+        try:
+            sel = editdoc.selection(text, self._words())
+        except ValueError as e:
+            raise ValueError(f"{cut_list(f).name} no longer fits this episode's clips: {e}") from None
+        edits, notes = editdoc.read(text, self._words())
+        notes = [n.replace("edit.md", cut_list(f).name) for n in notes if "added after" not in n]
+        if m := editdoc.STAMPS_RE.search(text):   # clips prepared after this render
+            stamped = {kv.split("=", 1)[0] for kv in m[1].split()}
+            notes += [f"clip {cid} is newer than {name}, so it loads as dropped" for cid in self.sources if cid not in stamped]
+        return {**_dump(sel), "notes": notes, "respelled": [e.clip_id for e in edits if e.respelled]}
+
     def output_file(self, name: str) -> Path | None:
         """A file the page may fetch from out_dir: a listed render or its cut list, nothing else."""
         for f in renders(self.out_dir) if self.out_dir else []:
@@ -172,6 +191,13 @@ def _handler(editor: Editor):
                 return self._json(editor.renders())
             if path.startswith("/audio/") and (src := editor.sources.get(path[len("/audio/"):])):
                 return self._file(src.path, "audio/wav")
+            if path.startswith("/api/cuts/"):
+                try:
+                    return self._json(editor.cuts_of(unquote(path[len("/api/cuts/"):])))
+                except LookupError as e:
+                    return self._json({"error": str(e)}, 404)
+                except ValueError as e:
+                    return self._json({"error": str(e)}, 400)
             if path.startswith("/out/") and (f := editor.output_file(unquote(path[len("/out/"):]))):
                 return self._file(f, OUT_TYPES.get(f.suffix, "application/octet-stream"))
             self._send(404, b"not found", "text/plain")

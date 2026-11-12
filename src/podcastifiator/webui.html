@@ -109,6 +109,7 @@
   .rn-tag { font-size:11px; font-weight:600; padding:3px 8px; border-radius:999px; background:var(--ink); color:var(--paper); }
   .rn-meta { color:var(--mute); font-size:13px; margin:2px 0 0; }
   .rn audio { display:block; width:100%; margin:10px 0 6px; }
+  .rn button[data-load] { padding-left:0; margin-bottom:4px; }
   .rn summary { font-size:13px; color:var(--mute); cursor:pointer; padding:2px 0; }
   .rn summary:hover { color:var(--ink); }
   .rn pre { margin:8px 0 0; padding:10px 12px; max-height:340px; overflow:auto; background:var(--paper); border-radius:4px;
@@ -286,10 +287,22 @@ function drawRenders() {
       <div class="rn-top"><span class="rn-name">${esc(r.name)}</span>${k === 0 ? '<span class="rn-tag">Latest</span>' : ''}</div>
       <p class="rn-meta">${when(r.mtime)} · ${r.duration != null ? fmt(r.duration) : 'length unknown'} · ${mb(r.size)}</p>
       <audio controls preload="none" src="/out/${encodeURIComponent(r.name)}"></audio>
-      ${r.cutList ? `<details data-cuts="${esc(r.cutList)}"><summary>Cut list it was made from</summary><pre>Loading…</pre></details>`
+      ${r.cutList ? `<button class="quiet" data-load="${esc(r.name)}" title="Bring this version's cuts into the editor as unsaved changes">Load these cuts</button>
+        <details data-cuts="${esc(r.cutList)}"><summary>Cut list it was made from</summary><pre>Loading…</pre></details>`
         : '<p class="rn-meta">No cut list saved with this file: it was rendered before renders were versioned.</p>'}
     </div>`).join('') : '<p class="rd-sub">Nothing rendered yet. Save, then run <code>podcastifiator render</code>.</p>'}`;
   return true;
+}
+async function loadCuts(name) {   // a render's cuts as one undoable change; Save writes them to edit.md
+  const r = await fetch(`/api/cuts/${encodeURIComponent(name)}`), j = await r.json();
+  if (!r.ok) { S.msg = j.error; drawer(null); return render(); }
+  change(() => {
+    S.order = j.order; S.dropped = new Set(j.dropped);
+    for (const cid of Object.keys(S.clips)) S.cut[cid] = new Set(j.cut[cid] || []);
+  });
+  S.respelled = [...new Set([...S.respelled, ...j.respelled])];
+  S.msg = [`Loaded the cuts from ${name}. Save to write them to edit.md.`, ...j.notes].join(' ');
+  drawer(null); render();
 }
 async function loadRenders() {   // render runs from the terminal, so look again whenever the page comes back into view
   const r = await fetch('/api/renders'); if (!r.ok) return;
@@ -342,6 +355,7 @@ document.addEventListener('click', e => {
   if (t.id === 'mdb') drawer('md');
   if (t.id === 'rdb') drawer('rd');
   if (t.id === 'rdx') drawer(null);
+  if (t.dataset.load) loadCuts(t.dataset.load);
   if (t.dataset.drop) toggleDrop(t.dataset.drop);
   if (t.dataset.play) listen(t.dataset.play);
   if (t.classList.contains('ts')) playFrom(t.dataset.cid, +t.dataset.t);
