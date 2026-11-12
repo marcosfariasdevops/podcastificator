@@ -100,3 +100,52 @@ def test_edit_md_without_stamps_still_works_silently():
     md = "\n".join(line for line in doc(c).splitlines() if "transcripts:" not in line)
     cut = plan(md, c, EDIT)
     assert heard(cut, c) == [("001", "bom dia")] and cut.notes == ()
+
+
+def _write(c, **kw):
+    return editdoc.write("T", [(cid, "Host", s.words, set()) for cid, s in c.items()], **kw)
+
+
+def test_headings_carry_provenance_comments():
+    c = {"001": clip("001", "um dois"), "002": clip("002", "três quatro")}
+    md = _write(c, provenance={"001": "timestamp: a.m4a (creation_time ...)"})
+    heads = [ln for ln in md.splitlines() if ln.startswith("## ")]
+    assert heads[0] == "## 001 · Host · 0:00 <!-- order: timestamp: a.m4a (creation_time ...) -->"
+    assert heads[1] == "## 002 · Host · 0:00"
+
+
+def test_provenance_and_note_do_not_change_what_is_heard():
+    c = {"001": clip("001", "um dois"), "002": clip("002", "três quatro"), "003": clip("003", "cinco")}
+    prov = {"001": "alternation (guess): a.mp3", "003": "b"}
+    plain, noted = _write(c), _write(c, provenance=prov, note="section order was guessed")
+    assert plain != noted
+
+    def swapped(md):
+        head, s1, s2, s3 = md.split("\n## ")
+        return head + "\n## " + s3 + "\n## " + s1 + "\n## " + s2
+
+    for a, b in ((plain, noted), (swapped(plain), swapped(noted))):
+        assert heard(plan(a, c, EDIT), c) == heard(plan(b, c, EDIT), c)
+        assert plan(b, c, EDIT).notes == plan(a, c, EDIT).notes
+        assert editdoc.selection(a, {k: v.words for k, v in c.items()}) == \
+            editdoc.selection(b, {k: v.words for k, v in c.items()})
+    sel = editdoc.selection(noted, {k: v.words for k, v in c.items()})
+    again = editdoc.write_selection("T", sel, {k: ("Host", v.words) for k, v in c.items()}, prov, "n")
+    assert "<!-- order: alternation (guess): a.mp3 -->" in again
+
+
+def test_order_note_is_written_once_below_the_stamps():
+    c = {"001": clip("001", "um dois")}
+    lines = _write(c, note="section order was guessed").splitlines()
+    i = next(n for n, ln in enumerate(lines) if ln.startswith("<!-- transcripts:"))
+    assert lines[i + 1] == "<!-- section order was guessed -->"
+    assert sum("section order was guessed" in ln for ln in lines) == 1
+
+
+def test_comment_text_cannot_close_the_comment_early():
+    c = {"001": clip("001", "um dois")}
+    md = _write(c, provenance={"001": "x --> sneaky"}, note="a --> b")
+    head = next(ln for ln in md.splitlines() if ln.startswith("## "))
+    assert head.count("-->") == 1 and head.endswith("-->")
+    assert "<!-- a -> b -->" in md
+    assert heard(plan(md, c, EDIT), c) == [("001", "um dois")]
