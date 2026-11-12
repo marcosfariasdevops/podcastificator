@@ -31,6 +31,10 @@ def test_defaults_fill_missing_keys_and_name_falls_back_to_file(tmp_path):
     ("check: {silence_db: 10}\n", "check.silence_db must be below 0"),
     ("check: {silence_min: 0}\n", "check.silence_min must be > 0"),
     ("check: {clip_sprad: 2}\n", "unknown key check.clip_sprad"),
+    ("speaker_rules: [{codec: aac}]\n", "needs a speaker"),
+    ("speaker_rules: [{speaker: Host}]\n", "needs codec or handler"),
+    ("speaker_rules: [{default: Guest}, {codec: aac, speaker: Host}]\n", "default must be the last rule"),
+    ("speaker_rules: [{codc: aac, speaker: Host}]\n", "unknown key"),
 ])
 def test_bad_formats_fail_at_load(tmp_path, yaml_text, message):
     with pytest.raises(FormatError, match=message.replace("(", r"\(").replace(".", r"\.")):
@@ -40,3 +44,10 @@ def test_bad_formats_fail_at_load(tmp_path, yaml_text, message):
 def test_custom_chains_and_speakers_are_free_form(tmp_path):
     fmt = load_format(write(tmp_path, "chains: {radio: [volume=2]}\nspeakers: {Guest: {chain: radio}}\n"))
     assert fmt.chain_for("Guest") == ["volume=2"] and fmt.chain_for("Host") == fmt.chains["voice"]
+
+
+def test_shipped_format_has_speaker_rules():
+    from podcastifiator.audio import Probe
+    fmt = load_format(FORMATS_DIR / "bom-dia-cuite.yaml")
+    assert fmt.guess_speaker(Probe("aac", "Core Media Audio", None)) == "Host"
+    assert fmt.guess_speaker(Probe("mp3", None, None)) == "Guest"

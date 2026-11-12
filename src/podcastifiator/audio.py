@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import subprocess
+from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 
 import numpy as np
@@ -29,6 +31,46 @@ def duration(path: Path) -> float:
         capture_output=True, check=True,
     ).stdout
     return float(json.loads(out)["format"]["duration"])
+
+
+@dataclass(frozen=True)
+class Probe:
+    codec: str | None                 # stream codec_name, e.g. "aac", "mp3", "opus"
+    handler: str | None               # stream (else format) tag handler_name, e.g. "Core Media Audio"
+    creation_time: datetime | None    # format (else stream) tag creation_time, timezone-aware (UTC if no tz)
+
+
+def _tag(tags: dict | None, key: str) -> str | None:
+    for k, v in (tags or {}).items():
+        if k.lower() == key and isinstance(v, str) and v.strip():
+            return v.strip()
+    return None
+
+
+def probe(path: Path) -> Probe:
+    """Metadata clues of a file's first audio stream. Never raises for a file it cannot read."""
+    try:
+        out = subprocess.run(
+            ["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries",
+             "stream=codec_name:stream_tags:format_tags", "-of", "json", str(path)],
+            capture_output=True, check=True,
+        ).stdout
+        data = json.loads(out)
+        stream = data["streams"][0]
+        fmt_tags = (data.get("format") or {}).get("tags")
+    except (subprocess.CalledProcessError, KeyError, ValueError, IndexError, FileNotFoundError):
+        return Probe(None, None, None)
+    handler = _tag(stream.get("tags"), "handler_name") or _tag(fmt_tags, "handler_name")
+    raw = _tag(fmt_tags, "creation_time") or _tag(stream.get("tags"), "creation_time")
+    created = None
+    if raw:
+        try:
+            created = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+            if created.tzinfo is None:
+                created = created.replace(tzinfo=timezone.utc)
+        except ValueError:
+            created = None
+    return Probe(stream.get("codec_name"), handler, created)
 
 
 def enhance(src: Path, dst: Path, chain: list[str], sr: int = SR) -> None:

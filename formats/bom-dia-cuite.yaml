@@ -13,6 +13,12 @@ speakers:
   Host:  {chain: voice}
   Guest: {chain: voice}
 
+# Speaker of a raw file whose name has no NNN_Speaker (see `new`): first matching rule wins.
+# codec = ffprobe codec_name, handler = substring of the stream's handler_name tag. iPhone voice memos are aac/Core Media.
+speaker_rules:
+  - {codec: aac, handler: Core Media, speaker: Host}
+  - {default: Guest}
+
 # ffmpeg filter chains applied to each clip before transcription/render.
 chains:
   voice:
