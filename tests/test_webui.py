@@ -82,6 +82,22 @@ def test_preview_reports_length_per_clip(editor):
     assert abs(p["duration"] - (p["perClip"]["001"] + p["perClip"]["003"] + EDIT.gap)) < 1e-9
 
 
+def test_renders_are_listed_and_only_they_are_served(editor, tmp_path):
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "ep-v1.mp3").write_bytes(b"ID3 not really audio")
+    (out / "ep-v1.edit.md").write_text("# cuts")
+    (out / "ep.mp3").write_bytes(b"old")
+    (tmp_path / "secret.mp3").write_text("x")
+    editor.out_dir = out
+    listed = {r["name"]: r for r in editor.state()["renders"]}
+    assert listed.keys() == {"ep-v1.mp3", "ep.mp3"}
+    assert listed["ep-v1.mp3"]["cutList"] == "ep-v1.edit.md" and listed["ep.mp3"]["cutList"] is None
+    assert listed["ep.mp3"]["duration"] is None                      # ffprobe can't read it; listed anyway
+    assert editor.output_file("ep-v1.edit.md") == out / "ep-v1.edit.md"
+    assert editor.output_file("../secret.mp3") is None and editor.output_file("ep.mp3.edit.md") is None
+
+
 def test_http_api(editor, tmp_path):
     wav = tmp_path / "001.wav"
     wav.write_bytes(bytes(range(256)) * 4)
@@ -116,5 +132,16 @@ def test_http_api(editor, tmp_path):
         assert code == 200 and editor.edit_md.read_text() == p["text"]
         assert post("/api/save", sel)[0] == 409                       # stale version
         assert post("/api/preview", {**sel, "order": ["001"]})[0] == 400
+
+        editor.out_dir = tmp_path / "out"
+        editor.out_dir.mkdir()
+        (editor.out_dir / "ep-v1.mp3").write_bytes(b"0123456789")
+        (editor.out_dir / "ep-v1.edit.md").write_text("# á")
+        assert [r["name"] for r in json.load(urllib.request.urlopen(base + "/api/renders"))] == ["ep-v1.mp3"]
+        with urllib.request.urlopen(urllib.request.Request(base + "/out/ep-v1.mp3", headers={"Range": "bytes=2-4"})) as r:
+            assert r.status == 206 and r.read() == b"234" and r.headers["Content-Type"] == "audio/mpeg"
+        assert urllib.request.urlopen(base + "/out/ep-v1.edit.md").read().decode() == "# á"
+        with pytest.raises(urllib.error.HTTPError):
+            urllib.request.urlopen(base + "/out/..%2Fedit.md")
     finally:
         srv.shutdown()

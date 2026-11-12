@@ -85,7 +85,7 @@ def _mmss(s: float) -> str:
 @app.command()
 def render(
     episode: Path,
-    out: Path = typer.Option(None, help="Output file"),
+    out: Path = typer.Option(None, help="Output file (default: the next version in out/, e.g. <episode>-v3.mp3)"),
     dry_run: bool = typer.Option(False, help="Only show what edit.md keeps and the episode length"),
 ):
     """Apply edit.md and write the finished episode."""
@@ -100,6 +100,15 @@ def render(
     path, dur, notes = ep.render(out, log=lambda m: con.print(f"[dim]{m}[/]"))
     _warn(notes)
     con.print(f"[green]wrote {path}[/]  {_mmss(dur)}")
+
+
+@app.command()
+def check(episode: Path, out: Path = typer.Option(None, help="Rendered file to check (default: the newest in out/)")):
+    """Look for clipping, dropouts, mismatched clip levels, dead air and off-target loudness."""
+    notes = Episode.open(episode).check(out)
+    _warn(notes)
+    if not notes:
+        con.print("[green]no problems found[/]")
 
 
 def main():

@@ -28,6 +28,9 @@ def test_defaults_fill_missing_keys_and_name_falls_back_to_file(tmp_path):
     ("clip_pattern: '^(\\d+)_(.+)$'\n", "named groups"),
     ("edit: {gap: -1}\n", "edit.gap must be a number"),
     ("output: {intro: missing.mp3}\n", "output.intro"),
+    ("check: {silence_db: 10}\n", "check.silence_db must be below 0"),
+    ("check: {silence_min: 0}\n", "check.silence_min must be > 0"),
+    ("check: {clip_sprad: 2}\n", "unknown key check.clip_sprad"),
 ])
 def test_bad_formats_fail_at_load(tmp_path, yaml_text, message):
     with pytest.raises(FormatError, match=message.replace("(", r"\(").replace(".", r"\.")):

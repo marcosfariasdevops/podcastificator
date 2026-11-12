@@ -1,62 +1,135 @@
 <!doctype html>
-<!-- `podcastifiator edit`: edit.md as a page. Served by webui.py; state lives here until Save writes edit.md. -->
+<!-- `podcastifiator edit`: edit.md as a page, plus a drawer of every render in out/. Served by webui.py; state lives here until Save writes edit.md. -->
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Podcast Cut Editor</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&family=Literata:opsz,wght@7..72,400;7..72,600&display=swap">
 <style>
-  :root { --bg:#fafaf7; --fg:#1d1d1b; --mute:#75736d; --line:#e3e1da; --panel:#fff; --cut:#c0392b; --ok:#2f8a4e;
-          --warn:#a35a00; --now:#ffe58a; --host:#2e6fba; --guest:#c77d14; --hover:#0000000f; }
-  @media (prefers-color-scheme: dark) {
-    :root { --bg:#17171a; --fg:#e8e6e1; --mute:#9a978f; --line:#34343a; --panel:#202024; --cut:#ec7063; --ok:#58d68d;
-            --warn:#f5b041; --now:#6b5a12; --host:#6fa8e8; --guest:#e8a84c; --hover:#ffffff14; }
+  :root {
+    --paper:#eef1ea; --sheet:#fbfcf9; --ink:#1f2a2e; --mute:#66736f; --line:#d5dbd2; --track:#dfe4db;
+    --cut:#b3261e; --now:#ffd84d; --now-ink:#1f2a2e; --hover:#1f2a2e12;
+    --s0:#1e6a7a; --s1:#8b4c8c; --s2:#5e6b1f; --s3:#3d4f9e; --other:#a3aca6;
+    --ui:"Instrument Sans", system-ui, sans-serif; --read:"Literata", Georgia, serif;
+  }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+    --paper:#151a1b; --sheet:#1c2325; --ink:#e3e8e4; --mute:#8e9b97; --line:#2f393b; --track:#262f31;
+    --cut:#f2867d; --now:#e8c547; --now-ink:#151a1b; --hover:#ffffff14;
+    --s0:#6fb7c7; --s1:#c99bcb; --s2:#a9b85e; --s3:#8fa0e6; --other:#55615e;
+  } }
+  :root[data-theme="dark"] {
+    --paper:#151a1b; --sheet:#1c2325; --ink:#e3e8e4; --mute:#8e9b97; --line:#2f393b; --track:#262f31;
+    --cut:#f2867d; --now:#e8c547; --now-ink:#151a1b; --hover:#ffffff14;
+    --s0:#6fb7c7; --s1:#c99bcb; --s2:#a9b85e; --s3:#8fa0e6; --other:#55615e;
   }
   * { box-sizing:border-box; }
-  body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.55 system-ui, sans-serif; }
-  button { font:inherit; font-size:14px; cursor:pointer; color:var(--fg); border:1px solid var(--line); background:var(--panel); border-radius:6px; padding:3px 10px; }
-  button:hover:not(:disabled) { border-color:var(--mute); }
-  button:disabled { opacity:.45; cursor:default; }
-  button.primary { background:var(--fg); color:var(--bg); border-color:var(--fg); }
-  .mute { color:var(--mute); }
-  .wrap { max-width:840px; margin:0 auto; padding:0 16px 60px; }
-  header { position:sticky; top:0; z-index:2; background:var(--bg); padding:14px 0 10px; border-bottom:1px solid var(--line); }
-  header .top { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
-  header h1 { font-size:18px; margin:0; flex:1; min-width:200px; }
-  .meter { height:8px; margin-top:10px; background:var(--line); border-radius:4px; overflow:hidden; }
-  .meter > i { display:block; height:100%; background:var(--ok); }
-  .meter.over > i { background:var(--cut); }
-  .stat { font-size:13px; margin-top:4px; display:flex; gap:12px; flex-wrap:wrap; }
-  .notes { font-size:13px; color:var(--warn); margin-top:6px; }
-  .hint { font-size:12px; margin-top:4px; }
-  section { margin:16px 0; padding:10px 14px; background:var(--panel); border:1px solid var(--line); border-left:4px solid var(--spk); border-radius:8px; }
-  section.dropped { opacity:.5; }
-  section.dropped .body { display:none; }
-  section.dragover { outline:2px dashed var(--mute); outline-offset:2px; }
-  .spk-Host { --spk:var(--host); } .spk-Guest { --spk:var(--guest); } section { --spk:var(--mute); }
-  .sh { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
-  .grip { cursor:grab; color:var(--mute); padding:0 2px; user-select:none; }
-  .ln { position:relative; padding:2px 76px 2px 0; }
-  .ts { color:var(--mute); font-size:12px; cursor:pointer; margin-right:6px; font-variant-numeric:tabular-nums; }
-  .ts:hover { color:var(--fg); }
-  .lb { position:absolute; right:0; top:3px; font-size:12px; padding:0 6px; visibility:hidden; }
-  .ln:hover .lb { visibility:visible; }
-  .w { border-radius:3px; padding:0 1px; cursor:pointer; user-select:none; }
-  .w:hover { background:var(--hover); }
-  .w.cut { color:var(--cut); text-decoration:line-through; opacity:.65; }
-  .w.now { background:var(--now); }
-  #md { display:none; position:fixed; inset:0 0 0 auto; width:min(560px, 100vw); z-index:5; overflow:auto; background:var(--panel);
-        border-left:1px solid var(--line); padding:14px 16px; font:12px/1.45 ui-monospace, monospace; white-space:pre-wrap; }
+  body { margin:0; background:var(--paper); color:var(--ink); font:15px/1.5 var(--ui); font-variant-numeric:tabular-nums; }
+  button { font:500 13px/1 var(--ui); cursor:pointer; color:var(--ink); background:transparent; border:1px solid var(--line);
+           border-radius:999px; padding:7px 13px; }
+  button:hover:not(:disabled) { border-color:var(--ink); }
+  button:disabled { opacity:.4; cursor:default; }
+  button.primary { background:var(--ink); color:var(--paper); border-color:var(--ink); padding:7px 18px; }
+  button.quiet { border-color:transparent; color:var(--mute); padding:6px 8px; }
+  button.quiet:hover:not(:disabled) { color:var(--ink); border-color:transparent; text-decoration:underline; }
+  :focus-visible { outline:2px solid var(--ink); outline-offset:2px; }
+  .wrap { max-width:1000px; margin:0 auto; padding:0 24px 96px; }
+
+  /* header: title, actions and the tape */
+  .bar { position:sticky; top:0; z-index:3; background:var(--paper); padding:18px 0 14px; border-bottom:1px solid var(--line); }
+  .top { display:flex; gap:16px; align-items:flex-start; flex-wrap:wrap; }
+  .ttl { flex:1; min-width:220px; }
+  .ttl h1 { font:600 22px/1.2 var(--read); margin:0; letter-spacing:-.01em; text-wrap:balance; }
+  .state { margin:3px 0 0; font-size:13px; color:var(--mute); }
+  .state.dirty::before { content:""; display:inline-block; width:7px; height:7px; border-radius:50%; background:var(--cut); margin-right:6px; vertical-align:1px; }
+  .acts { display:flex; gap:6px; align-items:center; }
+  .tape { position:relative; display:flex; gap:2px; height:30px; margin:18px 0 0; background:var(--track); border-radius:4px; }
+  .seg { position:relative; min-width:2px; height:100%; background:var(--c); border-radius:3px; cursor:pointer; overflow:hidden;
+         color:var(--sheet); font-size:11px; font-weight:600; padding:0 5px; line-height:30px; white-space:nowrap; text-overflow:clip; }
+  .seg.other { background:repeating-linear-gradient(135deg, var(--other) 0 3px, transparent 3px 6px); cursor:default; }
+  .seg:hover { filter:brightness(1.12); }
+  .over-zone { position:absolute; top:0; bottom:0; right:0; background:repeating-linear-gradient(135deg, var(--cut) 0 2px, transparent 2px 7px);
+               opacity:.55; pointer-events:none; border-radius:0 4px 4px 0; }
+  .cap { position:absolute; top:-6px; bottom:-6px; width:2px; margin-left:-1px; background:var(--ink); pointer-events:none; }
+  .readout { display:flex; align-items:baseline; gap:10px; flex-wrap:wrap; margin-top:10px; }
+  .readout .len { font:600 26px/1 var(--ui); letter-spacing:-.02em; }
+  .readout .of { color:var(--mute); font-size:14px; }
+  .readout .over { color:var(--cut); font-weight:600; font-size:14px; }
+  .readout .left { color:var(--mute); font-size:14px; }
+  .readout .msg { margin-left:auto; font-size:13px; }
+  .notes { margin:10px 0 0; padding:8px 12px; border-left:3px solid var(--cut); background:var(--sheet); font-size:13px; }
+  .notes p { margin:0; } .notes p + p { margin-top:4px; }
+  .hint { margin:16px 0 0; font-size:13px; color:var(--mute); max-width:72ch; }
+
+  /* clips, laid out like a script: margin column + transcript */
+  section { --spk:var(--mute); display:grid; grid-template-columns:150px 1fr; gap:0 28px; padding:22px 0; border-bottom:1px solid var(--line); }
+  section.dragover { background:var(--hover); box-shadow:inset 0 2px 0 var(--ink); }
+  .gut { position:sticky; top:var(--bar, 170px); align-self:start; border-left:3px solid var(--spk); padding-left:12px; }
+  .gid { display:flex; align-items:center; gap:6px; }
+  .grip { cursor:grab; color:var(--mute); user-select:none; font-size:15px; margin-left:-4px; }
+  .grip:active { cursor:grabbing; }
+  .cid { font-weight:600; font-size:15px; }
+  .who { color:var(--spk); font-weight:600; font-size:14px; }
+  .dur { color:var(--mute); font-size:13px; margin:2px 0 10px; }
+  .gut .acts { flex-direction:column; align-items:flex-start; gap:4px; }
+  .gut .acts button.quiet { padding-left:0; }
+  .gut .acts button:first-child:not(.quiet) { border-color:var(--spk); color:var(--spk); }
+  section.dropped .gut { border-left-style:dashed; opacity:.7; }
+  section.dropped .tx-dropped { color:var(--mute); font:italic 15px/1.6 var(--read); margin:0; }
+
+  .body { font:17px/1.75 var(--read); max-width:68ch; }
+  .ln { position:relative; display:grid; grid-template-columns:3.4em 1fr; gap:0 10px; padding:1px 84px 1px 0; border-radius:4px; }
+  .ts { color:var(--mute); font:500 12px/1.75 var(--ui); padding-top:4px; cursor:pointer; text-align:right; }
+  .ts:hover { color:var(--ink); text-decoration:underline; }
+  .tx { margin:0; }
+  .lb { position:absolute; right:4px; top:4px; padding:4px 10px; font-size:12px; visibility:hidden; background:var(--sheet); }
+  .ln:hover .lb, .lb:focus-visible { visibility:visible; }
+  .w { border-radius:3px; padding:1px 1px; cursor:pointer; user-select:none; }
+  .w:hover { background:var(--hover); box-shadow:inset 0 -2px 0 var(--mute); }
+  .w.cut { color:var(--mute); text-decoration:line-through 2px var(--cut); }
+  .w.now { background:var(--now); color:var(--now-ink); box-shadow:none; }
+  .empty { color:var(--mute); font:italic 15px var(--read); margin:0; }
+
+  #md { display:none; position:fixed; inset:0 0 0 auto; width:min(600px, 100vw); z-index:5; overflow:auto; margin:0; background:var(--sheet);
+        border-left:1px solid var(--line); box-shadow:-12px 0 32px #0000001a; padding:20px 22px; font:12px/1.55 ui-monospace, monospace; white-space:pre-wrap; }
   #md.open { display:block; }
-  @media (max-width:600px) { .ln { padding-right:0; } .lb { display:none; } }
+
+  /* renders drawer: every file in out/, each with the cut list it was made from */
+  #rd { display:none; position:fixed; inset:0 0 0 auto; width:min(520px, 100vw); z-index:5; overflow:auto; background:var(--sheet);
+        border-left:1px solid var(--line); box-shadow:-12px 0 32px #0000001a; padding:20px 22px; color-scheme:light dark; }
+  #rd.open { display:block; }
+  .rd-head { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+  .rd-head h2 { font:600 20px/1.2 var(--read); margin:0; }
+  .rd-sub { font-size:13px; color:var(--mute); margin:4px 0 14px; }
+  .rn { padding:14px 0; border-top:1px solid var(--line); }
+  .rn-top { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .rn-name { font-weight:600; overflow-wrap:anywhere; }
+  .rn-tag { font-size:11px; font-weight:600; padding:3px 8px; border-radius:999px; background:var(--ink); color:var(--paper); }
+  .rn-meta { color:var(--mute); font-size:13px; margin:2px 0 0; }
+  .rn audio { display:block; width:100%; margin:10px 0 6px; }
+  .rn summary { font-size:13px; color:var(--mute); cursor:pointer; padding:2px 0; }
+  .rn summary:hover { color:var(--ink); }
+  .rn pre { margin:8px 0 0; padding:10px 12px; max-height:340px; overflow:auto; background:var(--paper); border-radius:4px;
+            font:12px/1.55 ui-monospace, monospace; white-space:pre-wrap; }
+  @media (max-width:720px) {
+    .wrap { padding:0 16px 80px; }
+    section { grid-template-columns:1fr; gap:12px; }
+    .gut { position:static; display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 12px; }
+    .dur { margin:0; } .gut .acts { flex-direction:row; width:100%; }
+    .ln { padding-right:0; grid-template-columns:2.8em 1fr; } .lb { display:none; }
+    .bar .acts button.quiet { padding:6px 4px; }
+  }
 </style>
 </head>
 <body>
-<div class="wrap" id="app">loading…</div>
+<div class="wrap" id="app"><p class="hint">Loading the episode…</p></div>
 <pre id="md"></pre>
-<audio id="au" preload="none"></audio>
+<aside id="rd" aria-label="Renders"></aside>
+<audio id="au" preload="metadata"></audio>
 <script>
-const S = { clips:{}, order:[], dropped:new Set(), cut:{}, preview:null, now:null, version:'', saved:'', undo:[], msg:'' };
+const S = { clips:{}, order:[], dropped:new Set(), cut:{}, preview:null, now:null, version:'', saved:'', undo:[], msg:'', speakers:[], respelled:[], renders:[] };
 const fmt = t => `${Math.floor(t/60)}:${String(Math.floor(t%60)).padStart(2,'0')}`;
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const isCut = (cid, i) => S.cut[cid].has(i);
@@ -93,21 +166,28 @@ function changed() {
 async function save() {
   const r = await fetch('/api/save', { method:'POST', body:body() });
   const j = await r.json();
-  if (r.ok) { S.version = j.version; S.saved = snapshot(); S.respelled = []; S.msg = 'saved edit.md (previous one kept as edit.md.bak)'; }
+  if (r.ok) { S.version = j.version; S.saved = snapshot(); S.respelled = []; S.msg = 'Saved. The previous edit.md is in edit.md.bak.'; }
   else S.msg = j.error;
   render();
 }
 
 // ---- audio: plays a clip as edited, skipping struck words ----
 const au = document.getElementById('au');
-let playing = null;
+let playing = null, pausedAt = null;   // pausedAt: { cid, t } after Pause, so Listen resumes there
 function playFrom(cid, t) {
   if (au.dataset.cid !== cid) { au.src = `/audio/${cid}`; au.dataset.cid = cid; }
-  playing = cid;
+  playing = cid; pausedAt = null; markPlay();
   const go = () => { au.currentTime = t; au.play(); };
   au.readyState >= 1 ? go() : au.addEventListener('loadedmetadata', go, { once:true });
 }
-function stop() { au.pause(); playing = null; S.now = null; markNow(); }
+function stop() { au.pause(); playing = null; pausedAt = null; S.now = null; markNow(); markPlay(); }
+function pause() { const p = { cid:playing, t:au.currentTime }; stop(); pausedAt = p; markPlay(); }
+function listen(cid) {
+  if (playing === cid) pause();
+  else playFrom(cid, pausedAt?.cid === cid ? pausedAt.t : 0);
+}
+const playLabel = cid => playing === cid ? 'Pause' : pausedAt?.cid === cid ? '▶ Resume' : '▶ Listen';
+function markPlay() { document.querySelectorAll('button[data-play]').forEach(b => b.textContent = playLabel(b.dataset.play)); }
 au.addEventListener('timeupdate', () => {
   if (!playing) return;
   const ws = S.clips[playing].words, t = au.currentTime;
@@ -133,40 +213,104 @@ function lines(cid) {
 }
 
 // ---- render ----
+const spkVar = spk => `var(--s${S.speakers.indexOf(spk) % 4})`;
+function tape(p, d) {
+  if (!p) return '<div class="tape"></div>';
+  const total = Math.max(d, S.max || 0) || 1, pct = t => `${100 * t / total}%`;
+  const live = S.order.filter(cid => !S.dropped.has(cid) && p.perClip[cid] > 0);
+  const rest = d - live.reduce((a, cid) => a + p.perClip[cid], 0);
+  return `<div class="tape" aria-label="Episode length by clip">${live.map(cid =>
+      `<span class="seg" data-goto="${cid}" style="--c:${spkVar(S.clips[cid].speaker)};flex:0 0 calc(${pct(p.perClip[cid])} - 2px)"
+        title="${esc(cid)}, ${esc(S.clips[cid].speaker)}, ${fmt(p.perClip[cid])}">${p.perClip[cid] / total > .035 ? esc(cid) : ''}</span>`).join('')}${
+    rest > 0.5 ? `<span class="seg other" style="flex:0 0 calc(${pct(rest)} - 2px)" title="Intro, outro and transitions, ${fmt(rest)}"></span>` : ''}${
+    S.max && d > S.max ? `<span class="over-zone" style="left:${pct(S.max)}"></span>` : ''}${
+    S.max ? `<span class="cap" style="left:${pct(S.max)}" title="Maximum length ${fmt(S.max)}"></span>` : ''}</div>`;
+}
 function render() {
   const p = S.preview, d = p?.duration ?? 0, over = S.max && d > S.max;
   const kept = cid => p?.perClip?.[cid] ?? 0;
   const app = document.getElementById('app'), y = scrollY;
   app.innerHTML = `
-    <header>
-      <div class="top"><h1>${esc(S.title)}</h1>
-        <button id="undo" ${S.undo.length ? '' : 'disabled'} title="Ctrl+Z">Undo</button>
-        <button id="mdb" title="the edit.md that Save writes">edit.md</button>
-        <button id="save" class="primary" ${dirty() ? '' : 'disabled'} title="Ctrl+S">Save</button></div>
-      ${S.max ? `<div class="meter ${over ? 'over' : ''}"><i style="width:${Math.min(100, 100*d/S.max)}%"></i></div>` : ''}
-      <div class="stat"><span>${fmt(d)}${S.max ? ` of ${fmt(S.max)} max` : ''}${over ? ` <b style="color:var(--cut)">over by ${fmt(d - S.max)}</b>` : ''}</span>
-        <span class="mute">${dirty() ? 'unsaved changes' : 'saved'}</span>${S.msg ? `<span>${esc(S.msg)}</span>` : ''}</div>
-      ${S.respelled.length ? `<div class="notes">edit.md has words you corrected by hand in ${S.respelled.join(', ')}. Saving here writes the transcript's spelling back (the old file is kept as edit.md.bak).</div>` : ''}
-      ${p?.notes?.length ? `<div class="notes">${p.notes.map(esc).join('<br>')}</div>` : ''}
-      <div class="hint mute">click or drag across words to cut or restore them · click a timestamp to listen from there · drag ⠿ to reorder · Esc stops audio</div>
+    <header class="bar">
+      <div class="top">
+        <div class="ttl"><h1>${esc(S.title)}</h1>
+          <p class="state ${dirty() ? 'dirty' : ''}">${dirty() ? 'Unsaved changes' : 'Saved to edit.md'}</p></div>
+        <div class="acts">
+          <button id="undo" class="quiet" ${S.undo.length ? '' : 'disabled'} title="Ctrl+Z">Undo</button>
+          <button id="mdb" class="quiet" title="Show the edit.md that Save writes">View edit.md</button>
+          <button id="rdb" class="quiet" title="Every rendered file in out/">Renders${S.renders.length ? ` (${S.renders.length})` : ''}</button>
+          <button id="save" class="primary" ${dirty() ? '' : 'disabled'} title="Ctrl+S">Save</button></div>
+      </div>
+      ${tape(p, d)}
+      <div class="readout"><span class="len">${fmt(d)}</span>${S.max ? `<span class="of">of ${fmt(S.max)} max</span>` : ''}${
+        over ? `<span class="over">${fmt(d - S.max)} over the limit</span>` : S.max ? `<span class="left">${fmt(S.max - d)} to spare</span>` : ''}${
+        S.msg ? `<span class="msg">${esc(S.msg)}</span>` : ''}</div>
+      ${S.respelled.length || p?.notes?.length ? `<div class="notes">${
+        S.respelled.length ? `<p>You corrected words by hand in ${S.respelled.map(esc).join(', ')}. Saving here writes the transcript's spelling back; the old file is kept as edit.md.bak.</p>` : ''}${
+        (p?.notes ?? []).map(n => `<p>${esc(n)}</p>`).join('')}</div>` : ''}
     </header>
+    <p class="hint">Click a word to cut it, or drag across several. Click a timestamp to listen from there, and drag a clip by its handle to move it. Esc stops playback.</p>
     ${S.order.map(cid => {
       const c = S.clips[cid], drop = S.dropped.has(cid);
-      return `<section class="spk-${esc(c.speaker)} ${drop ? 'dropped' : ''}" data-cid="${cid}">
-        <div class="sh"><span class="grip" draggable="true" data-cid="${cid}" title="drag to reorder">⠿</span>
-          <b>${esc(cid)}</b><span>${esc(c.speaker)}</span>
-          <span class="mute">${fmt(c.duration)} → ${drop ? 'dropped' : fmt(kept(cid))}</span><span style="flex:1"></span>
-          ${drop ? '' : `<button data-play="${cid}">▶ Listen as edited</button>`}
-          <button data-drop="${cid}">${drop ? 'Restore clip' : 'Drop clip'}</button></div>
-        <div class="body">${c.words.length ? lines(cid).map(idxs => `<div class="ln"><span class="ts" data-cid="${cid}" data-t="${c.words[idxs[0]].s}">[${fmt(c.words[idxs[0]].s)}]</span>${
-            idxs.map(i => `<span class="w ${isCut(cid, i) ? 'cut' : ''}" data-cid="${cid}" data-i="${i}">${esc(c.words[i].t)}</span>`).join(' ')}
+      return `<section class="${drop ? 'dropped' : ''}" data-cid="${cid}" id="clip-${esc(cid)}" style="--spk:${spkVar(c.speaker)}">
+        <div class="gut">
+          <div class="gid"><span class="grip" draggable="true" data-cid="${cid}" title="Drag to move this clip">⠿</span><span class="cid">${esc(cid)}</span></div>
+          <div class="who">${esc(c.speaker)}</div>
+          <div class="dur">${drop ? `${fmt(c.duration)}, dropped` : `${fmt(kept(cid))} kept of ${fmt(c.duration)}`}</div>
+          <div class="acts">${drop ? '' : `<button data-play="${cid}">${playLabel(cid)}</button>`}
+            <button class="quiet" data-drop="${cid}">${drop ? 'Restore clip' : 'Drop clip'}</button></div>
+        </div>
+        <div class="body">${drop ? '<p class="tx-dropped">Left out of the episode.</p>' : c.words.length ? lines(cid).map(idxs =>
+          `<div class="ln"><span class="ts" data-cid="${cid}" data-t="${c.words[idxs[0]].s}" title="Listen from here">${fmt(c.words[idxs[0]].s)}</span><p class="tx">${
+            idxs.map(i => `<span class="w ${isCut(cid, i) ? 'cut' : ''}" data-cid="${cid}" data-i="${i}">${esc(c.words[i].t)}</span>`).join(' ')}</p>
             <button class="lb" data-line="${cid}:${idxs[0]}:${idxs.at(-1)}">${idxs.every(i => isCut(cid, i)) ? 'Keep line' : 'Cut line'}</button></div>`).join('')
-          : '<p class="mute">(no speech detected)</p>'}</div>
+          : '<p class="empty">No speech detected in this clip.</p>'}</div>
       </section>`;
     }).join('')}`;
+  const bar = app.querySelector('.bar'); app.style.setProperty('--bar', `${bar.offsetHeight + 16}px`);
   scrollTo(0, y); markNow();
   const md = document.getElementById('md'); if (p) md.textContent = p.text;
 }
+
+// ---- renders drawer: drawn apart from render() so a playing file keeps playing while you edit ----
+const when = t => new Date(t * 1000).toLocaleString(undefined, { dateStyle:'medium', timeStyle:'short' });
+const mb = n => `${(n / 1e6).toFixed(1)} MB`;
+let drawn = '';
+function drawRenders() {
+  const key = JSON.stringify(S.renders); if (key === drawn) return false;
+  drawn = key;
+  document.getElementById('rd').innerHTML = `
+    <div class="rd-head"><h2>Renders</h2><button class="quiet" id="rdx">Close</button></div>
+    <p class="rd-sub">Every file in out/, newest first. Each render keeps the edit.md it was made from.</p>
+    ${S.renders.length ? S.renders.map((r, k) => `<div class="rn">
+      <div class="rn-top"><span class="rn-name">${esc(r.name)}</span>${k === 0 ? '<span class="rn-tag">Latest</span>' : ''}</div>
+      <p class="rn-meta">${when(r.mtime)} · ${r.duration != null ? fmt(r.duration) : 'length unknown'} · ${mb(r.size)}</p>
+      <audio controls preload="none" src="/out/${encodeURIComponent(r.name)}"></audio>
+      ${r.cutList ? `<details data-cuts="${esc(r.cutList)}"><summary>Cut list it was made from</summary><pre>Loading…</pre></details>`
+        : '<p class="rn-meta">No cut list saved with this file: it was rendered before renders were versioned.</p>'}
+    </div>`).join('') : '<p class="rd-sub">Nothing rendered yet. Save, then run <code>podcastifiator render</code>.</p>'}`;
+  return true;
+}
+async function loadRenders() {   // render runs from the terminal, so look again whenever the page comes back into view
+  const r = await fetch('/api/renders'); if (!r.ok) return;
+  S.renders = await r.json();
+  if (drawRenders()) render();
+}
+function drawer(id) {
+  for (const d of ['md', 'rd']) document.getElementById(d).classList.toggle('open', d === id && !document.getElementById(d).classList.contains('open'));
+  if (id === 'rd') loadRenders();
+}
+document.addEventListener('toggle', async e => {
+  const d = e.target; if (!d.open || !d.dataset?.cuts || d.dataset.loaded) return;
+  const r = await fetch(`/out/${encodeURIComponent(d.dataset.cuts)}`);
+  d.querySelector('pre').textContent = r.ok ? await r.text() : 'Could not load the cut list.';
+  d.dataset.loaded = 1;
+}, true);
+document.addEventListener('play', e => {   // one thing plays at a time: a render, or a clip as edited
+  if (e.target !== au && playing) stop();
+  document.querySelectorAll('#rd audio').forEach(a => { if (a !== e.target) a.pause(); });
+}, true);
+addEventListener('focus', loadRenders);
 
 // ---- input ----
 let paint = null;
@@ -190,12 +334,16 @@ document.addEventListener('mouseup', () => {
   const p = paint; paint = null; setCut(p.cid, range(p.from, p.to), p.val);
 });
 document.addEventListener('click', e => {
+  const g = e.target.closest('.seg[data-goto]');
+  if (g) { const el = document.getElementById(`clip-${g.dataset.goto}`); scrollTo({ top:el.offsetTop - document.querySelector('.bar').offsetHeight - 8, behavior:matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); return; }
   const t = e.target.closest('button,.ts'); if (!t) return;
   if (t.id === 'save') save();
   if (t.id === 'undo') undo();
-  if (t.id === 'mdb') document.getElementById('md').classList.toggle('open');
+  if (t.id === 'mdb') drawer('md');
+  if (t.id === 'rdb') drawer('rd');
+  if (t.id === 'rdx') drawer(null);
   if (t.dataset.drop) toggleDrop(t.dataset.drop);
-  if (t.dataset.play) playFrom(t.dataset.play, 0);
+  if (t.dataset.play) listen(t.dataset.play);
   if (t.classList.contains('ts')) playFrom(t.dataset.cid, +t.dataset.t);
   if (t.dataset.line) {
     const [cid, a, b] = t.dataset.line.split(':'), idxs = range(+a, +b);
@@ -221,9 +369,11 @@ addEventListener('beforeunload', e => { if (dirty()) e.preventDefault(); });
 (async () => {
   const d = await (await fetch('/api/state')).json();
   Object.assign(S, { title:d.title, max:d.maxDuration, clips:d.clips, order:d.order, dropped:new Set(d.dropped),
-                     version:d.version, respelled:d.respelled });
+                     version:d.version, respelled:d.respelled, renders:d.renders,
+                     speakers:[...new Set(d.order.map(cid => d.clips[cid].speaker))] });
   for (const cid of Object.keys(d.clips)) S.cut[cid] = new Set(d.cut[cid] || []);
   S.saved = snapshot();
+  drawRenders();
   changed();
 })();
 </script>
