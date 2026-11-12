@@ -3,7 +3,7 @@
     episodes/<name>/
       episode.yaml     format + title (+ extra vocabulary for this episode's guests)
       raw/             files as received (001_Host.m4a, ...)
-      work/            enhanced WAVs and word-level transcripts (cache, safe to delete)
+      work/            prepared clips: enhanced WAVs and transcripts (cache, rebuilt when stale)
       edit.md          the editable transcript
       out/             rendered episode
 """
@@ -14,12 +14,14 @@ import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
-import numpy as np
 import yaml
 
-from . import audio, autocut, editdoc, render, transcribe
+from . import audio, autocut, editdoc, render
 from .clips import Clip, discover
 from .config import Format, load_format
+from .cutlist import CutList, Source, plan
+from .prepared import PreparedClips
+from .transcribe import Transcriber, Whisper
 
 
 @dataclass
@@ -53,65 +55,41 @@ class Episode:
     def clips(self) -> tuple[list[Clip], list[str]]:
         return discover(self.raw, self.fmt)
 
-    def wav(self, c: Clip) -> Path:
-        return self.work / f"{c.label}.wav"
+    def prepared(self, transcriber: Transcriber | None = None) -> PreparedClips:
+        vocab = ", ".join(v for v in (self.fmt.vocabulary, self.meta.get("vocabulary")) if v) or None
+        t = self.fmt.transcription
+        return PreparedClips(self.work, self.fmt.chain_for,
+                             transcriber or Whisper(self.fmt.language, t.model, t.compute_type), vocab)
 
-    def words_path(self, c: Clip) -> Path:
-        return self.work / f"{c.label}.words.json"
-
-    def prepare(self, log=print, force: bool = False) -> list[str]:
-        """Enhance + transcribe every clip (cached), then write edit.md if it doesn't exist."""
-        self.work.mkdir(exist_ok=True)
+    def prepare(self, log=print, rebuild: bool = False, reset_edit: bool = False,
+                transcriber: Transcriber | None = None) -> list[str]:
+        """Bring every prepared clip up to date, then write edit.md if missing (or when reset_edit)."""
         clips, warnings = self.clips()
-        tr = self.fmt["transcription"]
-        prompt = ", ".join(v for v in (self.fmt["vocabulary"], self.meta.get("vocabulary")) if v) or None
-        for c in clips:
-            if force or not self.wav(c).exists():
-                log(f"enhance   {c.src.name}")
-                audio.enhance(c.src, self.wav(c), self.fmt.chain_for(c.speaker))
-            if force or not self.words_path(c).exists():
-                log(f"transcribe {c.label}")
-                transcribe.save(transcribe.transcribe(self.wav(c), self.fmt["language"], tr["model"],
-                                                      tr["compute_type"], prompt), self.words_path(c))
-        if self.edit_md.exists() and not force:
-            warnings.append("edit.md already exists, left untouched (use --force to regenerate)")
+        store = self.prepared(transcriber)
+        ready = [store.get(c, build=True, rebuild=rebuild, log=log) for c in clips]
+        if self.edit_md.exists() and not reset_edit:
+            warnings.append("edit.md already exists, left untouched (use --reset-edit to regenerate)")
         else:
-            ed = self.fmt["edit"]
-            rows = []
-            for c in clips:
-                w = transcribe.read(self.words_path(c))
-                rows.append((c.id, c.speaker, w, autocut.suggest(w, ed["autocut_phrases"], ed["edge_window"])))
+            ed = self.fmt.edit
+            rows = [(p.clip.id, p.clip.speaker, p.words, autocut.suggest(p.words, list(ed.autocut_phrases), ed.edge_window))
+                    for p in ready]
             self.edit_md.write_text(editdoc.write(self.title, rows))
         return warnings
 
+    def plan(self, transcriber: Transcriber | None = None) -> CutList:
+        """What render would produce, without decoding any audio. Raises StaleClip if prepare is due."""
+        store = self.prepared(transcriber)
+        clips = {}
+        for c in self.clips()[0]:
+            p = store.get(c, build=False)
+            clips[c.id] = Source(p.wav, p.duration, p.words)
+        o = self.fmt.output
+        bookend = lambda path: Source(path, audio.duration(path)) if path else None  # noqa: E731
+        return plan(self.edit_md.read_text(), clips, self.fmt.edit, intro=bookend(o.intro),
+                    outro=bookend(o.outro), max_duration=self.fmt.max_duration)
+
     def render(self, out: Path | None = None, log=print) -> tuple[Path, float, list[str]]:
-        clips = {c.id: c for c in self.clips()[0]}
-        words = {cid: transcribe.read(self.words_path(c)) for cid, c in clips.items()}
-        edits = editdoc.read(self.edit_md.read_text(), words)
-        ed, o = self.fmt["edit"], self.fmt["output"]
-        notes = [n for e in edits for n in e.notes]
-        pieces = []
-        intro = self.fmt.resolve(o.get("intro"))
-        if intro:
-            pieces.append(audio.load(intro))
-        for e in edits:
-            x = audio.load(self.wav(clips[e.clip_id]))
-            sp = render.spans(words[e.clip_id], e.keep, ed["pad"], ed["max_pause"], len(x) / audio.SR)
-            if sp:
-                pieces.append(render.cut(x, sp))
-        outro = self.fmt.resolve(o.get("outro"))
-        if outro:
-            pieces.append(audio.load(outro))
-        track = render.splice(pieces, ed["gap"])
-        out = out or self.root / "out" / f"{self.root.name}.{o['format']}"
-        out.parent.mkdir(exist_ok=True)
-        tmp = self.work / "_mix.wav"
-        audio.save_wav(track, tmp)
-        log("mastering")
-        audio.master(tmp, out, o)
-        tmp.unlink()
-        dur = len(track) / audio.SR
-        cap = self.fmt["max_duration"]
-        if cap and dur > cap:
-            notes.append(f"OVER max duration by {dur - cap:.0f}s ({dur / 60:.1f} min > {cap / 60:.0f} min)")
-        return out, dur, notes
+        cut = self.plan()
+        out = out or self.root / "out" / f"{self.root.name}.{self.fmt.output.format}"
+        dur = render.realise(cut, out, self.fmt.output, self.work / "_mix.wav", log=log)
+        return out, dur, list(cut.notes)

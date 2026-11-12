@@ -27,7 +27,11 @@ $EDITOR episodes/bdc-2026-11-06/edit.md                  # cut by deleting text
 uv run podcastifiator render episodes/bdc-2026-11-06      # → out/bdc-2026-11-06.mp3, warns if over max duration
 ```
 
-Re-run `render` as often as you like; only `prepare` is slow (and it caches in `work/`).
+Re-run `render` as often as you like; only `prepare` is slow. It caches each clip in `work/` with a record of what
+it was built from, so after you change a raw file, a speaker chain, the vocabulary or the Whisper model, the next
+`prepare` redoes just the affected clips and leaves `edit.md` alone (`render` refuses until you do).
+`prepare --reset-edit` regenerates `edit.md` (losing your edits); `prepare --rebuild` redoes every clip regardless.
+`render --dry-run` prints what `edit.md` keeps and the episode length without touching audio.
 
 ### Editing `edit.md`
 
@@ -46,7 +50,8 @@ Pauses longer than `edit.max_pause` are shortened automatically, and every clip 
 Each show is one YAML file in `formats/`. See `formats/bom-dia-cuite.yaml`. It sets the file-name pattern,
 the per-speaker filter chains (plain ffmpeg filters), cut phrases, pause handling, max duration, output
 encoding and loudness, plus optional intro and outro music. To add a show, copy that file and change it.
-Keys you leave out fall back to `DEFAULTS` in `src/podcastifiator/config.py`.
+Keys you leave out fall back to `DEFAULTS` in `src/podcastifiator/config.py`. A misspelled key or a bad value
+is an error when the format loads.
 
 Clips are ordered by the number in the file name (`001`, `003.1`, `003.2`, `004`…). Gaps in the numbering are flagged.
 
@@ -54,14 +59,16 @@ Clips are ordered by the number in the file name (`001`, `003.1`, `003.2`, `004`
 
 | module | job |
 |---|---|
-| `config.py` | load a format YAML over defaults |
+| `config.py` | load and validate a format YAML over defaults, as typed settings |
 | `clips.py` | find raw files, parse `NNN[.n]_Speaker`, order, flag gaps |
 | `audio.py` | all ffmpeg calls: enhance chain, decode, two-pass loudness master |
-| `transcribe.py` | faster-whisper → word timestamps (`work/*.words.json`) |
+| `transcribe.py` | the transcriber interface and its faster-whisper adapter |
+| `prepared.py` | the `work/` cache: enhanced WAV + transcript per clip, rebuilt when its inputs change |
 | `autocut.py` | regex suggestions for production talk at clip edges |
 | `editdoc.py` | write `edit.md`, diff your edits back to word indices |
-| `render.py` | kept words → time spans → spliced track |
-| `episode.py` | the folder layout and the prepare/render pipeline |
+| `cutlist.py` | `plan()`: `edit.md` + transcripts → the episode's pieces in seconds (pure, the main test surface) |
+| `render.py` | play a cut list: decode, splice, master |
+| `episode.py` | the folder layout, wiring prepare/plan/render |
 
 ```bash
 uv run pytest
