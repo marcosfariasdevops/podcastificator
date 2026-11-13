@@ -135,13 +135,17 @@ class Editor:
             return editdoc.selection(text, self._words())
         return Selection(list(self.sources), set(), {cid: set() for cid in self.sources})
 
+    def saved_at(self) -> float | None:
+        """When edit.md was last written, to tell a render older than the edit."""
+        return self.edit_md.stat().st_mtime if self.edit_md.exists() else None
+
     def state(self) -> dict:
         """Everything the page starts from: clips with their words, the current selection, a version to save against."""
         text = self._text()
         sel = self._selection(text)
         respelled = [e.clip_id for e in editdoc.read(text, self._words())[0] if e.respelled] if text else []
         return {
-            "title": self.title, "maxDuration": self.max_duration, "version": _version(text),
+            "title": self.title, "maxDuration": self.max_duration, "version": _version(text), "savedAt": self.saved_at(),
             "canSplit": self.episode is not None, "canRun": self.episode is not None,
             "vocabulary": (self.episode.meta.get("vocabulary") or "") if self.episode else "",
             "fillers": list(self.episode.fmt.check.fillers) if self.episode else [],
@@ -492,7 +496,7 @@ def _handler(editor: Editor):
                 if self.path == "/api/preview":
                     return self._json(editor.preview(sel))
                 if self.path == "/api/save":
-                    return self._json({"version": editor.save(sel, body.get("version", ""))})
+                    return self._json({"version": editor.save(sel, body.get("version", "")), "savedAt": editor.saved_at()})
                 self._json({"error": "not found"}, 404)
             except (Conflict, Busy) as e:
                 self._json({"error": str(e)}, 409)
