@@ -108,6 +108,9 @@
   .w:hover { background:var(--hover); box-shadow:inset 0 -2px 0 var(--mute); }
   .w.cut { color:var(--mute); text-decoration:line-through 2px var(--cut); }
   .w.now { background:var(--now); color:var(--now-ink); box-shadow:none; }
+  .w.flag { outline:2px solid var(--cut); outline-offset:1px; }
+  a.spot { color:inherit; text-decoration:underline dotted 1.5px; text-underline-offset:2px; white-space:nowrap; }
+  a.spot:hover { text-decoration-style:solid; color:var(--ink); }
   .empty { color:var(--mute); font:italic 15px var(--read); margin:0; }
 
   #md { display:none; position:fixed; inset:0 0 0 auto; width:min(600px, 100vw); z-index:5; overflow:auto; margin:0; background:var(--sheet);
@@ -237,7 +240,7 @@
 <audio id="au" preload="metadata"></audio>
 <script>
 const S = { clips:{}, order:[], dropped:new Set(), cut:{}, preview:null, now:null, version:'', saved:'', undo:[], msg:'', speakers:[], respelled:[], renders:[], sorting:null, provenance:{}, canSplit:false,
-            canRun:false, vocabulary:'', job:null, checks:{} };
+            canRun:false, vocabulary:'', job:null, flag:null };
 const fmt = t => `${Math.floor(t/60)}:${String(Math.floor(t%60)).padStart(2,'0')}`;
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const isCut = (cid, i) => S.cut[cid].has(i);
@@ -318,6 +321,8 @@ function markNow() {
   document.querySelectorAll('.w.now').forEach(x => x.classList.remove('now'));
   document.querySelectorAll('.spw.now').forEach(x => x.classList.remove('now'));
   if (S.now) document.querySelector(`.w[data-cid="${S.now.cid}"][data-i="${S.now.i}"]`)?.classList.add('now');
+  document.querySelectorAll('.w.flag').forEach(x => x.classList.remove('flag'));
+  if (S.flag) document.querySelector(`.w[data-cid="${S.flag.cid}"][data-i="${S.flag.i}"]`)?.classList.add('flag');
   if (S.now && SP?.cid === S.now.cid) sp.querySelector(`.spw[data-sp-w="${S.now.i}"]`)?.classList.add('now');
 }
 
@@ -433,7 +438,7 @@ function drawJob() {
   el.innerHTML = `<div class="job ${b.cls}" role="status"><div class="job-top"><strong>${esc(b.head)}</strong>${
       b.open ? `<button class="quiet" data-open-render="${esc(b.open)}">Play in Renders</button>` : ''}
       <button class="quiet" id="jobx" ${b.open ? 'style="margin-left:0"' : ''}>Dismiss</button></div>${
-    b.msg ? `<p class="job-msg">${esc(b.msg)}</p>` : ''}${b.notes.map(n => `<p>${esc(n)}</p>`).join('')}${log}</div>`;
+    b.msg ? `<p class="job-msg">${esc(b.msg)}</p>` : ''}${b.notes.map(n => `<p>${linkNote(n)}</p>`).join('')}${log}</div>`;
 }
 async function startJob(path, payload) {
   if (running()) return;
@@ -454,8 +459,6 @@ function pollJob() {
   }, 600);
 }
 async function jobDone(j) {
-  if (!j.error && j.kind === 'check' && j.result.name) S.checks[j.result.name] = j.result.notes;
-  if (!j.error && j.kind === 'render') S.checks[j.result.name] = j.result.notes;
   if (j.kind === 'prepare') await load();   // the clips may have changed, and a fresh edit.md replaced the old one
   else await loadRenders();
   drawRenders(); render();
@@ -495,9 +498,36 @@ pp.addEventListener('click', e => {
 const when = t => new Date(t * 1000).toLocaleString(undefined, { dateStyle:'medium', timeStyle:'short' });
 const mb = n => `${(n / 1e6).toFixed(1)} MB`;
 let drawn = '';
+// A note's places in a clip ("003_Host @ 0:22.3", or the bare m:ss.t times of a note that starts "003_Host: ") link
+// to that word in the transcript; times in the episode (m:ss) are not places in a clip and stay text.
+function linkNote(n) {
+  const head = /^(\d+(?:\.\d+)*)_[^\s:]+: /.exec(n);
+  let out = '', last = 0;
+  for (const m of n.matchAll(/(?:(\d+(?:\.\d+)*)_[^\s:@()]+ @ )?(\d+):(\d\d\.\d)/g)) {
+    const cid = m[1] ?? head?.[1]; if (!cid) continue;
+    out += esc(n.slice(last, m.index)) + `<a href="#" class="spot" data-spot-cid="${esc(cid)}" data-spot-t="${+m[2] * 60 + +m[3]}" title="Show it in the transcript and play it">${esc(m[0])}</a>`;
+    last = m.index + m[0].length;
+  }
+  return out + esc(n.slice(last));
+}
+function goTo(cid, t) {   // scroll to the word at clip second t, outline it, and play the moment as edited
+  const c = S.clips[cid];
+  if (!c) { S.msg = `Clip ${cid} is no longer in this episode.`; return render(); }
+  if (innerWidth < 1500) drawer(null);   // the drawer covers the transcript unless the screen is wide
+  if (S.dropped.has(cid)) {
+    document.getElementById(`clip-${cid}`)?.scrollIntoView({ block:'start', behavior:matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    S.msg = `Clip ${cid} is dropped; restore it to hear that spot.`; return render();
+  }
+  let i = 0, best = Infinity;
+  c.words.forEach((w, k) => { const d = t < w.s ? w.s - t : t > w.e ? t - w.e : 0; if (d < best) { best = d; i = k; } });
+  S.flag = { cid, i }; markNow();
+  document.querySelector(`.w[data-cid="${CSS.escape(cid)}"][data-i="${i}"]`)?.scrollIntoView({ block:'center', behavior:matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  clearTimeout(goTo.timer); goTo.timer = setTimeout(() => { S.flag = null; markNow(); }, 6000);
+  playFrom(cid, Math.max(0, t - 2), t + 1.5);
+}
 function checksOf(name) {
-  const n = S.checks[name]; if (!n) return '';
-  return n.length ? `<div class="rn-checks">${n.map(x => `<p>${esc(x)}</p>`).join('')}</div>` : '<div class="rn-checks ok"><p>Checked: no problems found.</p></div>';
+  const n = S.renders.find(r => r.name === name)?.score?.notes; if (!n) return '';
+  return n.length ? `<div class="rn-checks">${n.map(x => `<p>${linkNote(x)}</p>`).join('')}</div>` : '<div class="rn-checks ok"><p>Checked: no problems found.</p></div>';
 }
 const tone = n => n >= 75 ? 'var(--s2)' : n >= 50 ? 'var(--warn)' : 'var(--cut)';
 const bar = n => `<span class="sc-bar" style="--tone:${tone(n)};--w:${n}%"><i></i></span>`;
@@ -517,7 +547,7 @@ function drawRdGo() {   // the drawer's buttons follow the job and the saved sta
   document.querySelectorAll('#rd button[data-check]').forEach(b => b.disabled = running());
 }
 function drawRenders() {
-  const key = JSON.stringify([S.renders, S.checks]); if (key === drawn) return false;
+  const key = JSON.stringify(S.renders); if (key === drawn) return false;
   const opened = [...document.querySelectorAll('#rd details[open]')].map(d => [d.dataset.cuts ? 'cuts' : 'score', d.dataset.cuts ?? d.dataset.score]);
   drawn = key;
   document.getElementById('rd').innerHTML = `
@@ -816,7 +846,7 @@ document.addEventListener('click', e => {
   const g = e.target.closest('.seg[data-goto]');
   if (g) { const el = document.getElementById(`clip-${g.dataset.goto}`); scrollTo({ top:el.offsetTop - document.querySelector('.bar').offsetHeight - 8, behavior:matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); return; }
   if (sp.open || pp.open) return;   // the dialogs handle their own clicks
-  const t = e.target.closest('button,.ts'); if (!t) return;
+  const t = e.target.closest('button,.ts,a.spot'); if (!t) return;
   if (t.id === 'save') save();
   if (t.id === 'undo') undo();
   if (t.id === 'mdb') drawer('md');
@@ -832,6 +862,7 @@ document.addEventListener('click', e => {
   if (t.dataset.split) openSplit(t.dataset.split);
   if (t.dataset.play) listen(t.dataset.play);
   if (t.classList.contains('ts')) playFrom(t.dataset.cid, +t.dataset.t);
+  if (t.dataset.spotCid) { e.preventDefault(); goTo(t.dataset.spotCid, +t.dataset.spotT); }
   if (t.dataset.line) {
     const [cid, a, b] = t.dataset.line.split(':'), idxs = range(+a, +b);
     setCut(cid, idxs, !idxs.every(i => isCut(cid, i)));

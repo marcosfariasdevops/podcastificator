@@ -393,6 +393,7 @@ def test_render_runs_as_a_job_and_lists_the_new_version(tmp_path):
     assert j["result"]["name"] == "ep-v1.mp3" and j["result"]["duration"] > 0
     assert [r["name"] for r in ed.renders()] == ["ep-v1.mp3"] and ed.renders()[0]["cutList"] == "ep-v1.edit.md"
     assert j["result"]["score"]["overall"] == ed.renders()[0]["score"]["overall"]   # kept beside the render
+    assert ed.renders()[0]["score"]["notes"] == j["result"]["notes"]                 # and its notes, for after a reload
     assert ed.state()["job"]["id"] == j["id"]
 
     c = finish(ed, ed.check())

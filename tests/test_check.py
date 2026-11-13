@@ -47,9 +47,10 @@ def test_dropout_is_a_short_zero_gap_inside_sound():
 def test_locate_maps_episode_time_back_to_clip_time():
     cut = CutList((Piece(Path("intro.wav"), ((0.0, 5.0),)),
                    Piece(Path("004_Guest.wav"), ((10.0, 20.0), (30.0, 40.0)))), gap=0.5, notes=())
-    assert check.locate(cut, 2.0) == "intro @ 0:02"
+    assert check.locate(cut, 2.0) == "intro @ 0:02.0"
     assert check.locate(cut, 5.2) == "gap after intro"
-    assert check.locate(cut, 5.5 + 12.0) == "004_Guest @ 0:32"
+    assert check.locate(cut, 5.5 + 12.04) == "004_Guest @ 0:32.0"
+    assert check.at(59.96) == "1:00.0" and check.at(83.25) == "1:23.2"
     assert check.locate(cut, 99.0) == "end"
 
 
@@ -80,7 +81,7 @@ def test_episode_check_reports_dead_air_with_its_source_and_loudness(tmp_path):
                                   "sine=frequency=440:duration=3,volume=0.3[b];[a][s][b]concat=n=3:v=0:a=1")
     cut = CutList((Piece(ep, ((0.0, 8.0),)),), gap=0.35, notes=())
     notes, sc = check.episode(ep, cut, [], loudness=-16, check=SETTINGS, max_duration=6)
-    assert notes[0].startswith("dead air 2.0s at 0:03 (ep @ 0:03)")
+    assert notes[0].startswith("dead air 2.0s at 0:03 (ep @ 0:03.0)")
     assert any(n.startswith("episode loudness") for n in notes)
     by = {m["key"]: m for m in sc["metrics"]}
     assert by["dead_air"]["score"] == 80 and by["length"]["score"] < 100
@@ -122,6 +123,10 @@ def test_cuts_on_speech_are_found_and_cuts_in_pauses_are_not(monkeypatch):
     assert n == 4                                    # 0.0 and 4.0 are the recording's own edges
     assert [(s.side, s.src_at) for s in hard] == [("out", 2.2), ("in", 3.1)]
     assert hard[0].at == pytest.approx(1.25 + 0.8)
+    ep = Path("ep.wav")
+    monkeypatch.setattr(audio, "measure", lambda path: {"input_i": "-16", "input_tp": "-2", "input_lra": "5"})
+    notes, _ = check.episode(ep, cut, [], -16, SETTINGS, load=lambda p: src)
+    assert "2 cuts land on speech at 0:02 (001_Host @ 0:02.2), 0:02 (001_Host @ 0:03.1)" in notes[-1]
 
 
 def test_fillers_count_only_where_kept():

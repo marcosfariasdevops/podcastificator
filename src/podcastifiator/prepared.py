@@ -38,7 +38,7 @@ class PreparedClip:
     snr: float = check.SNR_CAP   # estimated speech-to-noise ratio of the enhanced WAV, dB (check.snr)
 
 
-CHECKS = "2"   # bump when the cached checks change, so every clip measures again once
+CHECKS = "3"   # bump when the cached checks change, so every clip measures again once
 
 
 def _sha(*parts: str) -> str:
