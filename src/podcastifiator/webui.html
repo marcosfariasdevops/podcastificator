@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- `podcastifiator edit`: edit.md as a page, plus a drawer of every render in out/ and a dialog that splits a long clip. Served by webui.py; state lives here until Save writes edit.md. -->
+<!-- `podcastifiator edit`: edit.md as a page, plus a drawer of every render in out/, a dialog that splits a long clip, and render, check and prepare run as background jobs. Served by webui.py; state lives here until Save writes edit.md. -->
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
@@ -67,6 +67,20 @@
   .notes p { margin:0; } .notes p + p { margin-top:4px; }
   .hint { margin:16px 0 0; font-size:13px; color:var(--mute); max-width:72ch; }
 
+  /* job strip: the render, check or prepare running (or just finished) */
+  .job { margin:10px 0 0; padding:8px 12px; border-left:3px solid var(--ink); background:var(--sheet); font-size:13px; }
+  .job.err { border-left-color:var(--cut); } .job.warn { border-left-color:var(--warn); }
+  .job-top { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+  .job-top strong { font-weight:600; }
+  .job-top .job-log { color:var(--mute); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; flex:1; }
+  .job-top button { margin-left:auto; padding:2px 4px; }
+  .job p { margin:4px 0 0; } .job.err .job-msg { color:var(--cut); }
+  .spin { width:9px; height:9px; border-radius:50%; background:var(--ink); animation:pulse 1s ease-in-out infinite; flex:none; }
+  @keyframes pulse { 50% { opacity:.25; } }
+  @media (prefers-reduced-motion: reduce) { .spin { animation:none; } }
+  .job details { margin-top:4px; } .job summary { cursor:pointer; color:var(--mute); } .job summary:hover { color:var(--ink); }
+  .job pre { margin:6px 0 0; max-height:200px; overflow:auto; font:12px/1.5 ui-monospace, monospace; white-space:pre-wrap; }
+
   /* clips, laid out like a script: margin column + transcript */
   section { --spk:var(--mute); display:grid; grid-template-columns:150px 1fr; gap:0 28px; padding:22px 0; border-bottom:1px solid var(--line); }
   section.dragover { background:var(--hover); box-shadow:inset 0 2px 0 var(--ink); }
@@ -113,7 +127,11 @@
   .rn-tag { font-size:11px; font-weight:600; padding:3px 8px; border-radius:999px; background:var(--ink); color:var(--paper); }
   .rn-meta { color:var(--mute); font-size:13px; margin:2px 0 0; }
   .rn audio { display:block; width:100%; margin:10px 0 6px; }
-  .rn button[data-load] { padding-left:0; margin-bottom:4px; }
+  .rn button[data-load], .rn button[data-check] { padding-left:0; margin-bottom:4px; margin-right:12px; }
+  .rd-go { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin:0 0 14px; font-size:13px; color:var(--mute); }
+  .rn-checks { margin:4px 0 8px; padding:6px 10px; border-left:3px solid var(--warn); font-size:13px; }
+  .rn-checks.ok { border-left-color:var(--s2); color:var(--mute); }
+  .rn-checks p { margin:0; } .rn-checks p + p { margin-top:3px; }
   .rn summary { font-size:13px; color:var(--mute); cursor:pointer; padding:2px 0; }
   .rn summary:hover { color:var(--ink); }
   .rn pre { margin:8px 0 0; padding:10px 12px; max-height:340px; overflow:auto; background:var(--paper); border-radius:4px;
@@ -170,6 +188,21 @@
   .sp-err { margin:14px 0 0; color:var(--cut); font-size:13px; }
   .sp-busy { margin:14px 0 0; font-size:13px; }
   .sp-acts { display:flex; justify-content:flex-end; gap:8px; margin-top:20px; }
+
+  /* prepare dialog: vocabulary, then enhance + transcribe whatever is out of date */
+  #pp { width:min(560px, calc(100vw - 32px)); border:1px solid var(--line); border-radius:10px; background:var(--sheet); color:var(--ink);
+        padding:22px 24px; box-shadow:0 18px 48px #00000033; color-scheme:light dark; }
+  #pp::backdrop { background:#0000004d; }
+  #pp h2 { font:600 20px/1.2 var(--read); margin:0; }
+  #pp .sub { color:var(--mute); font-size:13px; margin:4px 0 16px; }
+  #pp label.f { display:block; font-weight:600; font-size:13px; margin:0 0 4px; }
+  #pp textarea { width:100%; min-height:64px; font:14px/1.45 var(--ui); color:var(--ink); background:var(--paper); border:1px solid var(--line);
+                 border-radius:6px; padding:7px 9px; resize:vertical; }
+  #pp .help { color:var(--mute); font-size:12px; margin:4px 0 14px; }
+  #pp .opt { display:flex; gap:9px; align-items:flex-start; font-size:14px; margin:8px 0 0; cursor:pointer; }
+  #pp .opt input { margin-top:3px; }
+  #pp .opt small { display:block; color:var(--mute); font-size:12px; }
+  #pp .opt.danger:has(input:checked) { color:var(--cut); }
   @media (max-width:720px) {
     .wrap { padding:0 16px 80px; }
     section { grid-template-columns:1fr; gap:12px; }
@@ -185,9 +218,11 @@
 <pre id="md"></pre>
 <aside id="rd" aria-label="Renders"></aside>
 <dialog id="sp" aria-label="Split a clip"></dialog>
+<dialog id="pp" aria-label="Prepare the clips"></dialog>
 <audio id="au" preload="metadata"></audio>
 <script>
-const S = { clips:{}, order:[], dropped:new Set(), cut:{}, preview:null, now:null, version:'', saved:'', undo:[], msg:'', speakers:[], respelled:[], renders:[], sorting:null, provenance:{}, canSplit:false };
+const S = { clips:{}, order:[], dropped:new Set(), cut:{}, preview:null, now:null, version:'', saved:'', undo:[], msg:'', speakers:[], respelled:[], renders:[], sorting:null, provenance:{}, canSplit:false,
+            canRun:false, vocabulary:'', job:null, checks:{} };
 const fmt = t => `${Math.floor(t/60)}:${String(Math.floor(t%60)).padStart(2,'0')}`;
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const isCut = (cid, i) => S.cut[cid].has(i);
@@ -312,12 +347,15 @@ function render() {
           <button id="undo" class="quiet" ${S.undo.length ? '' : 'disabled'} title="Ctrl+Z">Undo</button>
           <button id="mdb" class="quiet" title="Show the edit.md that Save writes">View edit.md</button>
           <button id="rdb" class="quiet" title="Every rendered file in out/">Renders${S.renders.length ? ` (${S.renders.length})` : ''}</button>
-          <button id="save" class="primary" ${dirty() ? '' : 'disabled'} title="Ctrl+S">Save</button></div>
+          ${S.canRun ? `<button id="ppb" class="quiet" ${running() ? 'disabled' : ''} title="Enhance and transcribe clips that are out of date; set the vocabulary">Prepare…</button>` : ''}
+          <button id="save" class="primary" ${dirty() && !running() ? '' : 'disabled'} title="Ctrl+S">Save</button>
+          ${S.canRun ? renderButton('rnb') : ''}</div>
       </div>
       ${tape(p, d)}
       <div class="readout"><span class="len">${fmt(d)}</span>${S.max ? `<span class="of">of ${fmt(S.max)} max</span>` : ''}${
         over ? `<span class="over">${fmt(d - S.max)} over the limit</span>` : S.max ? `<span class="left">${fmt(S.max - d)} to spare</span>` : ''}${
         S.msg ? `<span class="msg">${esc(S.msg)}</span>` : ''}</div>
+      <div id="job"></div>
       ${S.respelled.length || p?.notes?.length ? `<div class="notes">${
         S.respelled.length ? `<p>You corrected words by hand in ${S.respelled.map(esc).join(', ')}. Saving here writes the transcript's spelling back; the old file is kept as edit.md.bak.</p>` : ''}${
         (p?.notes ?? []).map(n => `<p>${esc(n)}</p>`).join('')}</div>` : ''}
@@ -342,28 +380,133 @@ function render() {
       </section>`;
     }).join('')}`;
   const bar = app.querySelector('.bar'); app.style.setProperty('--bar', `${bar.offsetHeight + 16}px`);
+  drawJob(); drawRdGo();
   scrollTo(0, y); markNow();
   const md = document.getElementById('md'); if (p) md.textContent = p.text;
 }
+
+// ---- jobs: render, check and prepare run on the server one at a time; the page polls until each ends ----
+const running = () => !!S.job && !S.job.done;
+const VERB = { render:'Rendering', check:'Checking', prepare:'Preparing' };
+function renderButton(id) {
+  const why = running() ? `${VERB[S.job.kind]}…` : dirty() ? 'Save first: render plays edit.md as saved' : 'Write the next version into out/';
+  return `<button id="${id}" data-render ${dirty() || running() ? 'disabled' : ''} title="${esc(why)}">${
+    running() && S.job.kind === 'render' ? 'Rendering…' : 'Render'}</button>`;
+}
+function jobBody(j) {
+  const r = j.result;
+  if (j.error) return { cls:'err', head:`${{ render:'Render', check:'Check', prepare:'Prepare' }[j.kind]} failed`, msg:j.error, notes:[] };
+  if (j.kind === 'render') return { cls:r.notes.length ? 'warn' : '', head:`Wrote ${r.name}, ${fmt(r.duration)}`,
+    msg:r.notes.length ? '' : 'No problems found.', notes:r.notes, open:r.name };
+  if (j.kind === 'check') return { cls:r.notes.length ? 'warn' : '', head:r.notes.length ? `Check found ${r.notes.length} thing${r.notes.length > 1 ? 's' : ''} to look at` : 'Check: no problems found',
+    msg:r.name ? `Clips and ${r.name}.` : 'Clips only: nothing rendered yet.', notes:r.notes };
+  return { cls:r.warnings.length ? 'warn' : '', head:'Prepared: every clip is up to date', msg:'', notes:r.warnings };
+}
+function drawJob() {
+  const el = document.getElementById('job'); if (!el) return;
+  const j = S.job;
+  if (!j) { el.innerHTML = ''; return; }
+  const log = j.log.length ? `<details><summary>Log</summary><pre>${esc(j.log.join('\n'))}</pre></details>` : '';
+  if (!j.done) {
+    el.innerHTML = `<div class="job" role="status"><div class="job-top"><span class="spin" aria-hidden="true"></span><strong>${VERB[j.kind]}…</strong>
+      <span class="job-log">${esc(j.log.at(-1) ?? '')}</span></div>${j.kind === 'prepare' ? '<p>Transcribing can take a few minutes per clip.</p>' : ''}${log}</div>`;
+    return;
+  }
+  const b = jobBody(j);
+  el.innerHTML = `<div class="job ${b.cls}" role="status"><div class="job-top"><strong>${esc(b.head)}</strong>${
+      b.open ? `<button class="quiet" data-open-render="${esc(b.open)}">Play in Renders</button>` : ''}
+      <button class="quiet" id="jobx" ${b.open ? 'style="margin-left:0"' : ''}>Dismiss</button></div>${
+    b.msg ? `<p class="job-msg">${esc(b.msg)}</p>` : ''}${b.notes.map(n => `<p>${esc(n)}</p>`).join('')}${log}</div>`;
+}
+async function startJob(path, payload) {
+  if (running()) return;
+  const r = await fetch(path, { method:'POST', body:JSON.stringify(payload) }), j = await r.json();
+  if (!r.ok) { S.msg = plain(j.error); return render(); }
+  S.job = j; S.msg = ''; render(); pollJob();
+}
+let jt = null;
+function pollJob() {
+  clearTimeout(jt);
+  jt = setTimeout(async () => {
+    let j;
+    try { const r = await fetch('/api/job'); j = await r.json(); } catch { return pollJob(); }   // a blip: try again
+    if (!j || j.id !== S.job?.id) return;
+    S.job = j;
+    if (!j.done) { drawJob(); return pollJob(); }
+    await jobDone(j);
+  }, 600);
+}
+async function jobDone(j) {
+  if (!j.error && j.kind === 'check' && j.result.name) S.checks[j.result.name] = j.result.notes;
+  if (!j.error && j.kind === 'render') S.checks[j.result.name] = j.result.notes;
+  if (j.kind === 'prepare') await load();   // the clips may have changed, and a fresh edit.md replaced the old one
+  else await loadRenders();
+  drawRenders(); render();
+}
+const renderNow = () => startJob('/api/render', { version:S.version });
+const checkNow = name => startJob('/api/check', { name });
+
+// ---- prepare dialog ----
+const pp = document.getElementById('pp');
+function openPrepare() {
+  if (running()) return;
+  if (dirty()) { S.msg = 'Save your changes first, then prepare.'; return render(); }
+  stop();
+  pp.innerHTML = `
+    <h2>Prepare the clips</h2>
+    <p class="sub">Enhances and transcribes every clip that is out of date with its raw file, speaker chain, vocabulary or Whisper model, like <code>podcastifiator prepare</code>. Clips already up to date are skipped.</p>
+    <label class="f" for="pp-vocab">Vocabulary for this episode</label>
+    <textarea id="pp-vocab" placeholder="Guest names, places, show terms: Cuité, Palmas…">${esc(S.vocabulary)}</textarea>
+    <p class="help">Saved to episode.yaml. Whisper uses it to spell names right, so changing it transcribes every clip again.</p>
+    <label class="opt"><input type="checkbox" id="pp-rebuild"><span>Redo every clip<small>Enhance and transcribe all of them, even those up to date.</small></span></label>
+    <label class="opt danger"><input type="checkbox" id="pp-reset"><span>Write a fresh edit.md<small>Loses your cuts and order; the current edit.md is kept as edit.md.bak.</small></span></label>
+    <div class="sp-acts"><button class="quiet" id="ppx">Cancel</button><button class="primary" id="ppgo">Prepare</button></div>`;
+  pp.showModal();
+  pp.querySelector('#pp-vocab').focus();
+}
+pp.addEventListener('click', e => {
+  const t = e.target.closest('button'); if (!t) return;
+  if (t.id === 'ppx') pp.close();
+  if (t.id === 'ppgo') {
+    const body = { version:S.version, vocabulary:pp.querySelector('#pp-vocab').value,
+                   rebuild:pp.querySelector('#pp-rebuild').checked, resetEdit:pp.querySelector('#pp-reset').checked };
+    pp.close(); startJob('/api/prepare', body);
+  }
+});
 
 // ---- renders drawer: drawn apart from render() so a playing file keeps playing while you edit ----
 const when = t => new Date(t * 1000).toLocaleString(undefined, { dateStyle:'medium', timeStyle:'short' });
 const mb = n => `${(n / 1e6).toFixed(1)} MB`;
 let drawn = '';
+function checksOf(name) {
+  const n = S.checks[name]; if (!n) return '';
+  return n.length ? `<div class="rn-checks">${n.map(x => `<p>${esc(x)}</p>`).join('')}</div>` : '<div class="rn-checks ok"><p>Checked: no problems found.</p></div>';
+}
+function drawRdGo() {   // the drawer's buttons follow the job and the saved state without redrawing the players
+  const go = document.querySelector('#rd .rd-go'); if (!go) return;
+  go.innerHTML = `${renderButton('rdgo')}<span>${running() ? `${VERB[S.job.kind]}…` : dirty() ? 'Save first: render plays edit.md as saved.' : 'Plays the saved edit.md into the next version in out/.'}</span>`;
+  document.querySelectorAll('#rd button[data-check]').forEach(b => b.disabled = running());
+}
 function drawRenders() {
-  const key = JSON.stringify(S.renders); if (key === drawn) return false;
+  const key = JSON.stringify([S.renders, S.checks]); if (key === drawn) return false;
+  const opened = [...document.querySelectorAll('#rd details[open]')].map(d => d.dataset.cuts);
   drawn = key;
   document.getElementById('rd').innerHTML = `
     <div class="rd-head"><h2>Renders</h2><button class="quiet" id="rdx">Close</button></div>
     <p class="rd-sub">Every file in out/, newest first. Each render keeps the edit.md it was made from.</p>
+    ${S.canRun ? '<div class="rd-go"></div>' : ''}
     ${S.renders.length ? S.renders.map((r, k) => `<div class="rn">
       <div class="rn-top"><span class="rn-name">${esc(r.name)}</span>${k === 0 ? '<span class="rn-tag">Latest</span>' : ''}</div>
       <p class="rn-meta">${when(r.mtime)} · ${r.duration != null ? fmt(r.duration) : 'length unknown'} · ${mb(r.size)}</p>
       <audio controls preload="none" src="/out/${encodeURIComponent(r.name)}"></audio>
+      ${checksOf(r.name)}
+      ${S.canRun ? `<button class="quiet" data-check="${esc(r.name)}" ${running() ? 'disabled' : ''} title="Clipping, dropouts, clip levels, dead air and loudness">Check</button>` : ''}
       ${r.cutList ? `<button class="quiet" data-load="${esc(r.name)}" title="Bring this version's cuts into the editor as unsaved changes">Load these cuts</button>
         <details data-cuts="${esc(r.cutList)}"><summary>Cut list it was made from</summary><pre>Loading…</pre></details>`
         : '<p class="rn-meta">No cut list saved with this file: it was rendered before renders were versioned.</p>'}
-    </div>`).join('') : '<p class="rd-sub">Nothing rendered yet. Save, then run <code>podcastifiator render</code>.</p>'}`;
+    </div>`).join('') : `<p class="rd-sub">Nothing rendered yet.${S.canRun ? '' : ' Save, then run <code>podcastifiator render</code>.'}</p>`}`;
+  for (const name of opened) document.querySelector(`#rd details[data-cuts="${CSS.escape(name)}"]`)?.setAttribute('open', '');
+  drawRdGo();
   return true;
 }
 async function loadCuts(name) {   // a render's cuts as one undoable change; Save writes them to edit.md
@@ -438,6 +581,7 @@ function spKeep() {
 }
 function spForget() { try { sessionStorage.removeItem(DRAFT); } catch {} }
 function openSplit(cid) {
+  if (running()) { S.msg = `${VERB[S.job.kind]}: wait for it to finish, then split.`; return render(); }
   if (dirty()) { S.msg = 'Save your changes first, then split.'; return render(); }
   stop();
   const d = spDraft(), kept = d && d.cid === cid && d.version === S.version ? d : {};
@@ -641,13 +785,18 @@ document.addEventListener('mouseup', () => {
 document.addEventListener('click', e => {
   const g = e.target.closest('.seg[data-goto]');
   if (g) { const el = document.getElementById(`clip-${g.dataset.goto}`); scrollTo({ top:el.offsetTop - document.querySelector('.bar').offsetHeight - 8, behavior:matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); return; }
-  if (sp.open) return;   // the split dialog handles its own clicks
+  if (sp.open || pp.open) return;   // the dialogs handle their own clicks
   const t = e.target.closest('button,.ts'); if (!t) return;
   if (t.id === 'save') save();
   if (t.id === 'undo') undo();
   if (t.id === 'mdb') drawer('md');
   if (t.id === 'rdb') drawer('rd');
   if (t.id === 'rdx') drawer(null);
+  if (t.id === 'ppb') openPrepare();
+  if (t.id === 'jobx') { S.job = null; drawJob(); }
+  if (t.dataset.render !== undefined) renderNow();
+  if (t.dataset.check) checkNow(t.dataset.check);
+  if (t.dataset.openRender && !document.getElementById('rd').classList.contains('open')) drawer('rd');
   if (t.dataset.load) loadCuts(t.dataset.load);
   if (t.dataset.drop) toggleDrop(t.dataset.drop);
   if (t.dataset.split) openSplit(t.dataset.split);
@@ -673,8 +822,8 @@ document.addEventListener('drop', e => {
   if (cid !== s.dataset.cid) moveTo(cid, S.order.indexOf(s.dataset.cid)); else render();
 });
 document.addEventListener('keydown', e => {
-  if (sp.open) return;   // the editor's shortcuts would act behind the split dialog
-  if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); if (dirty()) save(); }
+  if (sp.open || pp.open) return;   // the editor's shortcuts would act behind a dialog
+  if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); if (dirty() && !running()) save(); }
   else if ((e.ctrlKey || e.metaKey) && e.key === 'z') { e.preventDefault(); undo(); }
   else if (e.key === 'Escape') stop();
 });
@@ -684,11 +833,12 @@ async function load() {   // the episode from the server, as saved; also after a
   const d = await (await fetch('/api/state')).json();
   Object.assign(S, { title:d.title, max:d.maxDuration, clips:d.clips, order:d.order, dropped:new Set(d.dropped),
                      version:d.version, respelled:d.respelled, renders:d.renders, sorting:d.sorting, provenance:d.provenance,
-                     canSplit:d.canSplit, cut:{}, undo:[], preview:null,
+                     canSplit:d.canSplit, canRun:d.canRun, vocabulary:d.vocabulary, cut:{}, undo:[], preview:null,
                      speakers:[...new Set(d.order.map(cid => d.clips[cid].speaker))] });
   for (const cid of Object.keys(d.clips)) S.cut[cid] = new Set(d.cut[cid] || []);
   S.saved = snapshot();
   au.removeAttribute('src'); delete au.dataset.cid;   // a split piece may reuse the old clip's number
+  if (d.job && !d.job.done && !S.job) { S.job = d.job; pollJob(); }   // a reload while a job runs: follow it again
   drawRenders();
   changed();
 }

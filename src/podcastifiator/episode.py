@@ -182,11 +182,12 @@ class Episode:
                  if (m := re.fullmatch(rf"{name}-v(\d+)\..+", f.name))]
         return self.out / f"{self.root.name}-v{max(taken, default=0) + 1}.{self.fmt.output.format}"
 
-    def render(self, out: Path | None = None, log=print) -> tuple[Path, float, list[str]]:
+    def render(self, out: Path | None = None, log=print, transcriber: Transcriber | None = None
+               ) -> tuple[Path, float, list[str]]:
         """Write the episode as a new version (never over an earlier one unless `out` names it), with the
         edit.md it came from beside it, then check it. Notes cover the edit and any problem heard in the result."""
         text = self.edit_md.read_text()
-        cut = self.plan(text=text)
+        cut = self.plan(transcriber, text)
         out = out or self.next_output()
         dur = render.realise(cut, out, self.fmt.output, self.work / "_mix.wav", log=log)
         cut_list(out).write_text(text)
