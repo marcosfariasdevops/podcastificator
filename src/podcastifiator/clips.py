@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -13,6 +14,34 @@ AUDIO_EXT = {".m4a", ".mp3", ".wav", ".ogg", ".opus", ".flac", ".aac", ".webm", 
 def clip_key(clip_id: str) -> tuple[int, ...]:
     """Sort key of a clip id: "003.1" -> (3, 1)."""
     return tuple(int(p) for p in clip_id.split("."))
+
+
+def file_sha(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        while chunk := f.read(1 << 20):
+            h.update(chunk)
+    return h.hexdigest()[:16]
+
+
+def duplicates(files: list[Path]) -> dict[Path, Path]:
+    """Each file whose bytes repeat an earlier one in `files`, mapped to the first file with those bytes.
+    Only files of equal size are hashed."""
+    by_size: dict[int, list[Path]] = {}
+    for f in files:
+        by_size.setdefault(f.stat().st_size, []).append(f)
+    out: dict[Path, Path] = {}
+    for group in by_size.values():
+        if len(group) < 2:
+            continue
+        first: dict[str, Path] = {}
+        for f in group:
+            h = file_sha(f)
+            if h in first:
+                out[f] = first[h]
+            else:
+                first[h] = f
+    return out
 
 
 @dataclass(frozen=True)
@@ -46,6 +75,8 @@ def discover(raw_dir: Path, fmt: Format) -> tuple[list[Clip], list[str]]:
     ids = [c.id for c in clips]
     for dup in {i for i in ids if ids.count(i) > 1}:
         warnings.append(f"clip number {dup} appears more than once")
+    for later, first in duplicates([c.src for c in clips]).items():
+        warnings.append(f"{later.name} is the same file as {first.name}; delete one")
     tops = sorted({c.key[0] for c in clips})
     missing = sorted(set(range(tops[0], tops[-1] + 1)) - set(tops)) if tops else []
     if missing:

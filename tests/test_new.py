@@ -1,3 +1,4 @@
+import shutil
 import subprocess
 
 import pytest
@@ -6,7 +7,8 @@ from typer.testing import CliRunner
 
 from podcastifiator import audio  # noqa: F401  (puts the bundled ffmpeg on PATH)
 from podcastifiator import cli
-from podcastifiator.config import FORMATS_DIR
+from podcastifiator.clips import discover
+from podcastifiator.config import FORMATS_DIR, load_format
 from podcastifiator.episode import Episode
 
 BDC = str(FORMATS_DIR / "bom-dia-cuite.yaml")
@@ -15,7 +17,7 @@ BDC = str(FORMATS_DIR / "bom-dia-cuite.yaml")
 def ffmpeg(path, *meta):
     codec = {"m4a": "aac", "mp3": "libmp3lame", "wav": "pcm_s16le"}[path.suffix[1:]]
     cmd = ["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "anullsrc=r=16000:cl=mono", "-t", "0.2",
-           "-c:a", codec, *meta, str(path)]
+           "-c:a", codec, *meta, "-metadata", f"title={path.stem}", str(path)]  # distinct bytes per name
     subprocess.run(cmd, check=True)
 
 
@@ -132,3 +134,36 @@ def test_cli_prints_expected_errors_as_one_line(tmp_path, monkeypatch, capsys):
     with pytest.raises(SystemExit) as e:
         cli.main()
     assert e.value.code == 1 and "already an episode" in capsys.readouterr().out
+
+
+def test_new_skips_a_byte_identical_source(tmp_path):
+    src = tmp_path / "src"
+    src.mkdir()
+    m4a(src / "a.m4a", "2026-11-06T09:00:01Z")
+    mp3(src / "guest.mp3")
+    shutil.copy(src / "guest.mp3", src / "guest (1).mp3")
+    r = CliRunner().invoke(cli.app, ["new", str(tmp_path / "ep"), str(src), "-f", BDC])
+    assert r.exit_code == 0, r.output
+    assert "skipped guest (1).mp3: same file as guest.mp3" in r.output
+    assert len(list((tmp_path / "ep" / "raw").iterdir())) == 2
+
+
+def test_new_dry_run_reports_a_skipped_repeat_and_writes_nothing(tmp_path):
+    src = tmp_path / "src"
+    src.mkdir()
+    mp3(src / "guest.mp3")
+    shutil.copy(src / "guest.mp3", src / "guest (1).mp3")
+    r = CliRunner().invoke(cli.app, ["new", str(tmp_path / "ep"), str(src), "-f", BDC, "--dry-run"])
+    assert r.exit_code == 0, r.output
+    assert "skipped guest (1).mp3: same file as guest.mp3" in r.output
+    assert not (tmp_path / "ep").exists()
+
+
+def test_discover_warns_when_raw_holds_the_same_file_twice(tmp_path):
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    mp3(raw / "004_Guest.mp3")
+    shutil.copy(raw / "004_Guest.mp3", raw / "006_Guest.mp3")
+    clips, warnings = discover(raw, load_format(BDC))
+    assert [c.id for c in clips] == ["004", "006"]
+    assert "006_Guest.mp3 is the same file as 004_Guest.mp3; delete one" in warnings

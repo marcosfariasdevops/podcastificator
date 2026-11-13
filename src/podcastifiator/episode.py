@@ -18,10 +18,12 @@ from pathlib import Path
 import yaml
 
 from . import audio, autocut, autoorder, check, contentorder, editdoc, render
-from .clips import Clip, discover
+from .clips import Clip, clip_key, discover, duplicates
 from .config import CODECS, Format, load_format
+from .editdoc import mmss
 from .cutlist import CutList, Source, plan
 from .prepared import PreparedClips
+from .split import Split, apply as apply_split
 from .transcribe import Transcriber, Whisper
 
 
@@ -49,8 +51,9 @@ class Episode:
         if (root / "episode.yaml").exists():
             raise FileExistsError(f"{root} is already an episode; copy extra files into {root / 'raw'} by hand")
         fmt = load_format(fmt_name)
-        files = expand_sources(sources)
+        files, skipped = expand_sources(sources)
         auto = autoorder.plan(files, fmt, probe)
+        auto.warnings = skipped + auto.warnings
         by_original = {p.original: p for p in auto.placements}
         copies = [(f, root / "raw" / (by_original[f.name].target_name() if f.name in by_original else f.name))
                   for f in files]
@@ -79,6 +82,22 @@ class Episode:
 
     def clips(self) -> tuple[list[Clip], list[str]]:
         return discover(self.raw, self.fmt)
+
+    def split(self, sp: Split) -> list[Path]:
+        """Write the pieces of sp into raw/ (see split.apply) and record them in auto_order when there is one."""
+        written = apply_split(sp, self.raw)
+        auto = self.auto_order
+        if auto:
+            old = auto.by_id().get(sp.source.id)
+            original = old.original if old else sp.source.src.name
+            added = [autoorder.Placement(original, p.clip_id, sp.source.speaker, autoorder.SPLIT, sp.fills_gaps,
+                                         f"{mmss(p.start)}–{mmss(p.end)} of {sp.source.src.name}")
+                     for p in sp.pieces]
+            kept = [p for p in auto.placements if p.clip_id != sp.source.id]
+            auto.placements = sorted(kept + added, key=lambda p: clip_key(p.clip_id))
+            self.meta["auto_order"] = auto.to_yaml()
+            self.save_meta()
+        return written
 
     def prepared(self, transcriber: Transcriber | None = None) -> PreparedClips:
         vocab = ", ".join(v for v in (self.fmt.vocabulary, self.meta.get("vocabulary")) if v) or None
@@ -190,9 +209,16 @@ class Episode:
         return notes
 
 
-def expand_sources(sources: list[Path]) -> list[Path]:
-    """Regular files from the sources: a directory gives its files in sorted order, a file gives itself."""
-    return [f for src in sources for f in (sorted(src.iterdir()) if src.is_dir() else [src]) if f.is_file()]
+COPY_MARK = re.compile(r" \(\d+\)(?=\.[^.]+$)")  # "guest (1).mp3", the copy a download makes
+
+
+def expand_sources(sources: list[Path]) -> tuple[list[Path], list[str]]:
+    """Regular files from the sources (a directory gives its files in sorted order, a file gives itself), without
+    byte-identical repeats, plus a warning for each repeat dropped. A copy marked "(1)" is the one dropped."""
+    files = [f for src in sources for f in (sorted(src.iterdir()) if src.is_dir() else [src]) if f.is_file()]
+    dups = duplicates(sorted(files, key=lambda f: (bool(COPY_MARK.search(f.name)), f.name)))
+    warnings = [f"skipped {f.name}: same file as {dups[f].name}" for f in files if f in dups]
+    return [f for f in files if f not in dups], warnings
 
 
 def renders(out_dir: Path) -> list[Path]:
