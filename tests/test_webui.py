@@ -76,6 +76,27 @@ def test_save_refuses_when_edit_md_changed_meanwhile(editor):
         editor.save(Selection(st["order"], set(), {}), st["version"])
 
 
+def test_save_waits_for_a_running_split_then_refuses_its_stale_version(editor):
+    st = editor.state()
+    result = []
+
+    def save():
+        try:
+            editor.save(Selection(st["order"], set(), {}), st["version"])
+            result.append("saved")
+        except Conflict:
+            result.append("conflict")
+
+    with editor._splitting:                       # a split is running
+        t = threading.Thread(target=save)
+        t.start()
+        t.join(0.2)
+        assert t.is_alive()
+        editor.edit_md.write_text(editor.edit_md.read_text() + "\n")   # the split writes edit.md as it ends
+    t.join()
+    assert result == ["conflict"]
+
+
 def test_preview_reports_length_per_clip(editor):
     p = editor.preview(Selection(["001", "002", "003"], {"002"}, {"001": set(), "002": set(), "003": set()}))
     assert p["perClip"]["002"] == 0 and p["perClip"]["001"] > 0
@@ -124,6 +145,10 @@ def test_http_api(editor, tmp_path):
             with pytest.raises(urllib.error.HTTPError) as e:
                 urllib.request.urlopen(req)
             assert e.value.code == 403
+        req = urllib.request.Request(base + "/api/preview", b"{}", headers={"Origin": "https://evil.example"})
+        with pytest.raises(urllib.error.HTTPError) as e:                  # another site posting to us
+            urllib.request.urlopen(req)
+        assert e.value.code == 403
         for rng in ("bytes=5000-", "bytes=-99999"):
             try:
                 with urllib.request.urlopen(urllib.request.Request(base + "/audio/001", headers={"Range": rng})) as r:

@@ -150,7 +150,7 @@ Files without numbers: see "Files without numbers".
 | `contentorder.py` | propose a play order from transcripts: heuristic, optional Claude |
 | `audio.py` | all ffmpeg calls: enhance chain, decode, loudness measurement, two-pass master |
 | `transcribe.py` | the transcriber interface and its faster-whisper adapter |
-| `prepared.py` | the `work/` cache: enhanced WAV + transcript per clip, rebuilt when its inputs change |
+| `prepared.py` | the `work/` cache: enhanced WAV, transcript and per-clip check results, rebuilt when its inputs change |
 | `autocut.py` | regex suggestions for production talk at clip edges |
 | `editdoc.py` | write `edit.md`, diff your edits back to word indices |
 | `webui.py` | `podcastifiator edit`: `edit.md` as a web page (`webui.html`), saved back as a selection |

@@ -18,8 +18,8 @@ static_ffmpeg.add_paths(weak=True)  # use system ffmpeg if present, else the bun
 SR = 44100  # internal working rate
 
 
-def run(args: list[str]) -> subprocess.CompletedProcess:
-    p = subprocess.run(["ffmpeg", "-hide_banner", "-nostdin", "-v", "error", *args], capture_output=True)
+def run(args: list[str], input: bytes | None = None) -> subprocess.CompletedProcess:
+    p = subprocess.run(["ffmpeg", "-hide_banner", "-nostdin", "-v", "error", *args], input=input, capture_output=True)
     if p.returncode:
         raise RuntimeError(f"ffmpeg failed: {' '.join(args)}\n{p.stderr.decode(errors='replace')}")
     return p
@@ -95,13 +95,8 @@ def decode(path: Path) -> tuple[np.ndarray, int]:
 
 
 def save_wav(x: np.ndarray, dst: Path, sr: int = SR) -> None:
-    p = subprocess.run(
-        ["ffmpeg", "-hide_banner", "-v", "error", "-y", "-f", "f32le", "-ar", str(sr), "-ac", "1",
-         "-i", "-", "-c:a", "pcm_f32le", str(dst)],
-        input=x.astype(np.float32).tobytes(), capture_output=True,
-    )
-    if p.returncode:
-        raise RuntimeError(p.stderr.decode(errors="replace"))
+    run(["-y", "-f", "f32le", "-ar", str(sr), "-ac", "1", "-i", "-", "-c:a", "pcm_f32le", str(dst)],
+        input=x.astype(np.float32).tobytes())
 
 
 TRUE_PEAK = -1.5  # dBTP the master aims for

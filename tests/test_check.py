@@ -57,7 +57,7 @@ def wav(path: Path, src: str) -> Path:
 
 
 def prepared(path: Path) -> PreparedClip:
-    return PreparedClip(Clip("001", path.stem, path), path, 3.0, [])
+    return PreparedClip(Clip("001", path.stem, path), path, 3.0, [], float(audio.measure(path)["input_i"]), [])
 
 
 def test_clip_levels_flag_silent_and_outlier_clips(tmp_path):

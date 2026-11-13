@@ -1,7 +1,7 @@
 """Quality checks: audio problems a listener would hear, reported as notes saying where they are.
 
     raw_notes(clips)                          clipping and dropouts in the recordings as received
-    clip_notes(prepared, check)               prepared clips that are silent or far louder/quieter than the rest
+    clip_notes(prepared, check)               prepared clips (their cached loudness) that are silent or far louder/quieter than the rest
     episode_notes(path, cut, loudness, check) dead air, loudness and true peak of the finished file
 
 The detectors (clipped, dropouts, silences) are pure numpy over (n, channels) or (n,) sample arrays.
@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from pathlib import Path
 from statistics import median
+from typing import TYPE_CHECKING
 
 import numpy as np
 
@@ -19,7 +20,9 @@ from .clips import Clip
 from .config import CheckSettings
 from .cutlist import CutList
 from .editdoc import mmss
-from .prepared import PreparedClip
+
+if TYPE_CHECKING:   # prepared caches these checks, so it imports this module
+    from .prepared import PreparedClip
 
 WINDOW = 0.05           # s, level-measuring window for silence
 CLIP_LEVEL = 0.99       # |sample| at or above this is at full scale
@@ -117,7 +120,7 @@ def raw_notes(clips: list[Clip]) -> list[str]:
 
 
 def clip_notes(prepared: list[PreparedClip], check: CheckSettings) -> list[str]:
-    lufs = {p.clip.label: float(audio.measure(p.wav)["input_i"]) for p in prepared}
+    lufs = {p.clip.label: p.lufs for p in prepared}
     notes = [f"{label}: prepared clip is silent ({v:.0f} LUFS)" for label, v in lufs.items() if v < SILENT_CLIP]
     heard = {k: v for k, v in lufs.items() if v >= SILENT_CLIP}
     if len(heard) > 1:

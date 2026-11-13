@@ -115,8 +115,7 @@ class Episode:
                              "(or add a speaker_rules entry to the format), then prepare again")
         store = self.prepared(transcriber)
         ready = [store.get(c, build=True, rebuild=rebuild, log=log) for c in clips]
-        log("checking clips")
-        warnings += check.raw_notes(clips) + check.clip_notes(ready, self.fmt.check)
+        warnings += [n for p in ready for n in p.raw_notes] + check.clip_notes(ready, self.fmt.check)
         if self.edit_md.exists() and not reset_edit:
             warnings.append("edit.md already exists, left untouched (use --reset-edit to regenerate)")
         else:
@@ -198,12 +197,18 @@ class Episode:
         """Every quality check: raw recordings, prepared clips, and `out` (default: the newest render) if there is one."""
         clips = self.clips()[0]
         store = self.prepared(transcriber)
-        notes = check.raw_notes(clips) + check.clip_notes([store.get(c, build=False) for c in clips], self.fmt.check)
+        ready = [store.get(c, build=False) for c in clips]
+        notes = [n for p in ready for n in p.raw_notes] + check.clip_notes(ready, self.fmt.check)
         out = out or next(iter(renders(self.out)), None)
         if out and out.exists():
             made_from = cut_list(out)
-            cut = self.plan(transcriber, made_from.read_text() if made_from.exists() else None)
-            notes += check.episode_notes(out, cut, self.fmt.output.loudness, self.fmt.check)
+            try:
+                cut = self.plan(transcriber, made_from.read_text() if made_from.exists() else None)
+            except ValueError as e:   # the render names clips that are gone (split, renamed)
+                notes.append(f"{out.name} was made from other clips than raw/ holds now ({e}); "
+                             "episode checks skipped, render again to check it")
+            else:
+                notes += check.episode_notes(out, cut, self.fmt.output.loudness, self.fmt.check)
         else:
             notes.append(f"{out or self.out} has no render yet, episode checks skipped")
         return notes
