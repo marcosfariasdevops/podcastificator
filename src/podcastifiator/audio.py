@@ -94,6 +94,15 @@ def decode(path: Path) -> tuple[np.ndarray, int]:
     return np.frombuffer(raw, np.float32).reshape(-1, ch).copy(), sr
 
 
+def tempo(x: np.ndarray, speed: float, sr: int = SR) -> np.ndarray:
+    """x played `speed` times as fast at the same pitch (ffmpeg atempo)."""
+    if speed == 1.0 or not x.size:
+        return x
+    raw = run(["-f", "f32le", "-ar", str(sr), "-ac", "1", "-i", "-", "-af", f"atempo={speed:.4f}", "-f", "f32le", "-"],
+              input=x.astype(np.float32).tobytes()).stdout
+    return np.frombuffer(raw, np.float32).copy()
+
+
 def save_wav(x: np.ndarray, dst: Path, sr: int = SR) -> None:
     run(["-y", "-f", "f32le", "-ar", str(sr), "-ac", "1", "-i", "-", "-c:a", "pcm_f32le", str(dst)],
         input=x.astype(np.float32).tobytes())

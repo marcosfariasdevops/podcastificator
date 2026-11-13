@@ -17,10 +17,12 @@ end are not cut edges and stay where they are.
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import numpy as np
 
 from . import audio
-from .cutlist import CutList, Piece
+from .cutlist import CutList
 
 FRAME = 0.01      # s
 QUIET_DB = 30.0   # dB below speech level
@@ -105,5 +107,5 @@ def tidy(cut: CutList, max_pause: float, load=audio.load) -> CutList:
             if b < length - 0.01:
                 b = _forward(p, quiet, b, min(after, b + TAIL))
             spans.append((a, b))
-        pieces.append(Piece(piece.source, tuple(_shorten(spans, quiet, max_pause))))
+        pieces.append(replace(piece, spans=tuple(_shorten(spans, quiet, max_pause))))
     return CutList(tuple(pieces), cut.gap, cut.notes)

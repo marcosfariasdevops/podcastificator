@@ -47,3 +47,8 @@ breath that no fade hides.
 
 **Auto fix**: what render does to a cut list before playing it, measured from the audio: cut edges moved to the
 nearest quiet moment, pauses hidden inside words shortened. edit.md is left as it is.
+
+**Pace**: the syllables a clip keeps per second of kept audio (vowel groups in its kept words).
+
+**Speed to fit**: speeding clips up (tempo, not pitch) so the episode fits `max_duration`, slowest pace first, never
+past `edit.max_speedup`.

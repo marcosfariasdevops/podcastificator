@@ -111,7 +111,8 @@ def render(
     if dry_run:
         cut = ep.plan()
         for p in cut.pieces:
-            con.print(f"  {p.source.name:<24} {len(p.spans):>3} spans  {mmss(p.duration)}")
+            sped = f"  ×{p.speed:.2f}" if p.speed > 1 else ""
+            con.print(f"  {p.source.name:<24} {len(p.spans):>3} spans  {mmss(p.duration)}{sped}")
         _warn(cut.notes)
         con.print(f"total {mmss(cut.duration)}")
         return

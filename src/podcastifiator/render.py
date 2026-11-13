@@ -18,7 +18,8 @@ def realise(cut: CutList, dst: Path, output: OutputSettings, scratch: Path, log=
     pieces = []
     for p in cut.pieces:
         x = audio.load(p.source)
-        pieces.append(_splice([x[int(a * audio.SR): int(b * audio.SR)] for a, b in p.spans], 0.0))
+        joined = _splice([x[int(a * audio.SR): int(b * audio.SR)] for a, b in p.spans], 0.0)
+        pieces.append(audio.tempo(joined, p.speed))
     track = _splice(pieces, cut.gap)
     dst.parent.mkdir(parents=True, exist_ok=True)
     scratch.parent.mkdir(parents=True, exist_ok=True)
