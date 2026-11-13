@@ -79,11 +79,20 @@ the other clips are kept, and the split clip's struck words become auto-cut sugg
 | stage | finds |
 |---|---|
 | raw files (`prepare`) | clipping (flat-topped or full-scale bursts), dropouts (short digital-zero holes mid-speech) |
-| prepared clips (`prepare`) | silent clips, clips more than `check.clip_spread` LU off the median clip |
-| rendered episode (`render`) | dead air longer than `check.silence_min`, mapped back to the clip and second it came from (e.g. `004_Guest @ 2:09`); loudness off target by more than `check.loudness_tolerance`; true peak above −1 dBTP |
+| prepared clips (`prepare`) | silent clips, clips more than `check.clip_spread` LU off the median clip, noisy clips (estimated SNR below `check.snr_min` dB) |
+| rendered episode (`render`) | dead air longer than `check.silence_min`, mapped back to the clip and second it came from (e.g. `004_Guest @ 2:09`); loudness off target by more than `check.loudness_tolerance`; true peak above −1 dBTP; loudness range above `check.lra_max` LU; cuts that land on speech; filler words kept (`check.fillers`) |
 
 Dead air usually means Whisper stretched a word over a pause, so pause shortening never saw it. Cut or trim
-that word in `edit.md`. Thresholds live under `check:` in the format. Echo/reverb isn't detected yet.
+that word in `edit.md`. A cut on speech usually means Whisper ended a word early: keep or strike one more word
+there. Thresholds live under `check:` in the format. Echo/reverb isn't detected yet.
+
+#### Score
+
+`render` and `check` also score the render 0–100, kept beside it as `out/<name>-vN.score.json` and shown on each
+render in the web editor's Renders drawer. Each metric scores 100 when good and falls linearly to 0 when bad;
+**audio** averages loudness on target, headroom, loudness range, clip match and background noise, **edit**
+averages dead air, cuts on speech, fillers per minute and fit to `max_duration`, and the score is the mean of the
+two (90+ great, 75+ good, 50+ fair). The score compares renders of the same show; the notes say where to fix.
 
 Re-run `render` as often as you like; only `prepare` is slow. It caches each clip in `work/` with a record of what
 it was built from, so after you change a raw file, a speaker chain, the vocabulary or the Whisper model, the next
@@ -124,7 +133,7 @@ a render's cuts back into the page as unsaved changes (Ctrl+Z undoes); Save writ
 
 The page runs the other steps too, one at a time, with progress and results in a strip under the length:
 **Render** (in the header and the Renders drawer) writes the saved `edit.md` as the next version in `out/` and
-lists what its checks found; **Check** on a render re-runs every quality check against it; **Prepare…** sets
+lists what its checks found, with its score; **Check** on a render re-runs every quality check against it and scores it again; **Prepare…** sets
 the episode's vocabulary (saved to `episode.yaml`) and redoes out-of-date clips, optionally every clip or a fresh
 `edit.md` (the old one kept as `edit.md.bak`). Each asks you to save first. Creating an episode (`new`) and
 listing formats stay on the command line, and `edit` still needs a `prepare` first when a clip is out of date.
@@ -164,6 +173,7 @@ Files without numbers: see "Files without numbers".
 | `cutlist.py` | `plan()`: `edit.md` + transcripts → the episode's pieces in seconds (pure, the main test surface) |
 | `render.py` | play a cut list: decode, splice, master |
 | `check.py` | quality checks on raw files, prepared clips and the rendered episode, as notes with timestamps |
+| `score.py` | the checks' measurements rated 0–100: audio, edit, overall |
 | `split.py` | `split`: cut one long clip into pieces, name them to fill the gaps (pure planning, pauses, ffmpeg writes) |
 | `episode.py` | the folder layout, wiring prepare/plan/render |
 

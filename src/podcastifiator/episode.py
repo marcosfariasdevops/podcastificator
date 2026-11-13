@@ -5,11 +5,13 @@
       raw/             files as received (001_Host.m4a, ...)
       work/            prepared clips: enhanced WAVs and transcripts (cache, rebuilt when stale)
       edit.md          the editable transcript
-      out/             every render kept: <name>-v1.mp3 + <name>-v1.edit.md (the cut list it was made from), -v2, ...
+      out/             every render kept: <name>-v1.mp3 + <name>-v1.edit.md (the cut list it was made from)
+                       + <name>-v1.score.json (its quality score, see score.py), -v2, ...
 """
 
 from __future__ import annotations
 
+import json
 import re
 import shutil
 from dataclasses import dataclass
@@ -182,37 +184,46 @@ class Episode:
                  if (m := re.fullmatch(rf"{name}-v(\d+)\..+", f.name))]
         return self.out / f"{self.root.name}-v{max(taken, default=0) + 1}.{self.fmt.output.format}"
 
+    def _ready(self, transcriber: Transcriber | None):
+        store = self.prepared(transcriber)
+        return [store.get(c, build=False) for c in self.clips()[0]]
+
+    def _check_render(self, out: Path, cut: CutList, ready) -> tuple[list[str], dict]:
+        """Notes and score of the render `out`; the score is kept beside it for the renders list."""
+        notes, sc = check.episode(out, cut, ready, self.fmt.output.loudness, self.fmt.check, self.fmt.max_duration)
+        score_file(out).write_text(json.dumps(sc, ensure_ascii=False, indent=1))
+        return notes, sc
+
     def render(self, out: Path | None = None, log=print, transcriber: Transcriber | None = None
-               ) -> tuple[Path, float, list[str]]:
+               ) -> tuple[Path, float, list[str], dict]:
         """Write the episode as a new version (never over an earlier one unless `out` names it), with the
-        edit.md it came from beside it, then check it. Notes cover the edit and any problem heard in the result."""
+        edit.md it came from beside it, then check and score it. Notes cover the edit and any problem heard in the
+        result."""
         text = self.edit_md.read_text()
         cut = self.plan(transcriber, text)
         out = out or self.next_output()
         dur = render.realise(cut, out, self.fmt.output, self.work / "_mix.wav", log=log)
         cut_list(out).write_text(text)
         log("checking episode")
-        return out, dur, list(cut.notes) + check.episode_notes(out, cut, self.fmt.output.loudness, self.fmt.check)
+        notes, sc = self._check_render(out, cut, self._ready(transcriber))
+        return out, dur, list(cut.notes) + notes, sc
 
-    def check(self, out: Path | None = None, transcriber: Transcriber | None = None) -> list[str]:
-        """Every quality check: raw recordings, prepared clips, and `out` (default: the newest render) if there is one."""
-        clips = self.clips()[0]
-        store = self.prepared(transcriber)
-        ready = [store.get(c, build=False) for c in clips]
+    def check(self, out: Path | None = None, transcriber: Transcriber | None = None) -> tuple[list[str], dict | None]:
+        """Every quality check: raw recordings, prepared clips, and `out` (default: the newest render) if there is
+        one, with that render's score (None without one)."""
+        ready = self._ready(transcriber)
         notes = [n for p in ready for n in p.raw_notes] + check.clip_notes(ready, self.fmt.check)
         out = out or next(iter(renders(self.out)), None)
-        if out and out.exists():
-            made_from = cut_list(out)
-            try:
-                cut = self.plan(transcriber, made_from.read_text() if made_from.exists() else None)
-            except ValueError as e:   # the render names clips that are gone (split, renamed)
-                notes.append(f"{out.name} was made from other clips than raw/ holds now ({e}); "
-                             "episode checks skipped, render again to check it")
-            else:
-                notes += check.episode_notes(out, cut, self.fmt.output.loudness, self.fmt.check)
-        else:
-            notes.append(f"{out or self.out} has no render yet, episode checks skipped")
-        return notes
+        if not (out and out.exists()):
+            return notes + [f"{out or self.out} has no render yet, episode checks skipped"], None
+        made_from = cut_list(out)
+        try:
+            cut = self.plan(transcriber, made_from.read_text() if made_from.exists() else None)
+        except ValueError as e:   # the render names clips that are gone (split, renamed)
+            return notes + [f"{out.name} was made from other clips than raw/ holds now ({e}); "
+                            "episode checks skipped, render again to check it"], None
+        more, sc = self._check_render(out, cut, ready)
+        return notes + more, sc
 
 
 COPY_MARK = re.compile(r" \(\d+\)(?=\.[^.]+$)")  # "guest (1).mp3", the copy a download makes
@@ -231,6 +242,20 @@ def renders(out_dir: Path) -> list[Path]:
     """The rendered episodes in out_dir, newest first."""
     files = [f for f in out_dir.iterdir() if f.is_file() and f.suffix[1:] in CODECS] if out_dir.is_dir() else []
     return sorted(files, key=lambda f: f.stat().st_mtime, reverse=True)
+
+
+def score_file(rendered: Path) -> Path:
+    """Where render and check keep a rendered file's score: <name>-v3.mp3 -> <name>-v3.score.json."""
+    return rendered.with_suffix(".score.json")
+
+
+def read_score(rendered: Path) -> dict | None:
+    """The score kept beside a render, or None when it has none or the file is unreadable."""
+    try:
+        data = json.loads(score_file(rendered).read_text())
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) and "overall" in data else None
 
 
 def cut_list(rendered: Path) -> Path:

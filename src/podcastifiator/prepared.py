@@ -5,7 +5,7 @@ transcription model rebuilds just that clip on the next `prepare`, and `render` 
 
     work/<label>.wav          enhanced mono float WAV
     work/<label>.words.json   {"enhance_key", "duration", "transcript_key", "words": [...],
-                               "checks_key", "lufs", "raw_notes": [...]}
+                               "checks_key", "lufs", "snr", "raw_notes": [...]}
 
 The quality checks that read one clip (raw clipping and dropouts, prepared loudness) are cached the same way,
 so a `prepare` with nothing to redo does not decode every file again.
@@ -35,6 +35,10 @@ class PreparedClip:
     words: list[Word]
     lufs: float              # integrated loudness of the enhanced WAV
     raw_notes: list[str]     # problems heard in the raw recording (check.raw_notes)
+    snr: float = check.SNR_CAP   # estimated speech-to-noise ratio of the enhanced WAV, dB (check.snr)
+
+
+CHECKS = "2"   # bump when the cached checks change, so every clip measures again once
 
 
 def _sha(*parts: str) -> str:
@@ -68,12 +72,15 @@ class PreparedClips:
             log(f"transcribe {clip.label}")
             meta |= {"transcript_key": tkey, "words": [asdict(w) for w in self.transcriber(wav, self.vocabulary)]}
             self._write(meta_path, meta)
-        if meta.get("checks_key") != ekey:
+        ckey = _sha(ekey, CHECKS)
+        if meta.get("checks_key") != ckey:
             if build:
                 log(f"check      {clip.label}")
-            meta |= {"checks_key": ekey, "lufs": float(audio.measure(wav)["input_i"]), "raw_notes": check.raw_notes([clip])}
+            meta |= {"checks_key": ckey, "lufs": float(audio.measure(wav)["input_i"]),
+                     "snr": check.snr(audio.load(wav), audio.SR), "raw_notes": check.raw_notes([clip])}
             self._write(meta_path, meta)
-        return PreparedClip(clip, wav, meta["duration"], [Word(**w) for w in meta["words"]], meta["lufs"], meta["raw_notes"])
+        return PreparedClip(clip, wav, meta["duration"], [Word(**w) for w in meta["words"]], meta["lufs"],
+                            meta["raw_notes"], meta["snr"])
 
     @staticmethod
     def _read(path: Path) -> dict:

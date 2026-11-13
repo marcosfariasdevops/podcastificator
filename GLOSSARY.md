@@ -38,3 +38,9 @@ on its heading in edit.md.
 
 **Uncertain order**: an order that rests on guesses (alternation or content) rather than numbers or clues. It
 triggers a warning and allows Claude to reorder a fresh edit.md.
+
+**Score**: a render rated 0–100, the mean of an audio half (loudness, headroom, loudness range, clip match, noise)
+and an edit half (dead air, cuts on speech, fillers, length). Kept beside the render as `.score.json`.
+
+**Cut on speech** (hard cut): a cut whose kept edge is nearly as loud as the clip's speech, so it chops a word or
+breath that no fade hides.

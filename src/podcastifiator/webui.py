@@ -27,7 +27,7 @@ from urllib.parse import unquote
 
 from . import audio, autocut, autoorder, editdoc, split
 from .clips import clip_key
-from .episode import cut_list, renders
+from .episode import cut_list, read_score, renders
 from .config import EditSettings
 from .cutlist import Source, plan
 from .editdoc import Selection
@@ -268,8 +268,8 @@ class Editor:
         """Start rendering edit.md as saved into the next version in out/ (see Episode.render). The page must
         save first: Conflict if edit.md changed since `version`."""
         def work(log):
-            path, dur, notes = self.episode.render(log=log, transcriber=self.transcriber)
-            return {"name": path.name, "duration": dur, "notes": notes}
+            path, dur, notes, sc = self.episode.render(log=log, transcriber=self.transcriber)
+            return {"name": path.name, "duration": dur, "notes": notes, "score": sc}
         return self._start("render", work, version)
 
     def check(self, name: str | None = None) -> dict:
@@ -284,7 +284,8 @@ class Editor:
         def work(log):
             target = f or (next(iter(renders(self.out_dir)), None) if self.out_dir else None)
             log(f"checking the clips{f' and {target.name}' if target else ''}")
-            return {"name": target.name if target else None, "notes": self.episode.check(target, self.transcriber)}
+            notes, sc = self.episode.check(target, self.transcriber)
+            return {"name": target.name if target else None, "notes": notes, "score": sc}
         return self._start("check", work)
 
     def prepare(self, version: str, rebuild: bool = False, reset_edit: bool = False,
@@ -309,10 +310,10 @@ class Editor:
         return self._start("prepare", work, version)
 
     def renders(self) -> list[dict]:
-        """Every rendered file in out_dir, newest first."""
+        """Every rendered file in out_dir, newest first, with the score render or check kept beside it."""
         found = renders(self.out_dir) if self.out_dir else []
         return [{"name": f.name, "size": st.st_size, "mtime": st.st_mtime, "duration": self._length(f, st.st_mtime),
-                 "cutList": cut_list(f).name if cut_list(f).exists() else None}
+                 "cutList": cut_list(f).name if cut_list(f).exists() else None, "score": read_score(f)}
                 for f in found for st in [f.stat()]]
 
     def _length(self, f: Path, mtime: float) -> float | None:

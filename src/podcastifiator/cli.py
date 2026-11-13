@@ -114,18 +114,31 @@ def render(
         _warn(cut.notes)
         con.print(f"total {mmss(cut.duration)}")
         return
-    path, dur, notes = ep.render(out, log=lambda m: con.print(f"[dim]{m}[/]"))
+    path, dur, notes, sc = ep.render(out, log=lambda m: con.print(f"[dim]{m}[/]"))
     _warn(notes)
     con.print(f"[green]wrote {path}[/]  {mmss(dur)}")
+    _score(sc)
+
+
+def _score(sc: dict | None):
+    if not sc:
+        return
+    colour = "green" if sc["overall"] >= 75 else "yellow" if sc["overall"] >= 50 else "red"
+    con.print(f"score [bold {colour}]{sc['overall']}[/] ({sc['grade']})  audio {sc['audio']} · edit {sc['edit']}")
+    for m in sc["metrics"]:
+        if m["score"] < 100:
+            con.print(f"  [dim]{m['score']:>3}  {m['label']}: {m['shown']}[/]", highlight=False)
 
 
 @app.command()
 def check(episode: Path, out: Path = typer.Option(None, help="Rendered file to check (default: the newest in out/)")):
-    """Look for clipping, dropouts, mismatched clip levels, dead air and off-target loudness."""
-    notes = Episode.open(episode).check(out)
+    """Look for clipping, dropouts, noise, mismatched clip levels, dead air, cuts on speech, fillers and
+    off-target loudness, then score the render."""
+    notes, sc = Episode.open(episode).check(out)
     _warn(notes)
     if not notes:
         con.print("[green]no problems found[/]")
+    _score(sc)
 
 
 @app.command()
