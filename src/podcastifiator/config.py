@@ -57,7 +57,7 @@ class EditSettings:
     autocut_phrases: tuple[str, ...]
     edge_window: float       # suggested cuts only within this many seconds of a clip edge
     auto_fix: bool = True    # render moves cut edges to quiet moments and shortens hidden pauses (fix.py)
-    max_speedup: float = 1.0 # clips may play up to this many times as fast to fit max_duration (1: never)
+    max_speedup: float = 1.0 # speed to fit, when turned on, plays clips up to this many times as fast (1: never)
 
 
 @dataclass(frozen=True)

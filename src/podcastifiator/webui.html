@@ -136,6 +136,9 @@
   .iss li.warn { border-left-color:var(--warn); display:flex; gap:10px; align-items:flex-start; justify-content:space-between; }
   .iss li small { display:block; color:var(--mute); margin-top:2px; }
   .iss button { flex:none; padding:4px 10px; }
+  .fit { display:flex; gap:9px; align-items:flex-start; font-size:13px; padding:8px 10px; border-radius:6px; background:var(--sheet); cursor:pointer; }
+  .fit input { margin-top:2px; }
+  .fit small { display:block; color:var(--mute); font-size:12px; margin-top:2px; }
 
   /* clips: a small header, then the transcript; timestamps and Cut line show on hover */
   section.clip { --spk:var(--mute); padding:28px 0 10px 48px; max-width:calc(70ch + 48px); }
@@ -297,7 +300,7 @@
 <audio id="au" preload="metadata"></audio>
 <script>
 const S = { clips:{}, order:[], dropped:new Set(), cut:{}, preview:null, now:null, version:'', saved:'', undo:[], msg:'', speakers:[], respelled:[], renders:[], sorting:null, provenance:{}, canSplit:false,
-            canRun:false, vocabulary:'', fillers:new Set(), job:null, flag:null };
+            canRun:false, vocabulary:'', fillers:new Set(), job:null, flag:null, maxSpeedup:1, speed:false };
 const fmt = t => `${Math.floor(t/60)}:${String(Math.floor(t%60)).padStart(2,'0')}`;
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const isCut = (cid, i) => S.cut[cid].has(i);
@@ -310,7 +313,7 @@ function strikeFillers() {   // one undoable change; Save writes it
   const by = {}; for (const [cid, i] of keptFillers()) (by[cid] ??= []).push(i);
   change(() => { for (const [cid, idxs] of Object.entries(by)) for (const i of idxs) S.cut[cid].add(i); });
 }
-const body = () => JSON.stringify({ version:S.version, order:S.order, dropped:[...S.dropped],
+const body = () => JSON.stringify({ version:S.version, speed:S.speed, order:S.order, dropped:[...S.dropped],
   cut:Object.fromEntries(Object.entries(S.cut).map(([k, v]) => [k, [...v]])) });
 const snapshot = () => JSON.stringify([S.order, [...S.dropped].sort(), Object.values(S.cut).map(v => [...v].sort((a,b)=>a-b))]);
 const dirty = () => S.saved !== snapshot();
@@ -446,14 +449,24 @@ function editNotes(p) {   // what the edit itself still has: kept fillers, hand 
   for (const n of p?.notes ?? []) if (!/^OVER max duration/i.test(n)) out.push(`<li>${linkNote(n)}</li>`);
   return out;
 }
+const canFit = () => S.max && S.maxSpeedup > 1 && (S.preview?.natural ?? 0) > S.max;   // over the limit as recorded: offer the toggle
+const speedOn = () => S.speed && canFit();
+function fitToggle(p) {   // speed to fit, off until the user turns it on
+  if (!canFit()) return '';
+  const n = Object.keys(p.speeds ?? {}).length;
+  return `<label class="fit"><input type="checkbox" id="speed-fit" ${S.speed ? 'checked' : ''}><span>Speed up to fit<small>${
+    S.speed ? `${n} clip${n === 1 ? '' : 's'} sped up, slowest-paced first, same pitch (as recorded ${fmt(p.natural)}). Render plays it this way.`
+            : `Plays the slowest-paced clips faster, at the same pitch, up to ×${S.maxSpeedup}, until the episode fits. Brisk clips stay as recorded.`}</small></span></label>`;
+}
 function steps(p, d) {
   const r = S.renders[0], s = r?.score, notes = editNotes(p), over = S.max && d > S.max, f = findings(r), busy = running() ? 'disabled' : '';
+  const sub = fitToggle(p) + (notes.length ? `<ul class="iss">${notes.join('')}</ul>` : '');
   const list = [
     { t:'Prepare', st:'done', p:`${S.order.length} clips enhanced and transcribed`,
       go:S.canRun ? `<button id="ppb" ${busy} title="Enhance and transcribe clips that are out of date; set the vocabulary">Prepare again…</button>` : '' },
     { t:'Edit', st:over ? 'bad' : notes.length ? 'warn' : 'done',
       p:`${over ? `<span class="em">${fmt(d)} is ${fmt(d - S.max)} over the ${fmt(S.max)} limit.</span> ` : `${fmt(d)}${S.max ? `, ${fmt(S.max - d)} to spare. ` : '. '}`}Click a word to strike it or drag across several; drag a clip in the timeline to move it.`,
-      sub:notes.length ? `<ul class="iss">${notes.join('')}</ul>` : '' },
+      sub },
     { t:'Save', st:dirty() ? 'todo' : 'done', p:dirty() ? `${S.undo.length} change${S.undo.length === 1 ? '' : 's'} not in edit.md yet` : 'edit.md is up to date' },
     { t:'Render', st:dirty() || renderOld() ? 'todo' : 'done',
       p:r ? `v${vOf(r)}, ${r.duration != null ? fmt(r.duration) : 'length unknown'}, ${when(r.mtime)}${renderOld() ? '. <span class="em">Older than your edit.</span>' : ''}` : 'Nothing rendered yet',
@@ -488,7 +501,7 @@ function render() {
     <nav class="wb-l" aria-label="Running order"><p class="lbl">Running order</p>${S.order.map(cid => { const c = S.clips[cid], drop = S.dropped.has(cid);
       return `<section class="row ${drop ? 'off' : ''} ${cid === cur ? 'cur' : ''}" data-cid="${cid}" data-goto="${cid}" style="--spk:${spkVar(c.speaker)}">
         <span class="grip" draggable="true" data-cid="${cid}" title="Drag to move this clip">⠿</span><span class="row-n"><b>${esc(cid)}</b><span>${esc(c.speaker)}</span></span>
-        <span class="row-t">${drop ? 'dropped' : fmt(kept(cid))}</span><span class="row-bar"><i style="width:${drop ? 100 : 100 * kept(cid) / (c.duration || 1)}%"></i></span></section>`; }).join('')}</nav>
+        <span class="row-t">${drop ? 'dropped' : fmt(kept(cid))}${!drop && p?.speeds?.[cid] ? ` ×${p.speeds[cid].toFixed(2)}` : ''}</span><span class="row-bar"><i style="width:${drop ? 100 : 100 * kept(cid) / (c.duration || 1)}%"></i></span></section>`; }).join('')}</nav>
     <main class="wb-c">${timeline(p, d)}${S.order.map(cid => {
       const c = S.clips[cid], drop = S.dropped.has(cid), pv = S.provenance[cid];
       return `<section class="clip ${drop ? 'dropped' : ''}" data-cid="${cid}" id="clip-${esc(cid)}" style="--spk:${spkVar(c.speaker)}">
@@ -585,7 +598,7 @@ async function jobDone(j) {
   else await loadRenders();
   drawRenders(); render();
 }
-const renderNow = () => startJob('/api/render', { version:S.version });
+const renderNow = () => startJob('/api/render', { version:S.version, speed:speedOn() });
 const checkNow = name => startJob('/api/check', { name });
 const fixNow = name => startJob('/api/fix', { name });
 
@@ -996,6 +1009,7 @@ document.addEventListener('click', e => {
   }
 });
 document.addEventListener('change', e => {
+  if (e.target.id === 'speed-fit') { S.speed = e.target.checked; return changed(); }
   if (e.target.id !== 'sort') return;
   const opt = S.sorting.options.find(o => o.method === e.target.value);
   if (opt?.order) change(() => { S.order = [...opt.order]; }); else render();
@@ -1019,7 +1033,7 @@ addEventListener('beforeunload', e => { if (dirty() || SP?.busy || (SP && !spDef
 
 async function load() {   // the episode from the server, as saved; also after a split changed the clips
   const d = await (await fetch('/api/state')).json();
-  Object.assign(S, { title:d.title, max:d.maxDuration, savedAt:d.savedAt, clips:d.clips, order:d.order, dropped:new Set(d.dropped),
+  Object.assign(S, { title:d.title, max:d.maxDuration, maxSpeedup:d.maxSpeedup ?? 1, savedAt:d.savedAt, clips:d.clips, order:d.order, dropped:new Set(d.dropped),
                      version:d.version, respelled:d.respelled, renders:d.renders, sorting:d.sorting, provenance:d.provenance,
                      canSplit:d.canSplit, canRun:d.canRun, vocabulary:d.vocabulary, fillers:new Set(d.fillers.map(norm)), cut:{}, undo:[], preview:null,
                      speakers:[...new Set(d.order.map(cid => d.clips[cid].speaker))] });

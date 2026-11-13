@@ -102,12 +102,14 @@ auto-fixed, into the next version. The original stays, and edit.md is not read.
 #### Speed to fit
 
 When the edit runs over `max_duration`, `render` can speed clips up to fit, at the same pitch, up to
-`edit.max_speedup` times as fast (`1.15` in `bom-dia-cuite`; `1`, the default, turns it off). The slowest clips go
+`edit.max_speedup` times as fast (`1.15` in `bom-dia-cuite`; `1`, the default, turns it off). It never happens on its
+own: the web editor shows a **Speed up to fit** toggle in the Edit step once the edit crosses the limit, and from the
+command line it is `render --speed-to-fit` (`--dry-run` too). A fix of a render keeps that render's speed. The slowest clips go
 first: each clip's pace is the syllables it keeps per second, and a target pace rises until the episode fits, so a
 slow answer speeds up to meet the brisker ones and a clip already faster than the target plays as recorded. Intro,
 outro and the gaps between clips stay as they are. A note lists each clip sped up (`004_Guest ×1.12`), and when even
-`max_speedup` is not enough, the OVER note says so: then cut more. The web editor's length and `render --dry-run`
-show the fitted length, and `check` times its findings in the sped-up render.
+`max_speedup` is not enough, the OVER note says so: then cut more. With the toggle on, the web editor's length, the running order (`×1.08` by
+each clip sped up) and `render --dry-run --speed-to-fit` show the fitted length, and `check` times its findings in the sped-up render.
 
 #### Score
 

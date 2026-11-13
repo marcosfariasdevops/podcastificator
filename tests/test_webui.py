@@ -103,6 +103,19 @@ def test_preview_reports_length_per_clip(editor):
     assert abs(p["duration"] - (p["perClip"]["001"] + p["perClip"]["003"] + EDIT.gap)) < 1e-9
 
 
+def test_speed_to_fit_only_when_asked(editor):
+    import dataclasses
+    sel = Selection(["001", "002", "003"], set(), {"001": set(), "002": set(), "003": set()})
+    natural = editor.preview(sel)["duration"]
+    editor.max_duration, editor.edit = natural - 0.5, dataclasses.replace(EDIT, max_speedup=1.5)
+    off = editor.preview(sel)
+    assert off["duration"] == off["natural"] == natural and off["speeds"] == {}         # over, but not sped up
+    assert any(n.startswith("OVER") for n in off["notes"]) and editor.state()["maxSpeedup"] == 1.5
+    on = editor.preview(sel, speed=True)
+    assert on["natural"] == natural and on["duration"] < natural and on["speeds"]
+    assert not any(n.startswith("OVER") for n in on["notes"])
+
+
 def test_renders_are_listed_and_only_they_are_served(editor, tmp_path):
     out = tmp_path / "out"
     out.mkdir()
@@ -396,6 +409,7 @@ def test_render_runs_as_a_job_and_lists_the_new_version(tmp_path):
     assert j["result"]["score"]["overall"] == ed.renders()[0]["score"]["overall"]   # kept beside the render
     assert ed.renders()[0]["score"]["notes"] == j["result"]["notes"]                 # and its notes, for after a reload
     assert ed.renders()[0]["score"]["fixed"] is True and ed.state()["fillers"]          # auto fix on by default
+    assert ed.renders()[0]["score"]["max_speedup"] == 1.0                               # speed to fit off by default
     assert ed.state()["job"]["id"] == j["id"]
 
     c = finish(ed, ed.check())

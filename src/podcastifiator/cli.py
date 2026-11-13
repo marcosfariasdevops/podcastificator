@@ -105,18 +105,20 @@ def render(
     out: Path = typer.Option(None, help="Output file (default: the next version in out/, e.g. <episode>-v3.mp3)"),
     dry_run: bool = typer.Option(False, help="Only show what edit.md keeps and the episode length"),
     fix: Path = typer.Option(None, "--fix", help="An earlier render: play its cut list again, auto-fixed, as a new version"),
+    speed_to_fit: bool = typer.Option(False, "--speed-to-fit",
+                                      help="Over max_duration, speed the slowest-paced clips up to fit (to edit.max_speedup)"),
 ):
     """Apply edit.md and write the finished episode."""
     ep = Episode.open(episode)
     if dry_run:
-        cut = ep.plan()
+        cut = ep.plan(speed=speed_to_fit)
         for p in cut.pieces:
             sped = f"  ×{p.speed:.2f}" if p.speed > 1 else ""
             con.print(f"  {p.source.name:<24} {len(p.spans):>3} spans  {mmss(p.duration)}{sped}")
         _warn(cut.notes)
         con.print(f"total {mmss(cut.duration)}")
         return
-    path, dur, notes, sc = ep.render(out, log=lambda m: con.print(f"[dim]{m}[/]"), fix_of=fix)
+    path, dur, notes, sc = ep.render(out, log=lambda m: con.print(f"[dim]{m}[/]"), fix_of=fix, speed=speed_to_fit)
     _warn(notes)
     con.print(f"[green]wrote {path}[/]  {mmss(dur)}")
     _score(sc)

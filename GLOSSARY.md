@@ -51,4 +51,4 @@ nearest quiet moment, pauses hidden inside words shortened. edit.md is left as i
 **Pace**: the syllables a clip keeps per second of kept audio (vowel groups in its kept words).
 
 **Speed to fit**: speeding clips up (tempo, not pitch) so the episode fits `max_duration`, slowest pace first, never
-past `edit.max_speedup`.
+past `edit.max_speedup`. Never automatic: the user turns it on per render.
