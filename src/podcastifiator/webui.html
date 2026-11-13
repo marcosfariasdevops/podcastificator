@@ -52,6 +52,7 @@
   .sort select { font:500 13px/1 var(--ui); color:var(--ink); background:var(--sheet); border:1px solid var(--line); border-radius:999px; padding:6px 10px; }
   .badge { display:inline-block; font-size:11px; font-weight:600; padding:2px 7px; border-radius:999px; border:1px solid var(--mute); color:var(--mute); }
   .badge.guess { border-color:var(--warn); color:var(--warn); }
+  .badge.fast { border-color:var(--ink); color:var(--ink); }
   .wb-l, .wb-c, .wb-r { overflow:auto; }
   .wb-l { border-right:1px solid var(--line); padding:16px 10px; }
   .wb-l .lbl { padding-left:8px; }
@@ -89,6 +90,8 @@
   .seg { min-width:2px; height:100%; background:var(--c); border-radius:3px; cursor:pointer; }
   .seg.other { background:repeating-linear-gradient(135deg, var(--other) 0 3px, transparent 3px 6px); cursor:default; }
   .seg:hover { filter:brightness(1.12); }
+  .seg.fast, .tl-k .key i.f { background:repeating-linear-gradient(105deg, transparent 0 5px, color-mix(in srgb, var(--sheet) 55%, transparent) 5px 7px), var(--c, var(--mute)); }
+  section.blk .x { margin-left:4px; font-weight:500; opacity:.85; }
   .over-zone { position:absolute; top:0; bottom:0; right:0; background:repeating-linear-gradient(135deg, var(--cut) 0 2px, transparent 2px 7px);
                opacity:.55; pointer-events:none; }
   .cap { position:absolute; top:0; bottom:0; width:2px; margin-left:-1px; background:var(--ink); pointer-events:none; }
@@ -403,14 +406,18 @@ function lines(cid) {
 
 // ---- render ----
 const spkVar = spk => `var(--s${S.speakers.indexOf(spk) % 4})`;
+const speedOf = cid => S.preview?.speeds?.[cid];   // >1 when speed to fit plays this clip faster
+const xs = s => `×${s.toFixed(2)}`;
+const fastTip = cid => { const s = speedOf(cid), k = S.preview.perClip[cid];
+  return s ? `, sped up ${xs(s)} (${fmt(k * s)} as recorded, ${Math.round(k * s - k)}s saved)` : ''; };
 function tape(p, d) {   // the edited episode: one segment per kept clip, the rest intro, outro and gaps; the limit marked
   if (!p) return '<div class="tape"></div>';
   const total = Math.max(d, S.max || 0) || 1, pct = t => `${100 * t / total}%`;
   const live = S.order.filter(cid => !S.dropped.has(cid) && p.perClip[cid] > 0);
   const rest = d - live.reduce((a, cid) => a + p.perClip[cid], 0);
   return `<div class="tape" aria-label="Episode length by clip">${live.map(cid =>
-      `<span class="seg" data-goto="${cid}" style="--c:${spkVar(S.clips[cid].speaker)};flex:0 0 calc(${pct(p.perClip[cid])} - 2px)"
-        title="${esc(cid)}, ${esc(S.clips[cid].speaker)}, ${fmt(p.perClip[cid])}"></span>`).join('')}${
+      `<span class="seg ${speedOf(cid) ? 'fast' : ''}" data-goto="${cid}" style="--c:${spkVar(S.clips[cid].speaker)};flex:0 0 calc(${pct(p.perClip[cid])} - 2px)"
+        title="${esc(cid)}, ${esc(S.clips[cid].speaker)}, ${fmt(p.perClip[cid])}${fastTip(cid)}"></span>`).join('')}${
     rest > 0.5 ? `<span class="seg other" style="flex:0 0 calc(${pct(rest)} - 2px)" title="Intro, outro and transitions, ${fmt(rest)}"></span>` : ''}${
     S.max && d > S.max ? `<span class="over-zone" style="left:${pct(S.max)}"></span>` : ''}${
     S.max ? `<span class="cap" style="left:${pct(S.max)}" title="Maximum length ${fmt(S.max)}"></span>` : ''}</div>`;
@@ -420,10 +427,11 @@ function timeline(p, d) {
   return `<div class="tl"><div class="blks">${S.order.map(cid => { const c = S.clips[cid], off = S.dropped.has(cid);
       return `<section class="blk grip ${off ? 'off' : ''} ${cid === cur ? 'cur' : ''}" draggable="true" data-cid="${cid}" data-goto="${cid}"
         style="--spk:${spkVar(c.speaker)};--k:${off ? 0 : 100 * kept(cid) / (c.duration || 1)}%;--d:${c.duration}"
-        title="${esc(cid)} ${esc(c.speaker)}: ${off ? 'dropped' : `${fmt(kept(cid))} kept of ${fmt(c.duration)}`}. Click to go there, drag to move.">${
-        c.duration / raw > .03 ? esc(cid) : ''}</section>`; }).join('')}</div>
+        title="${esc(cid)} ${esc(c.speaker)}: ${off ? 'dropped' : `${fmt(kept(cid))} kept of ${fmt(c.duration)}${fastTip(cid)}`}. Click to go there, drag to move.">${
+        c.duration / raw > .03 ? esc(cid) : ''}${!off && speedOf(cid) && c.duration / raw > .06 ? `<span class="x">${xs(speedOf(cid))}</span>` : ''}</section>`; }).join('')}</div>
     ${tape(p, d)}
-    <div class="tl-k"><span class="key"><i></i>kept</span><span class="key"><i class="h"></i>struck</span>
+    <div class="tl-k"><span class="key"><i></i>kept</span><span class="key"><i class="h"></i>struck</span>${
+      Object.keys(p?.speeds ?? {}).length ? '<span class="key"><i class="f"></i>sped up</span>' : ''}
       <span>Raw <b>${fmt(raw)}</b></span><span>Edited <b>${fmt(d)}</b></span>${S.max ? `<span>Limit <b>${fmt(S.max)}</b></span>` : ''}${
       S.max && d > S.max ? `<span class="over">${fmt(d - S.max)} over</span>` : ''}${S.msg ? `<span class="msg">${esc(S.msg)}</span>` : ''}</div></div>`;
 }
@@ -501,11 +509,12 @@ function render() {
     <nav class="wb-l" aria-label="Running order"><p class="lbl">Running order</p>${S.order.map(cid => { const c = S.clips[cid], drop = S.dropped.has(cid);
       return `<section class="row ${drop ? 'off' : ''} ${cid === cur ? 'cur' : ''}" data-cid="${cid}" data-goto="${cid}" style="--spk:${spkVar(c.speaker)}">
         <span class="grip" draggable="true" data-cid="${cid}" title="Drag to move this clip">⠿</span><span class="row-n"><b>${esc(cid)}</b><span>${esc(c.speaker)}</span></span>
-        <span class="row-t">${drop ? 'dropped' : fmt(kept(cid))}${!drop && p?.speeds?.[cid] ? ` ×${p.speeds[cid].toFixed(2)}` : ''}</span><span class="row-bar"><i style="width:${drop ? 100 : 100 * kept(cid) / (c.duration || 1)}%"></i></span></section>`; }).join('')}</nav>
+        <span class="row-t">${drop ? 'dropped' : fmt(kept(cid))}${!drop && speedOf(cid) ? ` ${xs(speedOf(cid))}` : ''}</span><span class="row-bar"><i style="width:${drop ? 100 : 100 * kept(cid) / (c.duration || 1)}%"></i></span></section>`; }).join('')}</nav>
     <main class="wb-c">${timeline(p, d)}${S.order.map(cid => {
       const c = S.clips[cid], drop = S.dropped.has(cid), pv = S.provenance[cid];
       return `<section class="clip ${drop ? 'dropped' : ''}" data-cid="${cid}" id="clip-${esc(cid)}" style="--spk:${spkVar(c.speaker)}">
-        <div class="clip-h"><b>${esc(cid)}</b><span class="who">${esc(c.speaker)}</span>${pv ? `<span class="badge ${pv.guess ? 'guess' : ''}" title="${esc(pv.text)}">${esc(pv.method)}</span>` : ''}
+        <div class="clip-h"><b>${esc(cid)}</b><span class="who">${esc(c.speaker)}</span>${pv ? `<span class="badge ${pv.guess ? 'guess' : ''}" title="${esc(pv.text)}">${esc(pv.method)}</span>` : ''}${
+          !drop && speedOf(cid) ? `<span class="badge fast" title="Speed to fit plays this clip faster, same pitch${esc(fastTip(cid))}">${xs(speedOf(cid))} faster</span>` : ''}
           <span class="dur">${drop ? `${fmt(c.duration)}, dropped` : `${fmt(kept(cid))} kept of ${fmt(c.duration)}`}</span>
           <span class="acts">${drop ? '' : `<button data-play="${cid}">${playLabel(cid)}</button>`}
             <button class="quiet" data-drop="${cid}">${drop ? 'Restore clip' : 'Drop clip'}</button>${
