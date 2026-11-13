@@ -88,6 +88,15 @@ def cut_points(pauses: list[tuple[float, float]], duration: float, count: int) -
     return sorted((a + b) / 2 for a, b in longest)
 
 
+def seconds(t: str) -> float:
+    """"1:23" or "83.5" as seconds."""
+    mins, _, secs = t.strip().rpartition(":")
+    try:
+        return float(mins or 0) * 60 + float(secs)
+    except ValueError:
+        raise ValueError(f"cut time {t!r}: give m:ss or seconds") from None
+
+
 def _checked(at: list[float], duration: float) -> list[float]:
     for t in at:
         if not 0 < t < duration:

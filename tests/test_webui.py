@@ -253,3 +253,84 @@ def test_page_has_the_sorting_selector():
     from podcastifiator import webui
     html = webui.PAGE.read_text()
     assert 'id="sort"' in html and 'class="badge' in html and "S.order = [..." in html
+
+
+def test_place_puts_sub_clips_where_the_source_was_and_gap_pieces_between_their_neighbours():
+    from podcastifiator.webui import _place
+    assert _place(["003", "001", "002", "005"], "002", ["002.1", "002.2"], False) == ["003", "001", "002.1", "002.2", "005"]
+    assert _place(["003", "001", "002", "005", "007"], "002", ["002", "004", "006"], True) == \
+        ["003", "001", "002", "004", "005", "006", "007"]
+
+
+def split_editor(tmp_path):
+    from podcastifiator.episode import Episode
+    from test_prepared import FakeTranscriber
+    from test_split import episode_with_guest
+    ep = Episode.open(episode_with_guest(tmp_path))
+    t = FakeTranscriber()
+    ep.prepare(log=lambda m: None, transcriber=t)
+    return ep, Editor.open(ep, transcriber=t)
+
+
+def test_split_preview_plans_without_writing(tmp_path):
+    ep, ed = split_editor(tmp_path)
+    p = ed.split_preview("002")
+    assert p["fill"] and p["canFill"] and [x["name"] for x in p["pieces"]] == ["002_Guest.wav", "004_Guest.wav", "006_Guest.wav"]
+    assert [x["id"] for x in ed.split_preview("002", pieces=2, fill=False)["pieces"]] == ["002.1", "002.2"]
+    assert [x["end"] for x in ed.split_preview("002", at=[5.0], fill=False)["pieces"]][0] == 5.0
+    assert not (ep.raw / "original").exists()
+    with pytest.raises(LookupError):
+        ed.split_preview("009")
+
+
+def test_split_prepares_the_pieces_and_keeps_the_other_clips_edits(tmp_path):
+    ep, ed = split_editor(tmp_path)
+    st = ed.state()
+    assert st["canSplit"]
+    version = ed.save(Selection(["003", "001", "002", "005", "007"], {"007"},
+                                {cid: {0} if cid == "001" else set() for cid in st["order"]}), st["version"])
+    with pytest.raises(Conflict):
+        ed.split("002", "stale")
+    assert not (ep.raw / "original").exists()
+
+    r = ed.split("002", version)
+    assert r["pieces"] == ["002", "004", "006"] and r["version"] == ed.state()["version"]
+    assert (ep.raw / "original" / "002_Guest.wav").exists()
+    st = ed.state()
+    assert st["order"] == ["003", "001", "002", "004", "005", "006", "007"]
+    assert st["dropped"] == ["007"] and st["cut"]["001"] == [0]
+    assert set(st["clips"]) == {"001", "002", "003", "004", "005", "006", "007"}
+    assert ed.edit_md.with_name("edit.md.bak").exists()
+
+
+def test_split_over_http(tmp_path):
+    ep, ed = split_editor(tmp_path)
+    srv = server(ed, 0)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{srv.server_address[1]}"
+
+    def post(path, obj):
+        req = urllib.request.Request(base + path, json.dumps(obj).encode(), method="POST")
+        try:
+            with urllib.request.urlopen(req) as r:
+                return r.status, json.load(r)
+        except urllib.error.HTTPError as e:
+            return e.code, json.load(e)
+
+    try:
+        code, p = post("/api/split/preview", {"clip": "002", "fill": False, "at": ["0:05", "11.6"]})
+        assert code == 200 and [x["id"] for x in p["pieces"]] == ["002.1", "002.2", "002.3"]
+        assert post("/api/split/preview", {"clip": "002", "at": ["soon"]})[0] == 400
+        assert post("/api/split/preview", {"clip": "009"})[0] == 404
+        assert post("/api/split", {"clip": "002", "version": "stale"})[0] == 409
+        code, r = post("/api/split", {"clip": "002", "fill": False, "pieces": 3, "version": ed.state()["version"]})
+        assert code == 200 and r["pieces"] == ["002.1", "002.2", "002.3"]
+        assert json.load(urllib.request.urlopen(base + "/api/state"))["order"][:4] == ["001", "002.1", "002.2", "002.3"]
+    finally:
+        srv.shutdown()
+
+
+def test_page_has_the_split_dialog():
+    from podcastifiator import webui
+    html = webui.PAGE.read_text()
+    assert 'id="sp"' in html and "data-split" in html and "/api/split/preview" in html
