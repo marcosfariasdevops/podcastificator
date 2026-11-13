@@ -273,6 +273,19 @@ class Editor:
             return {"name": path.name, "duration": dur, "notes": notes, "score": sc}
         return self._start("render", work, version)
 
+    def fix(self, name: str) -> dict:
+        """Start rendering the render `name`'s own cut list again, auto-fixed, into the next version in out/
+        (see Episode.render). Raises LookupError if `name` is not a render with a cut list."""
+        f = next((f for f in renders(self.out_dir) if f.name == name) if self.out_dir else (), None)
+        if f is None or not cut_list(f).exists():
+            raise LookupError(f"{name} is not a render with a cut list")
+
+        def work(log):
+            log(f"fixing {name}")
+            path, dur, notes, sc = self.episode.render(log=log, transcriber=self.transcriber, fix_of=f)
+            return {"name": path.name, "from": name, "duration": dur, "notes": notes, "score": sc}
+        return self._start("fix", work)
+
     def check(self, name: str | None = None) -> dict:
         """Start every quality check (see Episode.check) against the render `name`, default the newest.
         Raises LookupError if `name` is not a render."""
@@ -467,6 +480,8 @@ def _handler(editor: Editor):
                     return self._json(editor.split(version=body.get("version", ""), **_split_args(body)))
                 if self.path == "/api/render":
                     return self._json(editor.render(str(body.get("version", ""))))
+                if self.path == "/api/fix":
+                    return self._json(editor.fix(str(body.get("name", ""))))
                 if self.path == "/api/check":
                     return self._json(editor.check(body.get("name") or None))
                 if self.path == "/api/prepare":

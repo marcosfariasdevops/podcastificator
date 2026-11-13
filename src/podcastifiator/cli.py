@@ -104,6 +104,7 @@ def render(
     episode: Path,
     out: Path = typer.Option(None, help="Output file (default: the next version in out/, e.g. <episode>-v3.mp3)"),
     dry_run: bool = typer.Option(False, help="Only show what edit.md keeps and the episode length"),
+    fix: Path = typer.Option(None, "--fix", help="An earlier render: play its cut list again, auto-fixed, as a new version"),
 ):
     """Apply edit.md and write the finished episode."""
     ep = Episode.open(episode)
@@ -114,7 +115,7 @@ def render(
         _warn(cut.notes)
         con.print(f"total {mmss(cut.duration)}")
         return
-    path, dur, notes, sc = ep.render(out, log=lambda m: con.print(f"[dim]{m}[/]"))
+    path, dur, notes, sc = ep.render(out, log=lambda m: con.print(f"[dim]{m}[/]"), fix_of=fix)
     _warn(notes)
     con.print(f"[green]wrote {path}[/]  {mmss(dur)}")
     _score(sc)

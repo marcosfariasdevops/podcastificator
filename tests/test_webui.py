@@ -404,6 +404,24 @@ def test_render_runs_as_a_job_and_lists_the_new_version(tmp_path):
         ed.check("../edit.md")
 
 
+def test_fix_renders_an_earlier_versions_cuts_again_auto_fixed(tmp_path):
+    import dataclasses
+    ep, ed = split_editor(tmp_path)
+    ep.fmt = dataclasses.replace(ep.fmt, edit=dataclasses.replace(ep.fmt.edit, auto_fix=False))
+    v1 = finish(ed, ed.render(ed.state()["version"]))["result"]
+    assert v1["score"]["fixed"] is False
+    st = ed.state()
+    ed.save(Selection(st["order"], {"003"}, {cid: set() for cid in st["order"]}), st["version"])   # edit.md moves on
+    with pytest.raises(LookupError):
+        ed.fix("../edit.md")
+    j = finish(ed, ed.fix("ep-v1.mp3"))
+    assert j["error"] is None and j["kind"] == "fix"
+    assert j["result"]["name"] == "ep-v2.mp3" and j["result"]["from"] == "ep-v1.mp3"
+    out = ep.out
+    assert (out / "ep-v2.edit.md").read_text() == (out / "ep-v1.edit.md").read_text()   # v1's cuts, not edit.md's
+    assert {r["name"]: r["score"]["fixed"] for r in ed.renders()} == {"ep-v1.mp3": False, "ep-v2.mp3": True}
+
+
 def test_one_job_at_a_time(tmp_path):
     from podcastifiator.webui import Busy
     ep, ed = split_editor(tmp_path)
