@@ -201,13 +201,16 @@ class Episode:
         score_file(out).write_text(json.dumps(sc, ensure_ascii=False, indent=1))
         return notes, sc
 
-    def render(self, out: Path | None = None, log=print, transcriber: Transcriber | None = None
-               ) -> tuple[Path, float, list[str], dict]:
+    def render(self, out: Path | None = None, log=print, transcriber: Transcriber | None = None,
+               fix_of: Path | None = None) -> tuple[Path, float, list[str], dict]:
         """Write the episode as a new version (never over an earlier one unless `out` names it), with the
         edit.md it came from beside it, then check and score it. Notes cover the edit and any problem heard in the
-        result."""
-        text = self.edit_md.read_text()
-        on = self.fmt.edit.auto_fix
+        result. With `fix_of` (an earlier render) it plays that render's cut list instead, auto-fixed whatever
+        edit.auto_fix says: the render fixed, kept as a new version beside the original."""
+        if fix_of is not None and not cut_list(fix_of).exists():
+            raise FileNotFoundError(f"{fix_of.name} has no cut list saved beside it, so it cannot be fixed; render again")
+        text = (cut_list(fix_of) if fix_of is not None else self.edit_md).read_text()
+        on = fix_of is not None or self.fmt.edit.auto_fix
         cut = self.fixed(self.plan(transcriber, text), on)
         out = out or self.next_output()
         dur = render.realise(cut, out, self.fmt.output, self.work / "_mix.wav", log=log)
