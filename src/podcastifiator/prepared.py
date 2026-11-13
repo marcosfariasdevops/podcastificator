@@ -15,7 +15,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from . import audio
-from .clips import Clip
+from .clips import Clip, file_sha
 from .transcribe import Transcriber, Word
 
 
@@ -35,14 +35,6 @@ def _sha(*parts: str) -> str:
     return hashlib.sha256("\0".join(parts).encode()).hexdigest()[:16]
 
 
-def _file_sha(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open("rb") as f:
-        while chunk := f.read(1 << 20):
-            h.update(chunk)
-    return h.hexdigest()[:16]
-
-
 class PreparedClips:
     def __init__(self, work: Path, chain_for, transcriber: Transcriber, vocabulary: str | None):
         """chain_for(speaker) -> ffmpeg filter chain; vocabulary biases transcription."""
@@ -51,7 +43,7 @@ class PreparedClips:
     def get(self, clip: Clip, *, build: bool, rebuild: bool = False, log=print) -> PreparedClip:
         """The prepared clip, (re)building whatever is stale when `build`; otherwise StaleClip if stale."""
         wav, meta_path = self.work / f"{clip.label}.wav", self.work / f"{clip.label}.words.json"
-        ekey = _sha(_file_sha(clip.src), *self.chain_for(clip.speaker), str(audio.SR))
+        ekey = _sha(file_sha(clip.src), *self.chain_for(clip.speaker), str(audio.SR))
         tkey = _sha(ekey, self.transcriber.key, self.vocabulary or "")
         meta = self._read(meta_path)
         need_enhance = rebuild or not wav.exists() or meta.get("enhance_key") != ekey

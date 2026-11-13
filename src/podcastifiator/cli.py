@@ -38,19 +38,19 @@ def new(
 ):
     """Create an episode folder, copy the raw files into it and name them NNN_Speaker in play order."""
     if dry_run:
-        auto = autoorder.plan(expand_sources(sources), load_format(format))
+        files, skipped = expand_sources(sources)
+        auto = autoorder.plan(files, load_format(format))
         _show_order(auto)
-        _warn(auto.warnings)
+        _warn(skipped + auto.warnings)
         return
     ep = Episode.create(episode, format, sources, title)
     clips, warnings = ep.clips()
     if ep.auto_order:
         _show_order(ep.auto)
-        warnings = ep.auto.warnings + warnings
     else:
         for c in clips:
             con.print(f"  {c.id:>6}  {c.speaker:<8} {c.src.name}")
-    _warn(warnings)
+    _warn(ep.auto.warnings + warnings)
     con.print(f"next: [bold]podcastifiator prepare {episode}[/]")
 
 
