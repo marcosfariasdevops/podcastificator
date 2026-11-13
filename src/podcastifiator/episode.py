@@ -171,13 +171,18 @@ class Episode:
         return clips, bookend(o.intro), bookend(o.outro)
 
     def plan(self, transcriber: Transcriber | None = None, text: str | None = None,
-             fit_length: bool = True) -> CutList:
-        """What render would produce from `text` (default: edit.md), without decoding any audio.
-        Raises StaleClip if prepare is due."""
+             fit_length: bool = True, speed: bool = False) -> CutList:
+        """What render would produce from `text` (default: edit.md), without decoding any audio, with clips sped up
+        to fit when `speed` (see speedup). Raises StaleClip if prepare is due."""
         clips, intro, outro = self.sources(transcriber)
         return plan(self.edit_md.read_text() if text is None else text, {cid: s for cid, (_, s) in clips.items()},
                     self.fmt.edit, intro=intro, outro=outro, max_duration=self.fmt.max_duration,
-                    fit_length=fit_length)
+                    fit_length=fit_length, max_speedup=self.speedup(speed))
+
+    def speedup(self, speed: bool) -> float:
+        """How far clips may be sped up to fit max_duration: edit.max_speedup when the user turned speed to fit on
+        (render --speed-to-fit, the editor's toggle), else 1. Never automatic."""
+        return self.fmt.edit.max_speedup if speed else 1.0
 
     def played(self, text: str | None, on: bool, max_speedup: float, transcriber: Transcriber | None = None) -> CutList:
         """The cut list render plays from `text`: auto-fixed from the audio (fix.py) when `on`, then fitted to
@@ -209,16 +214,17 @@ class Episode:
         return notes, sc
 
     def render(self, out: Path | None = None, log=print, transcriber: Transcriber | None = None,
-               fix_of: Path | None = None) -> tuple[Path, float, list[str], dict]:
+               fix_of: Path | None = None, speed: bool = False) -> tuple[Path, float, list[str], dict]:
         """Write the episode as a new version (never over an earlier one unless `out` names it), with the
         edit.md it came from beside it, then check and score it. Notes cover the edit and any problem heard in the
         result. With `fix_of` (an earlier render) it plays that render's cut list instead, auto-fixed whatever
-        edit.auto_fix says: the render fixed, kept as a new version beside the original."""
+        edit.auto_fix says: the render fixed, kept as a new version beside the original, sped up as that one was.
+        With `speed`, clips over max_duration are sped up to fit (see speedup)."""
         if fix_of is not None and not cut_list(fix_of).exists():
             raise FileNotFoundError(f"{fix_of.name} has no cut list saved beside it, so it cannot be fixed; render again")
         text = (cut_list(fix_of) if fix_of is not None else self.edit_md).read_text()
         on = fix_of is not None or self.fmt.edit.auto_fix
-        speedup = self.fmt.edit.max_speedup
+        speedup = (read_score(fix_of) or {}).get("max_speedup", 1.0) if fix_of is not None else self.speedup(speed)
         cut = self.played(text, on, speedup, transcriber)
         out = out or self.next_output()
         dur = render.realise(cut, out, self.fmt.output, self.work / "_mix.wav", log=log)

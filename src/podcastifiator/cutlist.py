@@ -77,10 +77,11 @@ def syllables(text: str) -> int:
 
 
 def plan(edit_md: str, clips: dict[str, Source], edit: EditSettings, *, intro: Source | None = None,
-         outro: Source | None = None, max_duration: float | None = None, fit_length: bool = True) -> CutList:
+         outro: Source | None = None, max_duration: float | None = None, fit_length: bool = True,
+         max_speedup: float = 1.0) -> CutList:
     """clips: clip id -> its enhanced audio and transcript. Raises ValueError for a section naming no clip.
-    With fit_length, the result is fitted to max_duration (see fit); without, the caller fits it later (after
-    auto fix, which changes the length)."""
+    With fit_length, the result is fitted to max_duration with clips sped up to max_speedup times (see fit; 1, the
+    default, only notes how far over it is); without, the caller fits it later (after auto fix, which changes the length)."""
     edits, notes = editdoc.read(edit_md, {cid: s.words for cid, s in clips.items()})
     notes += [n for e in edits for n in e.notes]
     pieces = [Piece(intro.path, ((0.0, intro.duration),))] if intro else []
@@ -92,7 +93,7 @@ def plan(edit_md: str, clips: dict[str, Source], edit: EditSettings, *, intro: S
     if outro:
         pieces.append(Piece(outro.path, ((0.0, outro.duration),)))
     cut = CutList(tuple(pieces), edit.gap, tuple(notes))
-    return fit(cut, max_duration, edit.max_speedup) if fit_length else cut
+    return fit(cut, max_duration, max_speedup) if fit_length else cut
 
 
 def fit(cut: CutList, max_duration: float | None, max_speedup: float = 1.0) -> CutList:
