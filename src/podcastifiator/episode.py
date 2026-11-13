@@ -6,7 +6,7 @@
       work/            prepared clips: enhanced WAVs and transcripts (cache, rebuilt when stale)
       edit.md          the editable transcript
       out/             every render kept: <name>-v1.mp3 + <name>-v1.edit.md (the cut list it was made from)
-                       + <name>-v1.score.json (its quality score, see score.py), -v2, ...
+                       + <name>-v1.score.json (its quality score, see score.py, and the checks' notes), -v2, ...
 """
 
 from __future__ import annotations
@@ -188,9 +188,12 @@ class Episode:
         store = self.prepared(transcriber)
         return [store.get(c, build=False) for c in self.clips()[0]]
 
-    def _check_render(self, out: Path, cut: CutList, ready) -> tuple[list[str], dict]:
-        """Notes and score of the render `out`; the score is kept beside it for the renders list."""
-        notes, sc = check.episode(out, cut, ready, self.fmt.output.loudness, self.fmt.check, self.fmt.max_duration)
+    def _check_render(self, out: Path, cut: CutList, ready, notes: list[str]) -> tuple[list[str], dict]:
+        """`notes` plus what checking the render `out` finds, and its score. Both are kept beside the render, so the
+        renders list can show them later."""
+        more, sc = check.episode(out, cut, ready, self.fmt.output.loudness, self.fmt.check, self.fmt.max_duration)
+        notes = notes + more
+        sc = {**sc, "notes": notes}
         score_file(out).write_text(json.dumps(sc, ensure_ascii=False, indent=1))
         return notes, sc
 
@@ -205,8 +208,8 @@ class Episode:
         dur = render.realise(cut, out, self.fmt.output, self.work / "_mix.wav", log=log)
         cut_list(out).write_text(text)
         log("checking episode")
-        notes, sc = self._check_render(out, cut, self._ready(transcriber))
-        return out, dur, list(cut.notes) + notes, sc
+        notes, sc = self._check_render(out, cut, self._ready(transcriber), list(cut.notes))
+        return out, dur, notes, sc
 
     def check(self, out: Path | None = None, transcriber: Transcriber | None = None) -> tuple[list[str], dict | None]:
         """Every quality check: raw recordings, prepared clips, and `out` (default: the newest render) if there is
@@ -222,8 +225,7 @@ class Episode:
         except ValueError as e:   # the render names clips that are gone (split, renamed)
             return notes + [f"{out.name} was made from other clips than raw/ holds now ({e}); "
                             "episode checks skipped, render again to check it"], None
-        more, sc = self._check_render(out, cut, ready)
-        return notes + more, sc
+        return self._check_render(out, cut, ready, notes)
 
 
 COPY_MARK = re.compile(r" \(\d+\)(?=\.[^.]+$)")  # "guest (1).mp3", the copy a download makes

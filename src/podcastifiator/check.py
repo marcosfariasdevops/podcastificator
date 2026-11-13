@@ -39,9 +39,15 @@ EDGE = 0.03             # s of source audio just inside a cut that must be quiet
 HARD_CUT = 12.0         # dB; a cut edge within this of the clip's speech level lands on speech
 
 
+def at(t: float) -> str:
+    """m:ss.t, the precision a location in a clip is written with ("004_Guest @ 0:37.4"); the editor links these."""
+    t = round(t, 1)
+    return f"{int(t // 60)}:{t % 60:04.1f}"
+
+
 def _times(ts: list[float]) -> str:
     more = f" (+{len(ts) - SHOWN} more)" if len(ts) > SHOWN else ""
-    return ", ".join(mmss(t) for t in ts[:SHOWN]) + more
+    return ", ".join(at(t) for t in ts[:SHOWN]) + more
 
 
 def _2d(x: np.ndarray) -> np.ndarray:
@@ -169,14 +175,14 @@ def kept_fillers(cut: CutList, words: dict[Path, list], fillers: tuple[str, ...]
 
 
 def locate(cut: CutList, t: float) -> str:
-    """Where second `t` of the rendered episode comes from: "004_Guest @ 0:37", or the gap after a piece."""
+    """Where second `t` of the rendered episode comes from: "004_Guest @ 0:37.4", or the gap after a piece."""
     t0 = 0.0
     for k, p in enumerate(cut.pieces):
         if t < t0 + p.duration:
             acc = t0
             for a, b in p.spans:
                 if t < acc + (b - a):
-                    return f"{p.source.stem} @ {mmss(a + t - acc)}"
+                    return f"{p.source.stem} @ {at(a + t - acc)}"
                 acc += b - a
         t0 += p.duration
         if k + 1 < len(cut.pieces) and t < t0 + cut.gap:
@@ -234,9 +240,8 @@ def episode(path: Path, cut: CutList, prepared: list[PreparedClip], loudness: fl
                      "than others (compress the chain harder)")
     n_splices, hard = hard_cuts(cut, load)
     if hard:
-        where = ", ".join(f"{mmss(s.at)} ({s.source.stem} @ {mmss(s.src_at)})" for s in hard[:SHOWN])
-        more = f" (+{len(hard) - SHOWN} more)" if len(hard) > SHOWN else ""
-        notes.append(f"{len(hard)} cut{'s' if len(hard) > 1 else ''} land on speech at {where}{more}: "
+        where = ", ".join(f"{mmss(s.at)} ({s.source.stem} @ {at(s.src_at)})" for s in hard)   # all: each is a fix
+        notes.append(f"{len(hard)} cut{'s' if len(hard) > 1 else ''} land on speech at {where}: "
                      "keep or strike one more word there")
     used = {p.source for p in cut.pieces}
     clips = [p for p in prepared if p.wav in used]
@@ -247,7 +252,7 @@ def episode(path: Path, cut: CutList, prepared: list[PreparedClip], loudness: fl
             counts[tok(w)] = counts.get(tok(w), 0) + 1
         notes.append(f"{len(fill)} filler word{'s' if len(fill) > 1 else ''} kept "
                      f"({', '.join(f'{w} ×{n}' for w, n in sorted(counts.items(), key=lambda kv: -kv[1]))}) "
-                     f"at {_times([t for t, _ in fill])}")
+                     f"at {', '.join(locate(cut, t) for t, _ in fill)}")
     heard = [p for p in clips if p.lufs >= SILENT_CLIP]
     spread = _spread({p.clip.label: p.lufs for p in heard})
     minutes = len(x) / audio.SR / 60

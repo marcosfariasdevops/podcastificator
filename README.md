@@ -89,7 +89,9 @@ there. Thresholds live under `check:` in the format. Echo/reverb isn't detected 
 #### Score
 
 `render` and `check` also score the render 0–100, kept beside it as `out/<name>-vN.score.json` and shown on each
-render in the web editor's Renders drawer. Each metric scores 100 when good and falls linearly to 0 when bad;
+render in the web editor's Renders drawer with the
+warnings it found. Every place in a clip a warning names (`003_Host @ 0:22.3`) is a link there: it scrolls to that
+word, outlines it and plays the moment as edited. Each metric scores 100 when good and falls linearly to 0 when bad;
 **audio** averages loudness on target, headroom, loudness range, clip match and background noise, **edit**
 averages dead air, cuts on speech, fillers per minute and fit to `max_duration`, and the score is the mean of the
 two (90+ great, 75+ good, 50+ fair). The score compares renders of the same show; the notes say where to fix.
