@@ -15,7 +15,7 @@ import numpy as np
 from . import audio, check
 from .clips import Clip
 
-EDGE = 0.1        # s: a pause this close to the start or end of the clip is not a cut point
+MIN_SOUND = 2.0   # s: a cut needs this much non-pause audio on each side (a lead-in pause is not a cut point)
 MIN_PAUSE = 0.4   # s: the shortest silence that can separate two pieces
 
 
@@ -36,16 +36,21 @@ class Split:
         return f"{p.clip_id}_{self.source.speaker}{self.source.src.suffix}"
 
 
+def _taken(clips: list[Clip], source: Clip) -> set[int]:
+    return {c.key[0] for c in clips if c != source}
+
+
 def free_numbers(clips: list[Clip], source: Clip) -> list[int]:
-    """Top-level numbers no other clip uses, up to one past the highest of them. The source's own number is free."""
-    taken = {c.key[0] for c in clips if c != source}
-    return [n for n in range(1, max(taken, default=0) + 2) if n not in taken]
+    """Top-level numbers missing between the other clips. The source's own number counts as missing."""
+    taken = _taken(clips, source)
+    return [n for n in range(1, max(taken, default=0)) if n not in taken]
 
 
 def gaps(clips: list[Clip], source: Clip, count: int) -> list[str]:
-    """The first `count` free numbers as NNN, continuing past the highest one when `count` needs more."""
+    """The first `count` missing numbers as NNN, continuing past the highest clip when `count` needs more."""
     nums = free_numbers(clips, source)
-    nums += range(nums[-1] + 1, nums[-1] + 1 + max(0, count - len(nums)))
+    top = max(_taken(clips, source), default=0)
+    nums += range(top + 1, top + 1 + max(0, count - len(nums)))
     return [f"{n:03d}" for n in nums[:count]]
 
 
@@ -54,23 +59,29 @@ def sub_ids(source: Clip, count: int) -> list[str]:
 
 
 def piece_count(clips: list[Clip], source: Clip, *, pieces: int | None, at: list[float] | None, fill: bool) -> int:
-    """One more than the cut times if any, else `pieces`, else one per free number (the one past the highest
-    included: a guest answers every host clip, the last one too)."""
+    """One more than the cut times if any, else `pieces`, else one per number missing between the other clips
+    (the host usually opens and closes the show, so the guest's answers sit between host clips)."""
     if at is not None:
         if pieces is not None and pieces != len(at) + 1:
             raise ValueError(f"--pieces {pieces} does not match the {len(at)} --at cut(s)")
         return len(at) + 1
     if pieces is not None:
         return pieces
-    if fill:
+    if fill and free_numbers(clips, source):
         return len(free_numbers(clips, source))
     raise ValueError("say how many pieces: --pieces N, or --at TIME for each cut")
 
 
 def cut_points(pauses: list[tuple[float, float]], duration: float, count: int) -> list[float]:
-    """Midpoints of the count-1 longest pauses inside the clip, in time order."""
+    """Midpoints of the count-1 longest pauses with sound on both sides, in time order."""
     need = count - 1
-    inside = [(a, b) for a, b in pauses if a > EDGE and b < duration - EDGE]
+    quiet = sum(b - a for a, b in pauses)
+    inside, before = [], 0.0
+    for a, b in sorted(pauses):
+        sound_before = a - before
+        if sound_before >= MIN_SOUND and duration - quiet - sound_before >= MIN_SOUND:
+            inside.append((a, b))
+        before += b - a
     if len(inside) < need:
         raise ValueError(f"found {len(inside)} pauses to cut at, need {need}; pass --at with the times to cut at")
     longest = sorted(inside, key=lambda p: p[1] - p[0], reverse=True)[:need]
@@ -99,7 +110,8 @@ def plan(source: Clip, clips: list[Clip], duration: float, pauses: list[tuple[fl
 
 def pauses(path: Path) -> list[tuple[float, float]]:
     """Silences of a recording, measured against its own noise floor: the tenth-percentile frame plus 10 dB."""
-    x, sr = audio.decode(path)
+    sr = 16000
+    x = audio.load(path, sr)
     floor = float(np.percentile(check.frame_power(x, sr), 10))
     return check.silences(x, sr, 10 * np.log10(max(floor, 1e-10)) + 10, MIN_PAUSE)
 

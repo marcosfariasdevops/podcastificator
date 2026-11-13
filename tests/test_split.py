@@ -19,7 +19,7 @@ def clip(clip_id, speaker="Host"):
     return Clip(clip_id, speaker, Path(f"{clip_id}_{speaker}.wav"))
 
 
-HOSTS = [clip("001"), clip("003"), clip("005")]
+HOSTS = [clip("001"), clip("003"), clip("005"), clip("007")]
 GUEST = clip("002", "Guest")
 
 
@@ -45,7 +45,7 @@ def burst_wav(path):
 def episode_with_guest(tmp_path):
     src = tmp_path / "src"
     src.mkdir()
-    for n, freq in (("001", 300), ("003", 310), ("005", 320)):
+    for n, freq in (("001", 300), ("003", 310), ("005", 320), ("007", 330)):
         tone_wav(src / f"{n}_Host.wav", freq)
     burst_wav(src / "002_Guest.wav")
     Episode.create(tmp_path / "ep", BDC, [src], None)
@@ -59,7 +59,7 @@ def raw_names(ep):
 def test_gaps_reuse_the_source_number_and_overflow_past_the_highest():
     clips = [*HOSTS, GUEST]
     assert gaps(clips, GUEST, 3) == ["002", "004", "006"]
-    assert gaps(clips, GUEST, 5) == ["002", "004", "006", "007", "008"]
+    assert gaps(clips, GUEST, 5) == ["002", "004", "006", "008", "009"]
 
 
 def test_gaps_treat_a_sub_clip_as_its_top_number_taken():
@@ -94,6 +94,10 @@ def test_plan_without_fill_numbers_the_pieces_as_sub_clips():
     assert sp.pieces[0].end == pytest.approx(30.5)
 
 
+def test_cut_points_skip_a_long_pause_before_the_first_words():
+    assert cut_points([(0.7, 5.4), (20.0, 22.0), (40.0, 41.0)], 60.0, 3) == [21.0, 40.5]
+
+
 @pytest.mark.parametrize("kwargs, message", [
     (dict(pieces=None, at=None, fill=False), "--pieces"),
     (dict(pieces=None, at=[0.0], fill=False), "outside"),
@@ -121,7 +125,7 @@ def test_split_fill_names_pieces_to_the_gaps_and_keeps_the_original(tmp_path):
     r = CliRunner().invoke(cli.app, ["split", str(ep), "002", "--fill"])
     assert r.exit_code == 0, r.output
     assert raw_names(ep) == ["001_Host.wav", "002_Guest.wav", "003_Host.wav", "004_Guest.wav",
-                             "005_Host.wav", "006_Guest.wav"]
+                             "005_Host.wav", "006_Guest.wav", "007_Host.wav"]
     assert (ep / "raw" / "original" / "002_Guest.wav").exists()
     durations = [audio.duration(ep / "raw" / n) for n in ("002_Guest.wav", "004_Guest.wav", "006_Guest.wav")]
     # each cut sits in the middle of a 2 s pause, so a piece keeps its burst plus up to 1 s of silence per side
@@ -133,7 +137,7 @@ def test_split_no_fill_numbers_pieces_as_sub_clips(tmp_path):
     r = CliRunner().invoke(cli.app, ["split", str(ep), "002", "--no-fill", "--pieces", "3"])
     assert r.exit_code == 0, r.output
     assert raw_names(ep) == ["001_Host.wav", "002.1_Guest.wav", "002.2_Guest.wav", "002.3_Guest.wav",
-                             "003_Host.wav", "005_Host.wav"]
+                             "003_Host.wav", "005_Host.wav", "007_Host.wav"]
     assert (ep / "raw" / "original" / "002_Guest.wav").exists()
 
 
@@ -150,7 +154,7 @@ def test_split_dry_run_writes_nothing(tmp_path):
     ep = episode_with_guest(tmp_path)
     r = CliRunner().invoke(cli.app, ["split", str(ep), "002", "--fill", "--dry-run"])
     assert r.exit_code == 0, r.output
-    assert raw_names(ep) == ["001_Host.wav", "002_Guest.wav", "003_Host.wav", "005_Host.wav"]
+    assert raw_names(ep) == ["001_Host.wav", "002_Guest.wav", "003_Host.wav", "005_Host.wav", "007_Host.wav"]
 
 
 def test_split_refuses_when_a_target_exists_and_writes_nothing(tmp_path, monkeypatch, capsys):
@@ -167,7 +171,7 @@ def test_split_refuses_when_a_target_exists_and_writes_nothing(tmp_path, monkeyp
 def test_split_records_the_pieces_in_auto_order(tmp_path):
     src = tmp_path / "src"
     src.mkdir()
-    for n, freq in (("001", 300), ("003", 310), ("005", 320)):
+    for n, freq in (("001", 300), ("003", 310), ("005", 320), ("007", 330)):
         tone_wav(src / f"{n}_Host.wav", freq)
     burst_wav(src / "long.wav")
     ep = tmp_path / "ep"
@@ -177,7 +181,7 @@ def test_split_records_the_pieces_in_auto_order(tmp_path):
     r = CliRunner().invoke(cli.app, ["split", str(ep), "002", "--fill"])
     assert r.exit_code == 0, r.output
     clips = yaml.safe_load((ep / "episode.yaml").read_text())["auto_order"]["clips"]
-    assert sorted(clips) == ["001", "002", "003", "004", "005", "006"]
+    assert sorted(clips) == ["001", "002", "003", "004", "005", "006", "007"]
     assert clips["004"]["original"] == "long.wav"
     assert clips["004"]["method"] == "split" and clips["004"]["guess"] is True
     assert clips["004"]["clue"] == "0:05–0:11 of 002_Guest.wav"

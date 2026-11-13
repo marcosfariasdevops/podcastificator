@@ -146,7 +146,7 @@ def split(
     if source is None:
         raise ValueError(f"no clip {clip_id} in {ep.raw}")
     cuts = [_seconds(t) for t in at] if at else None
-    if fill is None and len(free_numbers(clips, source)) > 1:
+    if fill is None and free_numbers(clips, source):
         n = piece_count(clips, source, pieces=pieces, at=cuts, fill=True)
         fill = typer.confirm(f"Name the pieces {', '.join(gaps(clips, source, n))} to fill the gaps between the "
                              f"other clips? (no: {', '.join(sub_ids(source, n))})", default=True)
