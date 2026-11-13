@@ -135,8 +135,8 @@ def splices(cut: CutList, lengths: dict[Path, float]) -> list[Splice]:
             if a > 0.01:
                 out.append(Splice(acc, p.source, a, "in"))
             if b < lengths.get(p.source, b) - 0.01:
-                out.append(Splice(acc + b - a, p.source, b, "out"))
-            acc += b - a
+                out.append(Splice(acc + (b - a) / p.speed, p.source, b, "out"))
+            acc += (b - a) / p.speed
         t0 += p.duration + cut.gap
     return out
 
@@ -169,8 +169,8 @@ def kept_fillers(cut: CutList, words: dict[Path, list], fillers: tuple[str, ...]
             for w in words.get(p.source, ()):
                 mid = (w.start + w.end) / 2
                 if a <= mid < b and tok(w.text) in want:
-                    out.append((acc + mid - a, w.text.strip()))
-            acc += b - a
+                    out.append((acc + (mid - a) / p.speed, w.text.strip()))
+            acc += (b - a) / p.speed
         t0 += p.duration + cut.gap
     return out
 
@@ -182,9 +182,9 @@ def locate(cut: CutList, t: float) -> str:
         if t < t0 + p.duration:
             acc = t0
             for a, b in p.spans:
-                if t < acc + (b - a):
-                    return f"{p.source.stem} @ {at(a + t - acc)}"
-                acc += b - a
+                if t < acc + (b - a) / p.speed:
+                    return f"{p.source.stem} @ {at(a + (t - acc) * p.speed)}"
+                acc += (b - a) / p.speed
         t0 += p.duration
         if k + 1 < len(cut.pieces) and t < t0 + cut.gap:
             return f"gap after {p.source.stem}"
