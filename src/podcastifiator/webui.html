@@ -120,7 +120,7 @@
             font:12px/1.55 ui-monospace, monospace; white-space:pre-wrap; }
 
   /* split dialog: plan the pieces of one long clip, then write and prepare them */
-  #sp { width:min(640px, calc(100vw - 32px)); max-height:calc(100vh - 48px); border:1px solid var(--line); border-radius:10px;
+  #sp { width:min(780px, calc(100vw - 32px)); max-height:calc(100vh - 48px); border:1px solid var(--line); border-radius:10px;
         background:var(--sheet); color:var(--ink); padding:22px 24px; box-shadow:0 18px 48px #00000033; color-scheme:light dark; }
   #sp::backdrop { background:#0000004d; }
   #sp h2 { font:600 20px/1.2 var(--read); margin:0; }
@@ -134,12 +134,19 @@
   .sp-form fieldset { border:0; margin:0; padding:0; display:flex; flex-direction:column; gap:4px; font-size:13px; }
   .sp-form legend { color:var(--mute); padding:0; margin-bottom:5px; }
   .sp-form fieldset label { flex-direction:row; align-items:center; gap:6px; color:var(--ink); }
-  .sp-list { margin:18px 0 0; padding:0; list-style:none; border-top:1px solid var(--line); }
-  .sp-list li { display:grid; grid-template-columns:auto 1fr auto; gap:2px 14px; align-items:baseline; padding:10px 0; border-bottom:1px solid var(--line); }
-  .sp-name { font-weight:600; } .sp-range { color:var(--mute); font-size:13px; text-align:right; }
-  .sp-words { grid-column:1 / -1; font:14px/1.5 var(--read); color:var(--mute); }
-  .sp-words b { font-weight:400; color:var(--ink); }
-  .sp-list li button { grid-column:1 / -1; justify-self:start; padding-left:0; }
+  .sp-tx { margin:18px 0 0; max-height:min(52vh, 520px); overflow:auto; border-top:1px solid var(--line); border-bottom:1px solid var(--line); }
+  .sp-tx.busy { opacity:.55; pointer-events:none; }
+  .sp-piece { padding:10px 0 12px; }
+  .sp-head { display:flex; align-items:baseline; gap:12px; flex-wrap:wrap; }
+  .sp-head button { margin-left:auto; padding:4px 0; }
+  .sp-name { font-weight:600; } .sp-range { color:var(--mute); font-size:13px; }
+  .sp-words { margin:4px 0 0; font:16px/1.75 var(--read); }
+  .spw { border-radius:3px; padding:1px 1px; cursor:pointer; }
+  .spw:hover { background:var(--hover); box-shadow:inset 2px 0 0 var(--cut); }
+  .spw.pz::before { content:"‖"; color:var(--mute); font:600 12px var(--ui); margin-right:4px; }
+  .sp-cut { display:block; width:100%; text-align:left; border:0; border-top:2px dashed var(--cut); border-radius:0; color:var(--cut);
+            padding:6px 0 0; margin:0 0 6px; font-size:12px; font-weight:600; }
+  .sp-cut:hover:not(:disabled) { text-decoration:line-through; }
   .sp-err { margin:14px 0 0; color:var(--cut); font-size:13px; }
   .sp-busy { margin:14px 0 0; font-size:13px; }
   .sp-acts { display:flex; justify-content:flex-end; gap:8px; margin-top:20px; }
@@ -391,32 +398,59 @@ function planSplit(wait = 250) {
     drawSplit();
   }, wait);
 }
-function snippet(cid, a, b) {   // first and last few words of a piece, from the clip's transcript
-  const ws = S.clips[cid].words.filter(w => (w.s + w.e) / 2 >= a && (w.s + w.e) / 2 < b).map(w => esc(w.t));
-  if (!ws.length) return '<i>no speech</i>';
-  return ws.length <= 16 ? `<b>${ws.join(' ')}</b>` : `<b>${ws.slice(0, 7).join(' ')}</b> … <b>${ws.slice(-7).join(' ')}</b>`;
+const parseT = t => { const [m, sec] = t.includes(':') ? t.split(':') : ['0', t]; return +m * 60 + +sec; };
+const fmtCut = t => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
+const mid = w => (w.s + w.e) / 2;
+function spCuts() {   // the cuts on screen: typed or clicked ones, else where the server placed them
+  if (SP.at.trim()) return SP.at.split(/[,;\s]+/).filter(Boolean).map(parseT).filter(t => !isNaN(t)).sort((a, b) => a - b);
+  return SP.plan ? SP.plan.pieces.slice(1).map(p => p.start) : [];
+}
+function toggleCut(i) {   // a click on word i cuts just before it, or removes the cut already there
+  const ws = S.clips[SP.cid].words; if (i < 1) return;
+  const lo = mid(ws[i - 1]), hi = mid(ws[i]), cuts = spCuts();
+  const kept = cuts.filter(t => !(t > lo && t <= hi));
+  if (kept.length === cuts.length) kept.push((ws[i - 1].e + ws[i].s) / 2);
+  SP.at = kept.sort((a, b) => a - b).map(fmtCut).join(', ');
+  SP.pieces = kept.length + 1;
+  drawSplit(); planSplit(0);
+}
+function spText() {   // the clip's words cut into pieces: a heading per piece, each word clickable
+  const ws = S.clips[SP.cid].words, cuts = spCuts(), dur = S.clips[SP.cid].duration;
+  const bounds = [0, ...cuts, dur], names = SP.plan?.pieces.length === bounds.length - 1 ? SP.plan.pieces.map(p => p.name) : null;
+  return bounds.slice(0, -1).map((a, k) => {
+    const b = bounds[k + 1], idx = ws.map((w, i) => i).filter(i => mid(ws[i]) >= a && mid(ws[i]) < b);
+    return `<div class="sp-piece">
+      ${k ? `<button class="sp-cut" data-sp-cut="${k - 1}" title="Remove this cut">✂ cut at ${fmtCut(a)} <span aria-hidden="true">×</span></button>` : ''}
+      <div class="sp-head"><span class="sp-name">${names ? esc(names[k]) : `Piece ${k + 1}`}</span>
+        <span class="sp-range">${fmt(a)}–${fmt(b)} · ${(b - a).toFixed(1)}s</span>
+        <button class="quiet" data-sp-play="${a}:${b}">▶ Listen</button></div>
+      <p class="sp-words">${idx.length ? idx.map(i => {
+        const gap = i ? ws[i].s - ws[i - 1].e : 0;
+        return `<span class="spw ${gap >= 0.7 ? 'pz' : ''}" data-sp-w="${i}" ${gap >= 0.7 ? `title="${gap.toFixed(1)}s pause before this word"` : ''}>${esc(ws[i].t)}</span>`;
+      }).join(' ') : '<i>no speech</i>'}</p></div>`;
+  }).join('');
 }
 function drawSplit() {
   if (!SP) return;
   const c = S.clips[SP.cid], pl = SP.plan, busy = SP.busy, focused = document.activeElement?.id;
+  const scroll = sp.querySelector('.sp-tx')?.scrollTop ?? 0, manual = !!SP.at.trim();
   sp.innerHTML = `
     <h2>Split clip ${esc(SP.cid)}</h2>
-    <p class="sub">${esc(c.speaker)}, ${fmt(c.duration)}. Cuts fall in the longest pauses unless you give the times. The original moves to raw/original/, the pieces are prepared, and they take this clip's place in edit.md. Your cuts in other clips stay; this clip's struck words are replaced by auto-cut suggestions.</p>
+    <p class="sub">${esc(c.speaker)}, ${fmt(c.duration)}. <b>Click a word to cut just before it</b>, click a ✂ to remove a cut, or set the number of pieces to place the cuts at the longest pauses (marked ‖). The original moves to raw/original/; the pieces are prepared and take this clip's place in edit.md. This clip's struck words become auto-cut suggestions; other clips keep their cuts.</p>
     <div class="sp-form">
-      <label>Pieces<input type="number" id="sp-n" min="2" step="1" value="${SP.pieces ?? ''}" ${SP.at.trim() || busy ? 'disabled' : ''}></label>
-      <label>Or cut at (m:ss, comma-separated)<input type="text" id="sp-at" placeholder="1:23, 3:45" value="${esc(SP.at)}" ${busy ? 'disabled' : ''}></label>
+      <label>Pieces<input type="number" id="sp-n" min="2" step="1" value="${SP.pieces ?? ''}" ${busy ? 'disabled' : ''}></label>
+      <label>Cut at (m:ss)<input type="text" id="sp-at" placeholder="automatic" value="${esc(SP.at)}" ${busy ? 'disabled' : ''}></label>
+      ${manual ? `<button class="quiet" id="sp-auto" ${busy ? 'disabled' : ''} title="Place the cuts at the longest pauses again">Automatic cuts</button>` : ''}
       <fieldset ${busy ? 'disabled' : ''}><legend>Name the pieces</legend>
         <label><input type="radio" name="sp-fill" value="1" ${SP.fill ? 'checked' : ''} ${pl && !pl.canFill ? 'disabled' : ''}>Fill the gaps between other clips</label>
         <label><input type="radio" name="sp-fill" value="0" ${SP.fill === false ? 'checked' : ''}>As sub-clips (${esc(SP.cid)}.1, ${esc(SP.cid)}.2, …)</label></fieldset>
     </div>
-    ${pl ? `<ul class="sp-list">${pl.pieces.map(p => `<li>
-        <span class="sp-name">${esc(p.name)}</span><span></span><span class="sp-range">${fmt(p.start)}–${fmt(p.end)} · ${(p.end - p.start).toFixed(1)}s</span>
-        <span class="sp-words">${snippet(SP.cid, p.start, p.end)}</span>
-        <button class="quiet" data-sp-play="${p.start}:${p.end}">▶ Listen to this piece</button></li>`).join('')}</ul>` : ''}
+    <div class="sp-tx ${busy ? 'busy' : ''}">${spText()}</div>
     ${SP.err ? `<p class="sp-err" role="alert">${esc(SP.err)}</p>` : ''}
     ${busy ? '<p class="sp-busy" role="status">Splitting and preparing the pieces. Transcribing can take a few minutes…</p>' : ''}
     <div class="sp-acts"><button class="quiet" id="spx" ${busy ? 'disabled' : ''}>Cancel</button>
-      <button class="primary" id="spgo" ${pl && !busy ? '' : 'disabled'}>Split into ${pl ? pl.pieces.length : '…'} pieces</button></div>`;
+      <button class="primary" id="spgo" ${pl && !SP.err && !busy ? '' : 'disabled'}>Split into ${pl ? pl.pieces.length : '…'} pieces</button></div>`;
+  sp.querySelector('.sp-tx').scrollTop = scroll;
   if (focused) { const el = document.getElementById(focused); if (el && !el.disabled) { el.focus(); if (el.type === 'text') el.setSelectionRange(el.value.length, el.value.length); } }
 }
 async function doSplit() {
@@ -432,7 +466,7 @@ sp.addEventListener('cancel', e => { if (SP?.busy) e.preventDefault(); });
 sp.addEventListener('close', () => { if (SP && !SP.busy) { SP = null; stop(); } });
 sp.addEventListener('input', e => {
   if (!SP) return;
-  if (e.target.id === 'sp-n') { SP.pieces = e.target.value ? +e.target.value : null; planSplit(); }
+  if (e.target.id === 'sp-n') { SP.pieces = e.target.value ? +e.target.value : null; SP.at = ''; planSplit(); }
   if (e.target.id === 'sp-at') { SP.at = e.target.value; planSplit(400); }
   if (e.target.name === 'sp-fill') { SP.fill = e.target.value === '1'; planSplit(0); }
 });
@@ -461,6 +495,7 @@ document.addEventListener('mouseup', () => {
 document.addEventListener('click', e => {
   const g = e.target.closest('.seg[data-goto]');
   if (g) { const el = document.getElementById(`clip-${g.dataset.goto}`); scrollTo({ top:el.offsetTop - document.querySelector('.bar').offsetHeight - 8, behavior:matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); return; }
+  const sw = e.target.closest('.spw'); if (sw && SP && !SP.busy) return toggleCut(+sw.dataset.spW);
   const t = e.target.closest('button,.ts'); if (!t) return;
   if (t.id === 'save') save();
   if (t.id === 'undo') undo();
@@ -472,6 +507,9 @@ document.addEventListener('click', e => {
   if (t.dataset.split) openSplit(t.dataset.split);
   if (t.id === 'spx') sp.close();
   if (t.id === 'spgo') doSplit();
+  if (t.id === 'sp-auto') { SP.at = ''; SP.pieces = null; drawSplit(); planSplit(0); }
+  if (t.dataset.spCut) { const c = spCuts(); c.splice(+t.dataset.spCut, 1); SP.at = c.map(fmtCut).join(', '); SP.pieces = c.length + 1;
+    if (!c.length) { SP.at = ''; SP.pieces = null; } drawSplit(); planSplit(0); }
   if (t.dataset.spPlay) { const [a, b] = t.dataset.spPlay.split(':').map(Number); playFrom(SP.cid, a, b); }
   if (t.dataset.play) listen(t.dataset.play);
   if (t.classList.contains('ts')) playFrom(t.dataset.cid, +t.dataset.t);
