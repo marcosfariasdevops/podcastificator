@@ -7,9 +7,10 @@ from rich.console import Console
 
 from .config import FORMATS_DIR, load_format
 from .editdoc import mmss
-from . import autoorder
+from . import audio, autoorder
 from .episode import Episode, expand_sources
 from .prepared import StaleClip
+from .split import free_numbers, gaps, pauses, piece_count, plan, sub_ids
 
 app = typer.Typer(no_args_is_help=True, add_completion=False, help="Raw clips in, edited podcast out.")
 con = Console()
@@ -38,19 +39,19 @@ def new(
 ):
     """Create an episode folder, copy the raw files into it and name them NNN_Speaker in play order."""
     if dry_run:
-        auto = autoorder.plan(expand_sources(sources), load_format(format))
+        files, skipped = expand_sources(sources)
+        auto = autoorder.plan(files, load_format(format))
         _show_order(auto)
-        _warn(auto.warnings)
+        _warn(skipped + auto.warnings)
         return
     ep = Episode.create(episode, format, sources, title)
     clips, warnings = ep.clips()
     if ep.auto_order:
         _show_order(ep.auto)
-        warnings = ep.auto.warnings + warnings
     else:
         for c in clips:
             con.print(f"  {c.id:>6}  {c.speaker:<8} {c.src.name}")
-    _warn(warnings)
+    _warn(ep.auto.warnings + warnings)
     con.print(f"next: [bold]podcastifiator prepare {episode}[/]")
 
 
@@ -125,6 +126,55 @@ def check(episode: Path, out: Path = typer.Option(None, help="Rendered file to c
     _warn(notes)
     if not notes:
         con.print("[green]no problems found[/]")
+
+
+@app.command()
+def split(
+    episode: Path,
+    clip_id: str = typer.Argument(..., help="Number of the long clip, e.g. 002"),
+    pieces: int = typer.Option(None, "--pieces", help="How many pieces to cut it into"),
+    at: list[str] = typer.Option(None, "--at", help="Cut at this time, m:ss or seconds (repeat for more cuts)"),
+    fill: bool | None = typer.Option(None, "--fill/--no-fill",
+                                     help="Name the pieces to fill the numbering gaps, or NNN.1, NNN.2, ..."),
+    dry_run: bool = typer.Option(False, "--dry-run", help="Show the plan and write nothing"),
+):
+    """Cut one long clip (say, a guest's answers in one file) into pieces, named to fill the gaps between the other
+    clips. The original moves to raw/original/. Then prepare."""
+    ep = Episode.open(episode)
+    clips, _ = ep.clips()
+    source = next((c for c in clips if c.id == clip_id), None)
+    if source is None:
+        raise ValueError(f"no clip {clip_id} in {ep.raw}")
+    cuts = [_seconds(t) for t in at] if at else None
+    if fill is None and free_numbers(clips, source):
+        n = piece_count(clips, source, pieces=pieces, at=cuts, fill=True)
+        fill = typer.confirm(f"Name the pieces {', '.join(gaps(clips, source, n))} to fill the gaps between the "
+                             f"other clips? (no: {', '.join(sub_ids(source, n))})", default=True)
+    fill = bool(fill)
+    duration = audio.duration(source.src)
+    sp = plan(source, clips, duration, pauses(source.src) if cuts is None else [],
+              pieces=pieces, at=cuts, fill=fill)
+    con.print(f"{source.src.name}: {mmss(duration)} into {len(sp.pieces)} pieces", highlight=False)
+    for p in sp.pieces:
+        con.print(f"  {sp.name(p):<18} {mmss(p.start)}–{mmss(p.end)}  {p.end - p.start:6.1f}s",
+                  markup=False, highlight=False)
+    if dry_run:
+        return
+    written = ep.split(sp)
+    con.print(f"[green]wrote {len(written)} pieces; {source.src.name} is kept in {ep.raw / 'original'}[/]")
+    if ep.edit_md.exists():
+        con.print(f"next: [bold]podcastifiator prepare --reset-edit {episode}[/] (edit.md still lists the old clip)")
+    else:
+        con.print(f"next: [bold]podcastifiator prepare {episode}[/]")
+
+
+def _seconds(t: str) -> float:
+    """"1:23" or "83.5" as seconds."""
+    mins, _, secs = t.rpartition(":")
+    try:
+        return float(mins or 0) * 60 + float(secs)
+    except ValueError:
+        raise ValueError(f"--at {t!r}: give m:ss or seconds") from None
 
 
 def main():

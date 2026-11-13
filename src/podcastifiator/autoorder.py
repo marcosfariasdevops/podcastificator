@@ -25,6 +25,7 @@ UNKNOWN = "Unknown"
 WHATSAPP_RE = re.compile(r"(?:PTT|AUD)-(\d{8})-WA(\d+)", re.I)
 # provenance: how a clip got its place. Guesses are shown in a warning colour.
 NUMBERED, TIMESTAMP, ALTERNATION, RECEIVED, CONTENT = "numbered", "timestamp", "alternation", "received", "content"
+SPLIT = "split"  # a piece cut from a long clip by `podcastifiator split`
 # order methods: keys of AutoOrder.orders, in the order the UI lists them
 ORDER_METHODS = ("received", "timestamp", "alternation", "heuristic", "claude")
 METHOD_LABELS = {"received": "Off (as received)", "timestamp": "Timestamps", "alternation": "Alternation",

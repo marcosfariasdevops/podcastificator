@@ -72,15 +72,19 @@ def dropouts(x: np.ndarray, sr: int, shortest: float = 0.005, longest: float = 0
     return out
 
 
-def silences(x: np.ndarray, sr: int, db: float, min_len: float) -> list[tuple[float, float]]:
-    """(start, end) seconds of stretches quieter than `db` dBFS lasting at least `min_len`."""
+def frame_power(x: np.ndarray, sr: int) -> np.ndarray:
+    """Mean power of each WINDOW-long frame, taken from the loudest channel."""
     x = _2d(x)
     n = int(WINDOW * sr)
     frames = len(x) // n
     if not frames:
-        return []
-    power = np.square(x[:frames * n]).reshape(frames, n, -1).mean(axis=1).max(axis=1)
-    quiet = power < 10 ** (db / 10)
+        return np.zeros(0)
+    return np.square(x[:frames * n]).reshape(frames, n, -1).mean(axis=1).max(axis=1)
+
+
+def silences(x: np.ndarray, sr: int, db: float, min_len: float) -> list[tuple[float, float]]:
+    """(start, end) seconds of stretches quieter than `db` dBFS lasting at least `min_len`."""
+    quiet = frame_power(x, sr) < 10 ** (db / 10)
     return [(a * WINDOW, b * WINDOW) for a, b in _runs(quiet) if (b - a) * WINDOW >= min_len]
 
 

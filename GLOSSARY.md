@@ -23,6 +23,9 @@ outro), the gap between pieces, total duration, and notes for the user. Renderin
 **Clue**: evidence of recording order in a file: a WhatsApp counter in the name, then the `creation_time` tag.
 The modified time is never one.
 
+**Split**: cutting one long clip into pieces with `podcastifiator split`. The pieces take the free numbers around the
+other clips, or sub-numbers of the source (`002.1`). The original moves to `raw/original/`.
+
 **Speaker rule**: a `speaker_rules` entry in the show format that maps a file's codec and handler to Host or Guest.
 
 **Alternation**: placing unclued files so Host and Guest take turns around the clued ones.
