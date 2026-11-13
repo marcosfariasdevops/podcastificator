@@ -54,16 +54,16 @@ with a warning before the chain runs, and the copy marked `(1)` is the one dropp
 ### One long file
 
 When one speaker sends every answer in one long file, cut it into pieces named to fill the gaps between the other
-clips. Say the host sent `001`, `003` and `005`, and the guest's file is `002_Guest.mp3`:
+clips. Say the host sent `001`, `003`, `005` and `007`, and the guest's file is `002_Guest.mp3`:
 
 ```bash
 uv run podcastifiator split episodes/bdc-2026-11-06 002 --dry-run   # shows the pieces, writes nothing
 uv run podcastifiator split episodes/bdc-2026-11-06 002             # asks first, then writes 002, 004 and 006
 ```
 
-The pieces take the free numbers between the other clips, and the source's own number can be reused. The `--fill`
+The pieces take the numbers missing between the other clips, and the source's own number can be reused. `--pieces N` with more pieces than gaps continues past the last clip. The `--fill`
 and `--no-fill` flags skip the question. `--no-fill` numbers the pieces `002.1`, `002.2`, and so on instead. Cuts
-fall in the longest pauses. `--at 1:23 --at 3:45` cuts where you say, and `--pieces N` sets the count. The original
+fall in the longest pauses with speech on both sides. `--at 1:23 --at 3:45` cuts where you say. The original
 moves to `raw/original/`, and nothing is deleted. Then run `prepare`. If `edit.md` already exists, run
 `prepare --reset-edit`, because it still lists the old clip.
 
