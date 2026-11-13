@@ -167,6 +167,7 @@ def test_http_api(editor, tmp_path):
         assert code == 200 and "## 003" not in p["text"]
         code, s = post("/api/save", sel)
         assert code == 200 and editor.edit_md.read_text() == p["text"]
+        assert s["savedAt"] == editor.edit_md.stat().st_mtime == editor.state()["savedAt"]   # tells a render older than the edit
         assert post("/api/save", sel)[0] == 409                       # stale version
         assert post("/api/preview", {**sel, "order": ["001"]})[0] == 400
 

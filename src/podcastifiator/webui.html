@@ -35,42 +35,72 @@
   button.quiet { border-color:transparent; color:var(--mute); padding:6px 8px; }
   button.quiet:hover:not(:disabled) { color:var(--ink); border-color:transparent; text-decoration:underline; }
   :focus-visible { outline:2px solid var(--ink); outline-offset:2px; }
-  .wrap { max-width:1000px; margin:0 auto; padding:0 24px 96px; }
+  .wrap { max-width:none; margin:0; padding:0; }
+  .hint { margin:24px; font-size:13px; color:var(--mute); }
+  .lbl { font:600 11px/1 var(--ui); text-transform:uppercase; letter-spacing:.08em; color:var(--mute); margin:0 0 10px; }
 
-  /* header: title, actions and the tape */
-  .bar { position:sticky; top:0; z-index:3; background:var(--paper); padding:18px 0 14px; border-bottom:1px solid var(--line); }
-  .top { display:flex; gap:16px; align-items:flex-start; flex-wrap:wrap; }
-  .ttl { flex:1; min-width:220px; }
-  .ttl h1 { font:600 22px/1.2 var(--read); margin:0; letter-spacing:-.01em; text-wrap:balance; }
-  .state { margin:3px 0 0; font-size:13px; color:var(--mute); }
+  /* workbench: top bar, running order | timeline + transcript | steps. One background; hairlines between the columns */
+  .wb { display:grid; grid-template:52px minmax(0,1fr) / 230px minmax(0,1fr) 330px; height:100vh; }
+  .wb-top { grid-column:1 / -1; display:flex; align-items:center; gap:8px; padding:0 14px 0 18px; border-bottom:1px solid var(--line); }
+  .wb-top h1 { font:600 15px/1.2 var(--ui); margin:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
+  .state { font-size:12px; color:var(--mute); white-space:nowrap; }
+  .state.dirty { color:var(--cut); }
   .state.dirty::before { content:""; display:inline-block; width:7px; height:7px; border-radius:50%; background:var(--cut); margin-right:6px; vertical-align:1px; }
+  .wb-top .sp { flex:1; }
   .acts { display:flex; gap:6px; align-items:center; }
   .sort { display:flex; align-items:center; gap:6px; font-size:13px; color:var(--mute); }
   .sort select { font:500 13px/1 var(--ui); color:var(--ink); background:var(--sheet); border:1px solid var(--line); border-radius:999px; padding:6px 10px; }
   .badge { display:inline-block; font-size:11px; font-weight:600; padding:2px 7px; border-radius:999px; border:1px solid var(--mute); color:var(--mute); }
   .badge.guess { border-color:var(--warn); color:var(--warn); }
-  .tape { position:relative; display:flex; gap:2px; height:30px; margin:18px 0 0; background:var(--track); border-radius:4px; }
-  .seg { position:relative; min-width:2px; height:100%; background:var(--c); border-radius:3px; cursor:pointer; overflow:hidden;
-         color:var(--sheet); font-size:11px; font-weight:600; padding:0 5px; line-height:30px; white-space:nowrap; text-overflow:clip; }
+  .wb-l, .wb-c, .wb-r { overflow:auto; }
+  .wb-l { border-right:1px solid var(--line); padding:16px 10px; }
+  .wb-l .lbl { padding-left:8px; }
+  .wb-r { border-left:1px solid var(--line); padding:20px 18px 40px; }
+  .wb-c { padding:0 40px 120px; }
+
+  /* running order */
+  section.row { display:grid; grid-template-columns:14px 1fr auto; grid-template-rows:auto auto; gap:2px 8px; align-items:center;
+    padding:7px 8px; border-radius:6px; cursor:pointer; }
+  section.row:hover, section.row.cur { background:var(--hover); }
+  section.row.cur { box-shadow:inset 3px 0 0 var(--spk); }
+  section.row.dragover { box-shadow:inset 0 2px 0 var(--ink); }
+  .grip { cursor:grab; color:var(--mute); user-select:none; font-size:13px; }
+  .grip:active { cursor:grabbing; }
+  .row .grip { grid-row:1 / 3; }
+  .row-n { font-size:13px; display:flex; gap:7px; align-items:baseline; }
+  .row-n b { font-weight:600; } .row-n span { color:var(--spk); font-weight:600; }
+  .row-t { font-size:12px; color:var(--mute); }
+  .row-bar { grid-column:2 / 4; height:4px; border-radius:2px; background:var(--track); overflow:hidden; }
+  .row-bar i { display:block; height:100%; background:var(--spk); }
+  section.row.off .row-n { text-decoration:line-through; color:var(--mute); } section.row.off .row-bar { opacity:.3; }
+
+  /* timeline over the transcript: blocks are the raw clips (solid kept, hatched struck); the tape under is the edited episode */
+  .tl { position:sticky; top:0; z-index:2; background:var(--paper); padding:14px 0 12px; border-bottom:1px solid var(--line); }
+  .blks { display:flex; gap:3px; height:40px; }
+  section.blk { display:flex; align-items:flex-start; min-width:14px; padding:5px 6px; border-radius:5px; overflow:hidden; flex:var(--d) 1 0;
+    cursor:pointer; color:var(--sheet); font:600 11px/1 var(--ui);
+    background:linear-gradient(90deg, var(--spk) var(--k), transparent var(--k)),
+               repeating-linear-gradient(135deg, color-mix(in srgb, var(--spk) 45%, transparent) 0 3px, transparent 3px 7px); }
+  section.blk:hover { filter:brightness(1.1); }
+  section.blk.dragover { box-shadow:inset 3px 0 0 var(--ink); }
+  section.blk.cur { outline:2px solid var(--ink); outline-offset:2px; }
+  section.blk.off { background:none; border:1.5px dashed var(--other); color:var(--mute); }
+  .tape { position:relative; display:flex; gap:2px; height:8px; margin:8px 0 0; background:var(--track); border-radius:4px; overflow:hidden; }
+  .seg { min-width:2px; height:100%; background:var(--c); border-radius:3px; cursor:pointer; }
   .seg.other { background:repeating-linear-gradient(135deg, var(--other) 0 3px, transparent 3px 6px); cursor:default; }
   .seg:hover { filter:brightness(1.12); }
   .over-zone { position:absolute; top:0; bottom:0; right:0; background:repeating-linear-gradient(135deg, var(--cut) 0 2px, transparent 2px 7px);
-               opacity:.55; pointer-events:none; border-radius:0 4px 4px 0; }
-  .cap { position:absolute; top:-6px; bottom:-6px; width:2px; margin-left:-1px; background:var(--ink); pointer-events:none; }
-  .readout { display:flex; align-items:baseline; gap:10px; flex-wrap:wrap; margin-top:10px; }
-  .readout .len { font:600 26px/1 var(--ui); letter-spacing:-.02em; }
-  .readout .of { color:var(--mute); font-size:14px; }
-  .readout .over { color:var(--cut); font-weight:600; font-size:14px; }
-  .readout .left { color:var(--mute); font-size:14px; }
-  .readout .msg { margin-left:auto; font-size:13px; }
-  .notes { margin:10px 0 0; padding:8px 12px; border-left:3px solid var(--cut); background:var(--sheet); font-size:13px; }
-  .notes p { margin:0; } .notes p + p { margin-top:4px; }
-  .notes.fillers { display:flex; align-items:center; gap:10px; flex-wrap:wrap; border-left-color:var(--warn); }
-  .notes.fillers button { padding:2px 4px; }
-  .hint { margin:16px 0 0; font-size:13px; color:var(--mute); max-width:72ch; }
+               opacity:.55; pointer-events:none; }
+  .cap { position:absolute; top:0; bottom:0; width:2px; margin-left:-1px; background:var(--ink); pointer-events:none; }
+  .tl-k { display:flex; gap:14px; font-size:12px; color:var(--mute); margin-top:8px; flex-wrap:wrap; }
+  .tl-k b { color:var(--ink); font-weight:600; } .tl-k .over { color:var(--cut); font-weight:600; }
+  .tl-k .msg { margin-left:auto; color:var(--ink); }
+  .tl-k .key { display:inline-flex; align-items:center; gap:5px; }
+  .tl-k .key i { width:14px; height:8px; border-radius:2px; background:var(--mute); }
+  .tl-k .key i.h { background:repeating-linear-gradient(135deg, var(--mute) 0 2px, transparent 2px 5px); }
 
   /* job strip: the render, check or prepare running (or just finished) */
-  .job { margin:10px 0 0; padding:8px 12px; border-left:3px solid var(--ink); background:var(--sheet); font-size:13px; }
+  .job { margin:0 0 18px; padding:8px 12px; border-left:3px solid var(--ink); background:var(--sheet); font-size:13px; border-radius:0 6px 6px 0; }
   .job.err { border-left-color:var(--cut); } .job.warn { border-left-color:var(--warn); }
   .job-top { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
   .job-top strong { font-weight:600; }
@@ -83,28 +113,49 @@
   .job details { margin-top:4px; } .job summary { cursor:pointer; color:var(--mute); } .job summary:hover { color:var(--ink); }
   .job pre { margin:6px 0 0; max-height:200px; overflow:auto; font:12px/1.5 ui-monospace, monospace; white-space:pre-wrap; }
 
-  /* clips, laid out like a script: margin column + transcript */
-  section { --spk:var(--mute); display:grid; grid-template-columns:150px 1fr; gap:0 28px; padding:22px 0; border-bottom:1px solid var(--line); }
-  section.dragover { background:var(--hover); box-shadow:inset 0 2px 0 var(--ink); }
-  .gut { position:sticky; top:var(--bar, 170px); align-self:start; border-left:3px solid var(--spk); padding-left:12px; }
-  .gid { display:flex; align-items:center; gap:6px; }
-  .grip { cursor:grab; color:var(--mute); user-select:none; font-size:15px; margin-left:-4px; }
-  .grip:active { cursor:grabbing; }
-  .cid { font-weight:600; font-size:15px; }
-  .who { color:var(--spk); font-weight:600; font-size:14px; }
-  .dur { color:var(--mute); font-size:13px; margin:2px 0 10px; }
-  .gut .acts { flex-direction:column; align-items:flex-start; gap:4px; }
-  .gut .acts button.quiet { padding-left:0; }
-  .gut .acts button:first-child:not(.quiet) { border-color:var(--spk); color:var(--spk); }
-  section.dropped .gut { border-left-style:dashed; opacity:.7; }
-  section.dropped .tx-dropped { color:var(--mute); font:italic 15px/1.6 var(--read); margin:0; }
+  /* steps: prepare, edit, save, render, check; the first one not done is marked Next */
+  .steps { list-style:none; margin:0; padding:0; }
+  .step { position:relative; display:grid; grid-template-columns:26px 1fr; gap:0 12px; padding-bottom:22px; }
+  .step::before { content:""; position:absolute; left:12px; top:28px; bottom:2px; width:2px; background:var(--line); }
+  .step:last-child::before { display:none; }
+  .dot { width:26px; height:26px; border-radius:50%; display:grid; place-items:center; font:600 12px/1 var(--ui); border:2px solid var(--line); color:var(--mute); background:var(--paper); }
+  .step.done .dot { background:var(--s2); border-color:var(--s2); color:var(--sheet); }
+  .step.bad .dot { background:var(--cut); border-color:var(--cut); color:var(--sheet); }
+  .step.warn .dot { border-color:var(--warn); color:var(--warn); }
+  .step.next .dot { border-color:var(--ink); color:var(--ink); box-shadow:0 0 0 4px var(--hover); }
+  .step.bad.next .dot { border-color:var(--cut); color:var(--sheet); }
+  .step h3 { margin:3px 0 2px; font:600 14px/1.3 var(--ui); display:flex; gap:8px; align-items:baseline; }
+  .step h3 .tag { font-size:10.5px; letter-spacing:.06em; text-transform:uppercase; padding:2px 6px; border-radius:999px; background:var(--ink); color:var(--paper); }
+  .step p { margin:0; font-size:13px; color:var(--mute); }
+  .step .em { color:var(--cut); font-weight:600; }
+  .step .sub { margin-top:10px; }
+  .step .go { margin-top:10px; display:flex; gap:6px; flex-wrap:wrap; }
+  .step .go button { padding:5px 12px; font-size:12px; }
+  .iss { list-style:none; margin:0; padding:0; display:grid; gap:8px; font-size:13px; }
+  .iss li { padding:8px 10px; border-radius:6px; background:var(--sheet); border-left:3px solid var(--cut); color:var(--ink); }
+  .iss li.warn { border-left-color:var(--warn); display:flex; gap:10px; align-items:flex-start; justify-content:space-between; }
+  .iss li small { display:block; color:var(--mute); margin-top:2px; }
+  .iss button { flex:none; padding:4px 10px; }
 
-  .body { font:17px/1.75 var(--read); max-width:68ch; }
-  .ln { position:relative; display:grid; grid-template-columns:3.4em 1fr; gap:0 10px; padding:1px 84px 1px 0; border-radius:4px; }
-  .ts { color:var(--mute); font:500 12px/1.75 var(--ui); padding-top:4px; cursor:pointer; text-align:right; }
+  /* clips: a small header, then the transcript; timestamps and Cut line show on hover */
+  section.clip { --spk:var(--mute); padding:28px 0 10px 48px; max-width:calc(70ch + 48px); }
+  section.clip.dragover { box-shadow:inset 0 2px 0 var(--ink); }
+  .clip-h { display:flex; align-items:baseline; gap:10px; flex-wrap:wrap; margin:0 0 10px; font:13px var(--ui); }
+  .clip-h .who { font-size:13px; font-weight:600; letter-spacing:.06em; text-transform:uppercase; color:var(--spk); }
+  .clip-h .dur { color:var(--mute); }
+  .clip-h .acts { margin-left:auto; gap:2px; opacity:.4; transition:opacity .12s; }
+  section.clip:hover .clip-h .acts, .clip-h .acts:focus-within { opacity:1; }
+  .clip-h .acts button { padding:5px 9px; font-size:12px; }
+  .clip-h .acts button[data-play] { border-color:var(--spk); color:var(--spk); }
+  section.clip.dropped .clip-h > b, section.clip.dropped .who { text-decoration:line-through; color:var(--mute); }
+  .body { font:17px/1.75 var(--read); }
+  .ln { position:relative; padding:1px 84px 1px 0; border-radius:4px; }
+  .ts { position:absolute; left:-3.6em; top:.25em; width:3em; text-align:right; color:var(--mute); font:500 12px/1.75 var(--ui); cursor:pointer; opacity:0; transition:opacity .12s; }
+  .ln:hover .ts, .ts:focus-visible { opacity:1; }
   .ts:hover { color:var(--ink); text-decoration:underline; }
   .tx { margin:0; }
-  .lb { position:absolute; right:4px; top:4px; padding:4px 10px; font-size:12px; visibility:hidden; background:var(--sheet); }
+  .ln.allcut .tx { opacity:.55; }
+  .lb { position:absolute; right:0; top:4px; padding:3px 9px; font-size:12px; visibility:hidden; background:var(--sheet); }
   .ln:hover .lb, .lb:focus-visible { visibility:visible; }
   .w { border-radius:3px; padding:1px 1px; cursor:pointer; user-select:none; }
   .w:hover { background:var(--hover); box-shadow:inset 0 -2px 0 var(--mute); }
@@ -223,13 +274,17 @@
   #pp .opt input { margin-top:3px; }
   #pp .opt small { display:block; color:var(--mute); font-size:12px; }
   #pp .opt.danger:has(input:checked) { color:var(--cut); }
-  @media (max-width:720px) {
-    .wrap { padding:0 16px 80px; }
-    section { grid-template-columns:1fr; gap:12px; }
-    .gut { position:static; display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 12px; }
-    .dur { margin:0; } .gut .acts { flex-direction:row; width:100%; }
-    .ln { padding-right:0; grid-template-columns:2.8em 1fr; } .lb { display:none; }
-    .bar .acts button.quiet { padding:6px 4px; }
+  @media (max-width:1000px) {
+    .wb { grid-template:auto auto auto / minmax(0,1fr); height:auto; }
+    .wb-l { display:none; }
+    .wb-c, .wb-r { overflow:visible; }
+    .wb-c { padding:0 16px 40px; } .wb-r { border:0; border-top:1px solid var(--line); padding:20px 16px 60px; }
+    .wb-top { position:sticky; top:0; z-index:3; background:var(--paper); flex-wrap:wrap; padding:10px 16px; row-gap:6px; }
+    .wb-top h1 { width:100%; white-space:normal; } .wb-top .sp { display:none; } .wb-top .acts { margin-left:auto; flex-wrap:wrap; justify-content:flex-end; }
+    .blks section.blk { min-width:8px; padding:5px 3px; font-size:0; }
+    .tl { top:var(--top, 90px); }
+    section.clip { padding-left:0; } .ln { padding-right:0; } .ts, .lb { display:none; }
+    .clip-h .acts { opacity:1; width:100%; margin-left:0; }
   }
 </style>
 </head>
@@ -291,7 +346,7 @@ function changed() {
 async function save() {
   const r = await fetch('/api/save', { method:'POST', body:body() });
   const j = await r.json();
-  if (r.ok) { S.version = j.version; S.saved = snapshot(); S.respelled = []; S.msg = 'Saved. The previous edit.md is in edit.md.bak.'; }
+  if (r.ok) { S.version = j.version; S.savedAt = j.savedAt; S.saved = snapshot(); S.respelled = []; S.msg = 'Saved. The previous edit.md is in edit.md.bak.'; }
   else S.msg = j.error;
   render();
 }
@@ -345,17 +400,29 @@ function lines(cid) {
 
 // ---- render ----
 const spkVar = spk => `var(--s${S.speakers.indexOf(spk) % 4})`;
-function tape(p, d) {
+function tape(p, d) {   // the edited episode: one segment per kept clip, the rest intro, outro and gaps; the limit marked
   if (!p) return '<div class="tape"></div>';
   const total = Math.max(d, S.max || 0) || 1, pct = t => `${100 * t / total}%`;
   const live = S.order.filter(cid => !S.dropped.has(cid) && p.perClip[cid] > 0);
   const rest = d - live.reduce((a, cid) => a + p.perClip[cid], 0);
   return `<div class="tape" aria-label="Episode length by clip">${live.map(cid =>
       `<span class="seg" data-goto="${cid}" style="--c:${spkVar(S.clips[cid].speaker)};flex:0 0 calc(${pct(p.perClip[cid])} - 2px)"
-        title="${esc(cid)}, ${esc(S.clips[cid].speaker)}, ${fmt(p.perClip[cid])}">${p.perClip[cid] / total > .035 ? esc(cid) : ''}</span>`).join('')}${
+        title="${esc(cid)}, ${esc(S.clips[cid].speaker)}, ${fmt(p.perClip[cid])}"></span>`).join('')}${
     rest > 0.5 ? `<span class="seg other" style="flex:0 0 calc(${pct(rest)} - 2px)" title="Intro, outro and transitions, ${fmt(rest)}"></span>` : ''}${
     S.max && d > S.max ? `<span class="over-zone" style="left:${pct(S.max)}"></span>` : ''}${
     S.max ? `<span class="cap" style="left:${pct(S.max)}" title="Maximum length ${fmt(S.max)}"></span>` : ''}</div>`;
+}
+function timeline(p, d) {
+  const kept = cid => p?.perClip?.[cid] ?? 0, raw = S.order.reduce((a, cid) => a + S.clips[cid].duration, 0) || 1;
+  return `<div class="tl"><div class="blks">${S.order.map(cid => { const c = S.clips[cid], off = S.dropped.has(cid);
+      return `<section class="blk grip ${off ? 'off' : ''} ${cid === cur ? 'cur' : ''}" draggable="true" data-cid="${cid}" data-goto="${cid}"
+        style="--spk:${spkVar(c.speaker)};--k:${off ? 0 : 100 * kept(cid) / (c.duration || 1)}%;--d:${c.duration}"
+        title="${esc(cid)} ${esc(c.speaker)}: ${off ? 'dropped' : `${fmt(kept(cid))} kept of ${fmt(c.duration)}`}. Click to go there, drag to move.">${
+        c.duration / raw > .03 ? esc(cid) : ''}</section>`; }).join('')}</div>
+    ${tape(p, d)}
+    <div class="tl-k"><span class="key"><i></i>kept</span><span class="key"><i class="h"></i>struck</span>
+      <span>Raw <b>${fmt(raw)}</b></span><span>Edited <b>${fmt(d)}</b></span>${S.max ? `<span>Limit <b>${fmt(S.max)}</b></span>` : ''}${
+      S.max && d > S.max ? `<span class="over">${fmt(d - S.max)} over</span>` : ''}${S.msg ? `<span class="msg">${esc(S.msg)}</span>` : ''}</div></div>`;
 }
 function sortSelect() {
   if (!S.sorting) return '';
@@ -364,69 +431,109 @@ function sortSelect() {
     S.sorting.options.map(o => `<option value="${esc(o.method)}" ${o.order ? '' : 'disabled'} ${o.method === active ? 'selected' : ''}>${
       esc(o.order ? o.label : `${o.label} - ${o.reason}`)}</option>`).join('')}</select></label>`;
 }
+
+// ---- steps: prepare, edit, save, render, check, each with its state and buttons; the first one not done is Next ----
+const vOf = r => r.name.match(/-v(\d+)/)?.[1] ?? '?';
+const findings = r => (r?.score?.notes ?? []).filter(n => !/^OVER max duration/i.test(n));   // the length is shown already
+const renderOld = () => !S.renders[0] || (S.savedAt ?? 0) > S.renders[0].mtime;   // edit.md saved after the newest file
+function editNotes(p) {   // what the edit itself still has: kept fillers, hand corrections, the plan's notes
+  const f = keptFillers(), out = [];
+  if (f.length) out.push(`<li class="warn"><span>${f.length} filler word${f.length > 1 ? 's' : ''} kept<small>${esc(Object.entries(
+      f.reduce((n, [cid, i]) => { const w = norm(S.clips[cid].words[i].t); n[w] = (n[w] ?? 0) + 1; return n; }, {}))
+      .sort((a, b) => b[1] - a[1]).map(([w, n]) => `${w} ×${n}`).join(', '))}</small></span>
+    <button data-strike-fillers title="Strike every one; Ctrl+Z undoes, Save writes edit.md">Strike all</button></li>`);
+  if (S.respelled.length) out.push(`<li>You corrected words by hand in ${S.respelled.map(esc).join(', ')}. Saving here writes the transcript's spelling back; the old file is kept as edit.md.bak.</li>`);
+  for (const n of p?.notes ?? []) if (!/^OVER max duration/i.test(n)) out.push(`<li>${linkNote(n)}</li>`);
+  return out;
+}
+function steps(p, d) {
+  const r = S.renders[0], s = r?.score, notes = editNotes(p), over = S.max && d > S.max, f = findings(r), busy = running() ? 'disabled' : '';
+  const list = [
+    { t:'Prepare', st:'done', p:`${S.order.length} clips enhanced and transcribed`,
+      go:S.canRun ? `<button id="ppb" ${busy} title="Enhance and transcribe clips that are out of date; set the vocabulary">Prepare again…</button>` : '' },
+    { t:'Edit', st:over ? 'bad' : notes.length ? 'warn' : 'done',
+      p:`${over ? `<span class="em">${fmt(d)} is ${fmt(d - S.max)} over the ${fmt(S.max)} limit.</span> ` : `${fmt(d)}${S.max ? `, ${fmt(S.max - d)} to spare. ` : '. '}`}Click a word to strike it or drag across several; drag a clip in the timeline to move it.`,
+      sub:notes.length ? `<ul class="iss">${notes.join('')}</ul>` : '' },
+    { t:'Save', st:dirty() ? 'todo' : 'done', p:dirty() ? `${S.undo.length} change${S.undo.length === 1 ? '' : 's'} not in edit.md yet` : 'edit.md is up to date' },
+    { t:'Render', st:dirty() || renderOld() ? 'todo' : 'done',
+      p:r ? `v${vOf(r)}, ${r.duration != null ? fmt(r.duration) : 'length unknown'}, ${when(r.mtime)}${renderOld() ? '. <span class="em">Older than your edit.</span>' : ''}` : 'Nothing rendered yet',
+      go:`${r ? `<button data-open-render="${esc(r.name)}">▶ Play v${vOf(r)}</button>` : ''}<button class="quiet" id="rdb">All renders${S.renders.length ? ` (${S.renders.length})` : ''}</button>` },
+    { t:'Check', st:!s ? 'todo' : f.length ? 'warn' : 'done',
+      p:s ? `Score <b style="color:${tone(s.overall)}">${s.overall}</b> ${esc(s.grade)} · audio ${s.audio}, edit ${s.edit}${f.length ? ` · ${f.length} finding${f.length > 1 ? 's' : ''}` : ''}` : r ? 'Not checked' : 'Render first',
+      sub:f.length ? `<ul class="iss">${f.map(n => `<li>${linkNote(n)}</li>`).join('')}</ul>` : '',
+      go:r && S.canRun ? `<button data-check="${esc(r.name)}" ${busy} title="Clipping, dropouts, noise, clip levels, dead air, cuts on speech, fillers and loudness">Check${s ? ' again' : ''}</button>${
+        r.cutList && !s?.fixed ? `<button data-fix="${esc(r.name)}" ${busy} title="Render this version's cut list again with cut edges moved to quiet moments and hidden pauses shortened. Writes a new version">Auto fix</button>` : ''}` : '' },
+  ];
+  const next = list.find(x => x.st === 'bad') ?? list.find(x => x.st === 'todo');
+  return `<p class="lbl">From recordings to episode</p><div id="job"></div><ol class="steps">${list.map((x, i) => `
+    <li class="step ${x.st} ${x === next ? 'next' : ''}"><span class="dot" aria-hidden="true">${x.st === 'done' ? '✓' : x.st === 'bad' ? '!' : i + 1}</span><div>
+      <h3>${x.t}${x === next ? '<span class="tag">Next</span>' : ''}</h3><p>${x.p}</p>${x.sub ? `<div class="sub">${x.sub}</div>` : ''}${x.go ? `<div class="go">${x.go}</div>` : ''}</div></li>`).join('')}</ol>`;
+}
+function primary() {   // one primary button, the next step: Save while there are changes, else Render
+  if (dirty() || !S.canRun) return `<button id="save" class="primary" ${dirty() && !running() ? '' : 'disabled'} title="Ctrl+S">Save</button>`;
+  return renderButton('rnb', 'primary');
+}
+
+let cur = null;   // the clip at the top of the transcript, outlined in the timeline and the running order
 function render() {
-  const p = S.preview, d = p?.duration ?? 0, over = S.max && d > S.max;
-  const kept = cid => p?.perClip?.[cid] ?? 0;
-  const app = document.getElementById('app'), y = scrollY;
-  app.innerHTML = `
-    <header class="bar">
-      <div class="top">
-        <div class="ttl"><h1>${esc(S.title)}</h1>
-          <p class="state ${dirty() ? 'dirty' : ''}">${dirty() ? 'Unsaved changes' : 'Saved to edit.md'}</p></div>
-        <div class="acts">
-          ${sortSelect()}
-          <button id="undo" class="quiet" ${S.undo.length ? '' : 'disabled'} title="Ctrl+Z">Undo</button>
-          <button id="mdb" class="quiet" title="Show the edit.md that Save writes">View edit.md</button>
-          <button id="rdb" class="quiet" title="Every rendered file in out/${S.renders[0]?.score ? `; the latest scores ${S.renders[0].score.overall} of 100` : ''}">Renders${S.renders.length ? ` (${S.renders.length})` : ''}${
-            S.renders[0]?.score ? ` · <span class="rdb-sc" style="--tone:${tone(S.renders[0].score.overall)}">${S.renders[0].score.overall}</span>` : ''}</button>
-          ${S.canRun ? `<button id="ppb" class="quiet" ${running() ? 'disabled' : ''} title="Enhance and transcribe clips that are out of date; set the vocabulary">Prepare…</button>` : ''}
-          <button id="save" class="primary" ${dirty() && !running() ? '' : 'disabled'} title="Ctrl+S">Save</button>
-          ${S.canRun ? renderButton('rnb') : ''}</div>
-      </div>
-      ${tape(p, d)}
-      <div class="readout"><span class="len">${fmt(d)}</span>${S.max ? `<span class="of">of ${fmt(S.max)} max</span>` : ''}${
-        over ? `<span class="over">${fmt(d - S.max)} over the limit</span>` : S.max ? `<span class="left">${fmt(S.max - d)} to spare</span>` : ''}${
-        S.msg ? `<span class="msg">${esc(S.msg)}</span>` : ''}</div>
-      <div id="job"></div>
-      ${(f => f.length ? `<div class="notes fillers"><p>${f.length} filler word${f.length > 1 ? 's' : ''} kept (${
-        esc(Object.entries(f.reduce((n, [cid, i]) => (n[norm(S.clips[cid].words[i].t)] = (n[norm(S.clips[cid].words[i].t)] ?? 0) + 1, n), {}))
-          .sort((a, b) => b[1] - a[1]).map(([w, n]) => `${w} ×${n}`).join(', '))}).</p>
-        <button class="quiet" data-strike-fillers title="Strike every one; Ctrl+Z undoes, Save writes edit.md">Strike them</button></div>` : '')(keptFillers())}
-      ${S.respelled.length || p?.notes?.length ? `<div class="notes">${
-        S.respelled.length ? `<p>You corrected words by hand in ${S.respelled.map(esc).join(', ')}. Saving here writes the transcript's spelling back; the old file is kept as edit.md.bak.</p>` : ''}${
-        (p?.notes ?? []).map(n => `<p>${esc(n)}</p>`).join('')}</div>` : ''}
-    </header>
-    <p class="hint">Click a word to cut it, or drag across several. Click a timestamp to listen from there, and drag a clip by its handle to move it. Esc stops playback. Sorting reorders clips on the page only; Save writes it.</p>
-    ${S.order.map(cid => {
-      const c = S.clips[cid], drop = S.dropped.has(cid);
-      return `<section class="${drop ? 'dropped' : ''}" data-cid="${cid}" id="clip-${esc(cid)}" style="--spk:${spkVar(c.speaker)}">
-        <div class="gut">
-          <div class="gid"><span class="grip" draggable="true" data-cid="${cid}" title="Drag to move this clip">⠿</span><span class="cid">${esc(cid)}</span>${S.provenance[cid] ? (p => `<span class="badge ${p.guess ? 'guess' : ''}" title="${esc(p.text)}">${esc(p.method)}</span>`)(S.provenance[cid]) : ''}</div>
-          <div class="who">${esc(c.speaker)}</div>
-          <div class="dur">${drop ? `${fmt(c.duration)}, dropped` : `${fmt(kept(cid))} kept of ${fmt(c.duration)}`}</div>
-          <div class="acts">${drop ? '' : `<button data-play="${cid}">${playLabel(cid)}</button>`}
+  const p = S.preview, d = p?.duration ?? 0, kept = cid => p?.perClip?.[cid] ?? 0;
+  const app = document.getElementById('app'), sc = [...app.querySelectorAll('.wb-l,.wb-c,.wb-r')].map(e => e.scrollTop), y = scrollY;
+  if (!S.clips[cur]) cur = S.order[0];
+  app.innerHTML = `<div class="wb">
+    <header class="wb-top"><h1>${esc(S.title)}</h1>
+      <span class="state ${dirty() ? 'dirty' : ''}">${running() ? `${VERB[S.job.kind]}…` : dirty() ? 'Unsaved changes' : 'Saved to edit.md'}</span><span class="sp"></span>
+      <div class="acts">${sortSelect()}
+        <button id="undo" class="quiet" ${S.undo.length ? '' : 'disabled'} title="Ctrl+Z">Undo</button>
+        <button id="mdb" class="quiet" title="Show the edit.md that Save writes">edit.md</button>${primary()}</div></header>
+    <nav class="wb-l" aria-label="Running order"><p class="lbl">Running order</p>${S.order.map(cid => { const c = S.clips[cid], drop = S.dropped.has(cid);
+      return `<section class="row ${drop ? 'off' : ''} ${cid === cur ? 'cur' : ''}" data-cid="${cid}" data-goto="${cid}" style="--spk:${spkVar(c.speaker)}">
+        <span class="grip" draggable="true" data-cid="${cid}" title="Drag to move this clip">⠿</span><span class="row-n"><b>${esc(cid)}</b><span>${esc(c.speaker)}</span></span>
+        <span class="row-t">${drop ? 'dropped' : fmt(kept(cid))}</span><span class="row-bar"><i style="width:${drop ? 100 : 100 * kept(cid) / (c.duration || 1)}%"></i></span></section>`; }).join('')}</nav>
+    <main class="wb-c">${timeline(p, d)}${S.order.map(cid => {
+      const c = S.clips[cid], drop = S.dropped.has(cid), pv = S.provenance[cid];
+      return `<section class="clip ${drop ? 'dropped' : ''}" data-cid="${cid}" id="clip-${esc(cid)}" style="--spk:${spkVar(c.speaker)}">
+        <div class="clip-h"><b>${esc(cid)}</b><span class="who">${esc(c.speaker)}</span>${pv ? `<span class="badge ${pv.guess ? 'guess' : ''}" title="${esc(pv.text)}">${esc(pv.method)}</span>` : ''}
+          <span class="dur">${drop ? `${fmt(c.duration)}, dropped` : `${fmt(kept(cid))} kept of ${fmt(c.duration)}`}</span>
+          <span class="acts">${drop ? '' : `<button data-play="${cid}">${playLabel(cid)}</button>`}
             <button class="quiet" data-drop="${cid}">${drop ? 'Restore clip' : 'Drop clip'}</button>${
-            S.canSplit ? `<button class="quiet" data-split="${cid}" title="Cut this clip into pieces at its pauses">Split…</button>` : ''}</div>
-        </div>
-        <div class="body">${drop ? '<p class="tx-dropped">Left out of the episode.</p>' : c.words.length ? lines(cid).map(idxs =>
-          `<div class="ln"><span class="ts" data-cid="${cid}" data-t="${c.words[idxs[0]].s}" title="Listen from here">${fmt(c.words[idxs[0]].s)}</span><p class="tx">${
+            S.canSplit && !drop ? `<button class="quiet" data-split="${cid}" title="Cut this clip into pieces at its pauses">Split…</button>` : ''}</span></div>
+        ${drop ? '' : `<div class="body">${c.words.length ? lines(cid).map(idxs => { const all = idxs.every(i => isCut(cid, i));
+          return `<div class="ln ${all ? 'allcut' : ''}"><span class="ts" data-cid="${cid}" data-t="${c.words[idxs[0]].s}" title="Listen from here">${fmt(c.words[idxs[0]].s)}</span><p class="tx">${
             idxs.map(i => `<span class="w ${isCut(cid, i) ? 'cut' : ''}" data-cid="${cid}" data-i="${i}">${esc(c.words[i].t)}</span>`).join(' ')}</p>
-            <button class="lb" data-line="${cid}:${idxs[0]}:${idxs.at(-1)}">${idxs.every(i => isCut(cid, i)) ? 'Keep line' : 'Cut line'}</button></div>`).join('')
-          : '<p class="empty">No speech detected in this clip.</p>'}</div>
+            <button class="lb" data-line="${cid}:${idxs[0]}:${idxs.at(-1)}">${all ? 'Keep line' : 'Cut line'}</button></div>`; }).join('')
+          : '<p class="empty">No speech detected in this clip.</p>'}</div>`}
       </section>`;
-    }).join('')}`;
-  const bar = app.querySelector('.bar'); app.style.setProperty('--bar', `${bar.offsetHeight + 16}px`);
+    }).join('')}</main>
+    <aside class="wb-r" aria-label="Steps">${steps(p, d)}</aside></div>`;
+  app.querySelectorAll('.wb-l,.wb-c,.wb-r').forEach((e, k) => e.scrollTop = sc[k] ?? 0);
+  app.style.setProperty('--top', `${app.querySelector('.wb-top').offsetHeight}px`);
   drawJob(); drawRdGo();
   scrollTo(0, y); markNow();
   const md = document.getElementById('md'); if (p) md.textContent = p.text;
+}
+function pane() { const c = document.querySelector('.wb-c'); return c.scrollHeight > c.clientHeight ? c : null; }   // null: the page scrolls (narrow screens)
+function spy() {
+  const c = document.querySelector('.wb-c'); if (!c) return;
+  const top = (pane() ? c.getBoundingClientRect().top : 0) + c.querySelector('.tl').offsetHeight + (pane() ? 8 : document.querySelector('.wb-top').offsetHeight + 8);
+  const s = [...c.querySelectorAll('section.clip')].find(x => x.getBoundingClientRect().bottom > top);
+  if (!s || s.dataset.cid === cur) return;
+  cur = s.dataset.cid;
+  document.querySelectorAll('section.blk, section.row').forEach(x => x.classList.toggle('cur', x.dataset.cid === cur));
+}
+document.addEventListener('scroll', spy, { capture:true, passive:true });
+function goClip(cid) {   // scroll the transcript so the clip starts under the timeline
+  const el = document.getElementById(`clip-${cid}`), c = document.querySelector('.wb-c'); if (!el) return;
+  const smooth = matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', tl = c.querySelector('.tl').offsetHeight + 4, box = pane();
+  if (box) box.scrollTo({ top:box.scrollTop + el.getBoundingClientRect().top - box.getBoundingClientRect().top - tl, behavior:smooth });
+  else scrollTo({ top:scrollY + el.getBoundingClientRect().top - tl - document.querySelector('.wb-top').offsetHeight, behavior:smooth });
 }
 
 // ---- jobs: render, check and prepare run on the server one at a time; the page polls until each ends ----
 const running = () => !!S.job && !S.job.done;
 const VERB = { render:'Rendering', fix:'Fixing', check:'Checking', prepare:'Preparing' };
-function renderButton(id) {
+function renderButton(id, cls = '') {
   const why = running() ? `${VERB[S.job.kind]}…` : dirty() ? 'Save first: render plays edit.md as saved' : 'Write the next version into out/';
-  return `<button id="${id}" data-render ${dirty() || running() ? 'disabled' : ''} title="${esc(why)}">${
+  return `<button id="${id}" class="${cls}" data-render ${dirty() || running() ? 'disabled' : ''} title="${esc(why)}">${
     running() && S.job.kind === 'render' ? 'Rendering…' : 'Render'}</button>`;
 }
 function jobBody(j) {
@@ -861,8 +968,8 @@ document.addEventListener('mouseup', () => {
   const p = paint; paint = null; setCut(p.cid, range(p.from, p.to), p.val);
 });
 document.addEventListener('click', e => {
-  const g = e.target.closest('.seg[data-goto]');
-  if (g) { const el = document.getElementById(`clip-${g.dataset.goto}`); scrollTo({ top:el.offsetTop - document.querySelector('.bar').offsetHeight - 8, behavior:matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); return; }
+  const g = e.target.closest('[data-goto]');
+  if (g && !e.target.closest('.row .grip')) { goClip(g.dataset.goto); return; }
   if (sp.open || pp.open) return;   // the dialogs handle their own clicks
   const t = e.target.closest('button,.ts,a.spot'); if (!t) return;
   if (t.id === 'save') save();
@@ -912,7 +1019,7 @@ addEventListener('beforeunload', e => { if (dirty() || SP?.busy || (SP && !spDef
 
 async function load() {   // the episode from the server, as saved; also after a split changed the clips
   const d = await (await fetch('/api/state')).json();
-  Object.assign(S, { title:d.title, max:d.maxDuration, clips:d.clips, order:d.order, dropped:new Set(d.dropped),
+  Object.assign(S, { title:d.title, max:d.maxDuration, savedAt:d.savedAt, clips:d.clips, order:d.order, dropped:new Set(d.dropped),
                      version:d.version, respelled:d.respelled, renders:d.renders, sorting:d.sorting, provenance:d.provenance,
                      canSplit:d.canSplit, canRun:d.canRun, vocabulary:d.vocabulary, fillers:new Set(d.fillers.map(norm)), cut:{}, undo:[], preview:null,
                      speakers:[...new Set(d.order.map(cid => d.clips[cid].speaker))] });
