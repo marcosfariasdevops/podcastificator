@@ -67,9 +67,9 @@ fall in the longest pauses with speech on both sides. `--at 1:23 --at 3:45` cuts
 moves to `raw/original/`, and nothing is deleted. Then run `prepare`. If `edit.md` already exists, run
 `prepare --reset-edit`, because it still lists the old clip.
 
-The web editor (`podcastifiator edit`) can split too: **Split…** under a clip opens a dialog that shows where each
-cut falls (with the words on either side and a ▶ to hear each piece) as you change the piece count, the cut times
-or the naming. Confirming writes the pieces, prepares them, and puts them in the clip's place in `edit.md`. Cuts in
+The web editor (`podcastifiator edit`) can split too: **Split…** under a clip opens a dialog with the clip's
+transcript divided into the pieces. Click a word to cut just before it, click a ✂ to remove a cut, or set the number
+of pieces to place the cuts at the longest pauses (marked ‖); each piece has a ▶ to hear it. Confirming writes the pieces, prepares them, and puts them in the clip's place in `edit.md`. Cuts in
 the other clips are kept, and the split clip's struck words become auto-cut suggestions. Save your changes first.
 
 ### Quality checks
