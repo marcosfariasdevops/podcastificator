@@ -162,6 +162,8 @@ class Editor:
             raise LookupError(f"no clip {clip_id} in raw/")
         can_fill = bool(split.free_numbers(clips, source))
         fill = can_fill if fill is None else fill
+        if pieces is None and at is None and not (fill and can_fill):
+            pieces = 2   # the default with no gaps to count: one cut, at the longest pause
         key = (source.src, source.src.stat().st_mtime)
         if at is None and key not in self._pauses:
             self._pauses[key] = split.pauses(source.src)

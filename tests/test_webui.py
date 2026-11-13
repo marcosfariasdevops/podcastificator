@@ -277,6 +277,7 @@ def test_split_preview_plans_without_writing(tmp_path):
     p = ed.split_preview("002")
     assert p["fill"] and p["canFill"] and [x["name"] for x in p["pieces"]] == ["002_Guest.wav", "004_Guest.wav", "006_Guest.wav"]
     assert [x["id"] for x in ed.split_preview("002", pieces=2, fill=False)["pieces"]] == ["002.1", "002.2"]
+    assert [x["id"] for x in ed.split_preview("002", fill=False)["pieces"]] == ["002.1", "002.2"]   # default: one cut
     assert [x["end"] for x in ed.split_preview("002", at=[5.0], fill=False)["pieces"]][0] == 5.0
     assert not (ep.raw / "original").exists()
     with pytest.raises(LookupError):
@@ -333,4 +334,4 @@ def test_split_over_http(tmp_path):
 def test_page_has_the_split_dialog():
     from podcastifiator import webui
     html = webui.PAGE.read_text()
-    assert 'id="sp"' in html and "data-split" in html and "/api/split/preview" in html and "data-sp-w" in html and "data-sp-cut" in html
+    assert 'id="sp"' in html and "data-split" in html and "/api/split/preview" in html and "data-sp-w" in html and "data-sp-cut" in html and 'id="sp-reset"' in html and 'id="sp-bar"' in html
