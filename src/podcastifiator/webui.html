@@ -408,8 +408,8 @@ function lines(cid) {
 const spkVar = spk => `var(--s${S.speakers.indexOf(spk) % 4})`;
 const speedOf = cid => S.preview?.speeds?.[cid];   // >1 when speed to fit plays this clip faster
 const xs = s => `×${s.toFixed(2)}`;
-const fastTip = cid => { const s = speedOf(cid), k = S.preview.perClip[cid];
-  return s ? `, sped up ${xs(s)} (${fmt(k * s)} as recorded, ${Math.round(k * s - k)}s saved)` : ''; };
+const fastTip = cid => { const s = speedOf(cid), k = S.preview?.perClip?.[cid] ?? 0;
+  return s ?`, sped up ${xs(s)} (${fmt(k * s)} as recorded, ${Math.round(k * s - k)}s saved)` : ''; };
 function tape(p, d) {   // the edited episode: one segment per kept clip, the rest intro, outro and gaps; the limit marked
   if (!p) return '<div class="tape"></div>';
   const total = Math.max(d, S.max || 0) || 1, pct = t => `${100 * t / total}%`;
