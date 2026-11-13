@@ -142,8 +142,9 @@ def splices(cut: CutList, lengths: dict[Path, float]) -> list[Splice]:
 
 
 def hard_cuts(cut: CutList, load=audio.load) -> tuple[int, list[Splice]]:
-    """(cut edges, the ones landing on speech): an edge whose EDGE seconds of kept audio is within HARD_CUT dB of
-    its clip's speech level clips a word or breath, which no fade hides."""
+    """(cut edges, the ones landing on speech): an edge with sound within HARD_CUT dB of its clip's speech level in
+    the EDGE seconds on both sides runs through a word or breath, which no fade hides. Silence on either side is a
+    clean cut, even right at a word's onset or end."""
     audio_of = {src: load(src) for src in dict.fromkeys(p.source for p in cut.pieces)}
     level = {src: np.percentile(p, 90) if (p := frame_power(x, audio.SR)).size else 0.0 for src, x in audio_of.items()}
     found = splices(cut, {src: len(x) / audio.SR for src, x in audio_of.items()})
@@ -152,8 +153,8 @@ def hard_cuts(cut: CutList, load=audio.load) -> tuple[int, list[Splice]]:
     for s in found:
         x, speech = audio_of[s.source], level[s.source]
         i = int(s.src_at * audio.SR)
-        w = x[max(0, i - n):i] if s.side == "out" else x[i:i + n]
-        if speech > 0 and w.size and np.mean(np.square(w)) >= speech * 10 ** (-HARD_CUT / 10):
+        loud = lambda w: w.size and np.mean(np.square(w)) >= speech * 10 ** (-HARD_CUT / 10)  # noqa: E731
+        if speech > 0 and loud(x[max(0, i - n):i]) and loud(x[i:i + n]):
             hard.append(s)
     return len(found), hard
 
@@ -241,7 +242,7 @@ def episode(path: Path, cut: CutList, prepared: list[PreparedClip], loudness: fl
     n_splices, hard = hard_cuts(cut, load)
     if hard:
         where = ", ".join(f"{mmss(s.at)} ({s.source.stem} @ {at(s.src_at)})" for s in hard)   # all: each is a fix
-        notes.append(f"{len(hard)} cut{'s' if len(hard) > 1 else ''} land on speech at {where}: "
+        notes.append(f"{len(hard)} {'cuts land' if len(hard) > 1 else 'cut lands'} on speech at {where}: "
                      "keep or strike one more word there")
     used = {p.source for p in cut.pieces}
     clips = [p for p in prepared if p.wav in used]

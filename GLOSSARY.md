@@ -44,3 +44,6 @@ and an edit half (dead air, cuts on speech, fillers, length). Kept beside the re
 
 **Cut on speech** (hard cut): a cut whose kept edge is nearly as loud as the clip's speech, so it chops a word or
 breath that no fade hides.
+
+**Auto fix**: what render does to a cut list before playing it, measured from the audio: cut edges moved to the
+nearest quiet moment, pauses hidden inside words shortened. edit.md is left as it is.

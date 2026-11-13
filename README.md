@@ -86,6 +86,15 @@ Dead air usually means Whisper stretched a word over a pause, so pause shortenin
 that word in `edit.md`. A cut on speech usually means Whisper ended a word early: keep or strike one more word
 there. Thresholds live under `check:` in the format. Echo/reverb isn't detected yet.
 
+#### Auto fix
+
+`render` fixes two problems from the audio itself, without touching `edit.md` (`edit.auto_fix: false` in the format
+turns it off). Whisper's timestamps often end a word early or start it late, so a cut placed from them clips the
+word: each cut edge moves to the nearest quiet moment, up to 0.4 s forward at an end and 0.25 s back at a start.
+And a pause Whisper folded into a word, which pause shortening never sees, is cut to `edit.max_pause`. `check`
+measures a render as it was played, auto-fixed or not. Filler words are your call: the web editor counts the
+ones still kept and **Strike them** strikes them all as one change you can undo.
+
 #### Score
 
 `render` and `check` also score the render 0–100, kept beside it as `out/<name>-vN.score.json` and shown on each
@@ -174,6 +183,7 @@ Files without numbers: see "Files without numbers".
 | `webui.py` | `podcastifiator edit`: `edit.md` as a web page (`webui.html`), saved back as a selection |
 | `cutlist.py` | `plan()`: `edit.md` + transcripts → the episode's pieces in seconds (pure, the main test surface) |
 | `render.py` | play a cut list: decode, splice, master |
+| `fix.py` | auto fix: cut edges moved to quiet moments, hidden pauses shortened, before render and check |
 | `check.py` | quality checks on raw files, prepared clips and the rendered episode, as notes with timestamps |
 | `score.py` | the checks' measurements rated 0–100: audio, edit, overall |
 | `split.py` | `split`: cut one long clip into pieces, name them to fill the gaps (pure planning, pauses, ffmpeg writes) |

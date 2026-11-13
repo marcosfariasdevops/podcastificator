@@ -144,6 +144,7 @@ class Editor:
             "title": self.title, "maxDuration": self.max_duration, "version": _version(text),
             "canSplit": self.episode is not None, "canRun": self.episode is not None,
             "vocabulary": (self.episode.meta.get("vocabulary") or "") if self.episode else "",
+            "fillers": list(self.episode.fmt.check.fillers) if self.episode else [],
             "job": self.job.dump() if self.job else None,
             "respelled": respelled, "renders": self.renders(), "sorting": self.sorting(),
             "provenance": self.provenance(), **_dump(sel),
