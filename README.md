@@ -47,6 +47,26 @@ The speaker comes from the format's `speaker_rules`; a file no rule matches is n
 refuses until it is renamed. Each `## ` heading in `edit.md` carries an `<!-- order: ... -->` comment saying how the
 clip got its place.
 
+A file that is byte-identical to one already given (a WhatsApp audio downloaded twice, `guest (1).mp3`) is skipped
+with a warning before the chain runs, and the copy marked `(1)` is the one dropped. Two identical files already in
+`raw/` draw a warning from `prepare`, and the second is not removed.
+
+### One long file
+
+When one speaker sends every answer in one long file, cut it into pieces named to fill the gaps between the other
+clips. Say the host sent `001`, `003` and `005`, and the guest's file is `002_Guest.mp3`:
+
+```bash
+uv run podcastifiator split episodes/bdc-2026-11-06 002 --dry-run   # shows the pieces, writes nothing
+uv run podcastifiator split episodes/bdc-2026-11-06 002             # asks first, then writes 002, 004 and 006
+```
+
+The pieces take the free numbers between the other clips, and the source's own number can be reused. The `--fill`
+and `--no-fill` flags skip the question. `--no-fill` numbers the pieces `002.1`, `002.2`, and so on instead. Cuts
+fall in the longest pauses. `--at 1:23 --at 3:45` cuts where you say, and `--pieces N` sets the count. The original
+moves to `raw/original/`, and nothing is deleted. Then run `prepare`. If `edit.md` already exists, run
+`prepare --reset-edit`, because it still lists the old clip.
+
 ### Quality checks
 
 `prepare` and `render` check the audio and list what they find as warnings, with timestamps:
@@ -120,7 +140,7 @@ Files without numbers: see "Files without numbers".
 | module | job |
 |---|---|
 | `config.py` | load and validate a format YAML over defaults, as typed settings |
-| `clips.py` | find raw files, parse `NNN[.n]_Speaker`, order, flag gaps |
+| `clips.py` | find raw files, parse `NNN[.n]_Speaker`, order, flag gaps and identical copies |
 | `autoorder.py` | order and name raw files with no number: clues, speaker_rules, alternation; the auto_order record |
 | `contentorder.py` | propose a play order from transcripts: heuristic, optional Claude |
 | `audio.py` | all ffmpeg calls: enhance chain, decode, loudness measurement, two-pass master |
@@ -132,6 +152,7 @@ Files without numbers: see "Files without numbers".
 | `cutlist.py` | `plan()`: `edit.md` + transcripts → the episode's pieces in seconds (pure, the main test surface) |
 | `render.py` | play a cut list: decode, splice, master |
 | `check.py` | quality checks on raw files, prepared clips and the rendered episode, as notes with timestamps |
+| `split.py` | `split`: cut one long clip into pieces, name them to fill the gaps (pure planning, pauses, ffmpeg writes) |
 | `episode.py` | the folder layout, wiring prepare/plan/render |
 
 ```bash
