@@ -28,7 +28,9 @@ DEFAULTS: dict = {
         "loudness": -16, "intro": None, "outro": None,
     },
     "transcription": {"model": "small", "compute_type": "int8"},
-    "check": {"silence_db": -50, "silence_min": 1.5, "loudness_tolerance": 1.0, "clip_spread": 3.0},
+    "check": {"silence_db": -50, "silence_min": 1.5, "loudness_tolerance": 1.0, "clip_spread": 3.0,
+              "lra_max": 10, "snr_min": 20,
+              "fillers": ["hã", "ãh", "ã", "hum", "humm", "hmm", "eh", "ah", "uh", "éé", "ééé"]},
 }
 FREE_FORM = {"speakers", "chains"}  # user-named keys inside these maps
 
@@ -82,6 +84,9 @@ class CheckSettings:
     silence_min: float         # silences at least this long in the episode are flagged (s)
     loudness_tolerance: float  # episode may miss output.loudness by this many LU
     clip_spread: float         # a prepared clip this many LU off the median clip is flagged
+    lra_max: float             # episode loudness range above this (LU) is flagged
+    snr_min: float             # a prepared clip whose speech stands less than this (dB) above its noise is flagged
+    fillers: tuple[str, ...]   # hesitation words ("hã", "hum") counted when kept in the episode
 
 
 @dataclass(frozen=True)
@@ -205,15 +210,18 @@ def _build(path: Path, d: dict) -> Format:
                         tuple(e["autocut_phrases"]), float(e["edge_window"]))
 
     c = d["check"]
-    for k in ("silence_db", "silence_min", "loudness_tolerance", "clip_spread"):
+    nums = ("silence_db", "silence_min", "loudness_tolerance", "clip_spread", "lra_max", "snr_min")
+    for k in nums:
         if not isinstance(c[k], (int, float)):
             raise FormatError(f"check.{k} must be a number, got {c[k]!r}")
     if c["silence_db"] >= 0:
         raise FormatError(f"check.silence_db must be below 0 dBFS, got {c['silence_db']!r}")
-    for k in ("silence_min", "loudness_tolerance", "clip_spread"):
+    for k in ("silence_min", "loudness_tolerance", "clip_spread", "lra_max"):
         if c[k] <= 0:
             raise FormatError(f"check.{k} must be > 0, got {c[k]!r}")
-    check = CheckSettings(*(float(c[k]) for k in ("silence_db", "silence_min", "loudness_tolerance", "clip_spread")))
+    if not isinstance(c["fillers"], list) or not all(isinstance(f, str) and f.strip() for f in c["fillers"]):
+        raise FormatError(f"check.fillers must be a list of words, got {c['fillers']!r}")
+    check = CheckSettings(*(float(c[k]) for k in nums), tuple(f.strip() for f in c["fillers"]))
 
     return Format(
         path=path, name=d["name"] or path.stem, language=d["language"], max_duration=d["max_duration"],

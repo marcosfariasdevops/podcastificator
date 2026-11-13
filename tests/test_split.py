@@ -215,5 +215,5 @@ def test_check_after_a_split_still_runs_the_clip_checks(tmp_path):
     render.with_suffix(".edit.md").write_text(ep.edit_md.read_text())
     assert CliRunner().invoke(cli.app, ["split", str(ep.root), "002", "--no-fill", "--pieces", "3"]).exit_code == 0
     ep.prepare(log=lambda m: None, transcriber=t, reset_edit=True)
-    notes = ep.check(transcriber=t)
-    assert any("ep-v1.wav was made from other clips" in n for n in notes)
+    notes, sc = ep.check(transcriber=t)
+    assert any("ep-v1.wav was made from other clips" in n for n in notes) and sc is None
