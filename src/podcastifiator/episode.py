@@ -18,10 +18,12 @@ from pathlib import Path
 import yaml
 
 from . import audio, autocut, autoorder, check, contentorder, editdoc, render
-from .clips import Clip, discover, duplicates
+from .clips import Clip, clip_key, discover, duplicates
 from .config import CODECS, Format, load_format
+from .editdoc import mmss
 from .cutlist import CutList, Source, plan
 from .prepared import PreparedClips
+from .split import Split, apply as apply_split
 from .transcribe import Transcriber, Whisper
 
 
@@ -80,6 +82,22 @@ class Episode:
 
     def clips(self) -> tuple[list[Clip], list[str]]:
         return discover(self.raw, self.fmt)
+
+    def split(self, sp: Split) -> list[Path]:
+        """Write the pieces of sp into raw/ (see split.apply) and record them in auto_order when there is one."""
+        written = apply_split(sp, self.raw)
+        auto = self.auto_order
+        if auto:
+            old = auto.by_id().get(sp.source.id)
+            original = old.original if old else sp.source.src.name
+            added = [autoorder.Placement(original, p.clip_id, sp.source.speaker, autoorder.SPLIT, sp.fills_gaps,
+                                         f"{mmss(p.start)}–{mmss(p.end)} of {sp.source.src.name}")
+                     for p in sp.pieces]
+            kept = [p for p in auto.placements if p.clip_id != sp.source.id]
+            auto.placements = sorted(kept + added, key=lambda p: clip_key(p.clip_id))
+            self.meta["auto_order"] = auto.to_yaml()
+            self.save_meta()
+        return written
 
     def prepared(self, transcriber: Transcriber | None = None) -> PreparedClips:
         vocab = ", ".join(v for v in (self.fmt.vocabulary, self.meta.get("vocabulary")) if v) or None
