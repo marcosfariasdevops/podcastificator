@@ -10,7 +10,7 @@ import pytest
 from podcastifiator import editdoc
 from podcastifiator.cutlist import Source, plan
 from podcastifiator.editdoc import Selection
-from podcastifiator.webui import Conflict, Editor, server
+from podcastifiator.webui import Conflict, Editor, _handler, server
 
 from test_editing import EDIT, clip, doc, heard
 
@@ -335,3 +335,14 @@ def test_page_has_the_split_dialog():
     from podcastifiator import webui
     html = webui.PAGE.read_text()
     assert 'id="sp"' in html and "data-split" in html and "/api/split/preview" in html and "data-sp-w" in html and "data-sp-cut" in html and 'id="sp-reset"' in html and 'id="sp-bar"' in html
+
+
+def test_page_gone_mid_answer_is_not_an_error(editor):
+    class Gone:
+        def write(self, b):
+            raise BrokenPipeError(32, "Broken pipe")
+    H = _handler(editor)
+    h = H.__new__(H)
+    h.wfile, h.request_version, h.requestline, h.command = Gone(), "HTTP/1.1", "POST /api/split/preview HTTP/1.1", "POST"
+    h._json({"ok": True})                                  # a reload while a preview was on its way: no traceback
+    assert h.close_connection

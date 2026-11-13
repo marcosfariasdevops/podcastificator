@@ -427,10 +427,22 @@ function planMatches() {   // the server's plan is for the cuts on screen (not a
   const pl = SP.plan, cuts = spCuts();
   return pl && pl.pieces.length === cuts.length + 1 && cuts.every((t, k) => Math.abs(pl.pieces[k + 1].start - t) < 0.01);
 }
+// The cuts you chose outlive the dialog and a reload (sessionStorage), until you split, Cancel, or edit.md changes.
+const DRAFT = 'podcastifiator-split-draft';
+function spDraft() { try { return JSON.parse(sessionStorage.getItem(DRAFT)); } catch { return null; } }
+function spKeep() {
+  try {
+    if (SP && !spDefault()) sessionStorage.setItem(DRAFT, JSON.stringify({ cid:SP.cid, version:S.version, cuts:SP.cuts, pieces:SP.pieces, fill:SP.fill, typed:SP.typed }));
+    else sessionStorage.removeItem(DRAFT);
+  } catch {}
+}
+function spForget() { try { sessionStorage.removeItem(DRAFT); } catch {} }
 function openSplit(cid) {
   if (dirty()) { S.msg = 'Save your changes first, then split.'; return render(); }
   stop();
-  SP = { cid, pieces:null, cuts:null, fill:null, plan:null, err:'', busy:false, defaultN:null, typeOpen:false, typed:null };
+  const d = spDraft(), kept = d && d.cid === cid && d.version === S.version ? d : {};
+  SP = { cid, pieces:kept.pieces ?? null, cuts:kept.cuts ?? null, fill:kept.fill ?? null, plan:null, err:'', busy:false,
+         defaultN:null, typeOpen:kept.typed != null, typed:kept.typed ?? null };
   drawSplit(); sp.showModal(); planSplit(0);
 }
 function planSplit(wait = 250) {
@@ -523,6 +535,7 @@ function drawSplit() {
     <div class="sp-acts"><button class="quiet" id="spx" ${busy ? 'disabled' : ''}>Cancel</button>
       <button class="primary" id="spgo" ${ready ? '' : 'disabled'}>${busy ? 'Splitting…' : `Split into ${n} pieces`}</button></div>`;
   sp.querySelector('.sp-tx').scrollTop = scroll;
+  if (!busy) spKeep();
   if (focused) { const el = document.getElementById(focused); if (el && !el.disabled) { el.focus(); if (el.type === 'text') el.setSelectionRange(el.value.length, el.value.length); } }
   markNow();
 }
@@ -530,7 +543,7 @@ async function doSplit() {
   SP.busy = true; SP.err = ''; stop(); drawSplit();
   const r = await fetch('/api/split', { method:'POST', body:JSON.stringify(spBody()) }), j = await r.json();
   if (!r.ok) { SP.busy = false; SP.err = plain(j.error); return drawSplit(); }
-  const cid = SP.cid; SP = null; sp.close();
+  const cid = SP.cid; SP = null; spForget(); sp.close();
   await load();
   S.msg = [`Split ${cid} into ${j.pieces.join(', ')}. The previous edit.md is in edit.md.bak.`, ...j.warnings].join(' ');
   render();
@@ -543,7 +556,7 @@ sp.addEventListener('click', e => {
   if (e.target.closest('.sp-h')) return;
   if (e.target.closest('#sp-bar') && Date.now() - spDragEnd > 300) return setCuts([...spCuts(), snap(barTime(e.clientX))]);
   const t = e.target.closest('button'); if (!t) return;
-  if (t.id === 'spx') sp.close();
+  if (t.id === 'spx') { spForget(); sp.close(); }
   if (t.id === 'spgo') doSplit();
   if (t.id === 'sp-reset') resetCuts();
   if (t.id === 'sp-less') setPieces(spPieces().length - 1);
@@ -665,7 +678,7 @@ document.addEventListener('keydown', e => {
   else if ((e.ctrlKey || e.metaKey) && e.key === 'z') { e.preventDefault(); undo(); }
   else if (e.key === 'Escape') stop();
 });
-addEventListener('beforeunload', e => { if (dirty()) e.preventDefault(); });
+addEventListener('beforeunload', e => { if (dirty() || SP?.busy || (SP && !spDefault())) e.preventDefault(); });
 
 async function load() {   // the episode from the server, as saved; also after a split changed the clips
   const d = await (await fetch('/api/state')).json();
@@ -679,7 +692,10 @@ async function load() {   // the episode from the server, as saved; also after a
   drawRenders();
   changed();
 }
-load();
+load().then(() => {   // back from a reload with a split half chosen: reopen it
+  const d = spDraft();
+  if (d && d.version === S.version && S.clips[d.cid] && S.canSplit) openSplit(d.cid); else spForget();
+});
 </script>
 </body>
 </html>
