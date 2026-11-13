@@ -65,6 +65,8 @@
   .readout .msg { margin-left:auto; font-size:13px; }
   .notes { margin:10px 0 0; padding:8px 12px; border-left:3px solid var(--cut); background:var(--sheet); font-size:13px; }
   .notes p { margin:0; } .notes p + p { margin-top:4px; }
+  .notes.fillers { display:flex; align-items:center; gap:10px; flex-wrap:wrap; border-left-color:var(--warn); }
+  .notes.fillers button { padding:2px 4px; }
   .hint { margin:16px 0 0; font-size:13px; color:var(--mute); max-width:72ch; }
 
   /* job strip: the render, check or prepare running (or just finished) */
@@ -240,10 +242,19 @@
 <audio id="au" preload="metadata"></audio>
 <script>
 const S = { clips:{}, order:[], dropped:new Set(), cut:{}, preview:null, now:null, version:'', saved:'', undo:[], msg:'', speakers:[], respelled:[], renders:[], sorting:null, provenance:{}, canSplit:false,
-            canRun:false, vocabulary:'', job:null, flag:null };
+            canRun:false, vocabulary:'', fillers:new Set(), job:null, flag:null };
 const fmt = t => `${Math.floor(t/60)}:${String(Math.floor(t%60)).padStart(2,'0')}`;
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const isCut = (cid, i) => S.cut[cid].has(i);
+const norm = t => t.normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}_\s]/gu, '').trim();   // editdoc.tok
+function keptFillers() {   // [cid, word index] of every hesitation word (the format's check.fillers) still kept
+  return S.order.filter(cid => !S.dropped.has(cid)).flatMap(cid =>
+    S.clips[cid].words.flatMap((w, i) => !isCut(cid, i) && S.fillers.has(norm(w.t)) ? [[cid, i]] : []));
+}
+function strikeFillers() {   // one undoable change; Save writes it
+  const by = {}; for (const [cid, i] of keptFillers()) (by[cid] ??= []).push(i);
+  change(() => { for (const [cid, idxs] of Object.entries(by)) for (const i of idxs) S.cut[cid].add(i); });
+}
 const body = () => JSON.stringify({ version:S.version, order:S.order, dropped:[...S.dropped],
   cut:Object.fromEntries(Object.entries(S.cut).map(([k, v]) => [k, [...v]])) });
 const snapshot = () => JSON.stringify([S.order, [...S.dropped].sort(), Object.values(S.cut).map(v => [...v].sort((a,b)=>a-b))]);
@@ -377,6 +388,10 @@ function render() {
         over ? `<span class="over">${fmt(d - S.max)} over the limit</span>` : S.max ? `<span class="left">${fmt(S.max - d)} to spare</span>` : ''}${
         S.msg ? `<span class="msg">${esc(S.msg)}</span>` : ''}</div>
       <div id="job"></div>
+      ${(f => f.length ? `<div class="notes fillers"><p>${f.length} filler word${f.length > 1 ? 's' : ''} kept (${
+        esc(Object.entries(f.reduce((n, [cid, i]) => (n[norm(S.clips[cid].words[i].t)] = (n[norm(S.clips[cid].words[i].t)] ?? 0) + 1, n), {}))
+          .sort((a, b) => b[1] - a[1]).map(([w, n]) => `${w} ×${n}`).join(', '))}).</p>
+        <button class="quiet" data-strike-fillers title="Strike every one; Ctrl+Z undoes, Save writes edit.md">Strike them</button></div>` : '')(keptFillers())}
       ${S.respelled.length || p?.notes?.length ? `<div class="notes">${
         S.respelled.length ? `<p>You corrected words by hand in ${S.respelled.map(esc).join(', ')}. Saving here writes the transcript's spelling back; the old file is kept as edit.md.bak.</p>` : ''}${
         (p?.notes ?? []).map(n => `<p>${esc(n)}</p>`).join('')}</div>` : ''}
@@ -556,7 +571,8 @@ function drawRenders() {
     ${S.canRun ? '<div class="rd-go"></div>' : ''}
     ${S.renders.length ? S.renders.map((r, k) => `<div class="rn">
       <div class="rn-top"><span class="rn-name">${esc(r.name)}</span>${k === 0 ? '<span class="rn-tag">Latest</span>' : ''}</div>
-      <p class="rn-meta">${when(r.mtime)} · ${r.duration != null ? fmt(r.duration) : 'length unknown'} · ${mb(r.size)}</p>
+      <p class="rn-meta">${when(r.mtime)} · ${r.duration != null ? fmt(r.duration) : 'length unknown'} · ${mb(r.size)}${
+        r.score?.fixed ? ' · <span title="Cut edges moved to quiet moments and hidden pauses shortened (edit.auto_fix)">auto-fixed</span>' : ''}</p>
       <audio controls preload="none" src="/out/${encodeURIComponent(r.name)}"></audio>
       ${scoreOf(r)}
       ${checksOf(r.name)}
@@ -862,6 +878,7 @@ document.addEventListener('click', e => {
   if (t.dataset.split) openSplit(t.dataset.split);
   if (t.dataset.play) listen(t.dataset.play);
   if (t.classList.contains('ts')) playFrom(t.dataset.cid, +t.dataset.t);
+  if (t.dataset.strikeFillers !== undefined) strikeFillers();
   if (t.dataset.spotCid) { e.preventDefault(); goTo(t.dataset.spotCid, +t.dataset.spotT); }
   if (t.dataset.line) {
     const [cid, a, b] = t.dataset.line.split(':'), idxs = range(+a, +b);
@@ -894,7 +911,7 @@ async function load() {   // the episode from the server, as saved; also after a
   const d = await (await fetch('/api/state')).json();
   Object.assign(S, { title:d.title, max:d.maxDuration, clips:d.clips, order:d.order, dropped:new Set(d.dropped),
                      version:d.version, respelled:d.respelled, renders:d.renders, sorting:d.sorting, provenance:d.provenance,
-                     canSplit:d.canSplit, canRun:d.canRun, vocabulary:d.vocabulary, cut:{}, undo:[], preview:null,
+                     canSplit:d.canSplit, canRun:d.canRun, vocabulary:d.vocabulary, fillers:new Set(d.fillers.map(norm)), cut:{}, undo:[], preview:null,
                      speakers:[...new Set(d.order.map(cid => d.clips[cid].speaker))] });
   for (const cid of Object.keys(d.clips)) S.cut[cid] = new Set(d.cut[cid] || []);
   S.saved = snapshot();

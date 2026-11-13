@@ -22,7 +22,7 @@ DEFAULTS: dict = {
     "speakers": {},
     "speaker_rules": [],
     "chains": {"voice": ["highpass=f=80", "afftdn=nf=-25:tn=1", "loudnorm=I=-18:TP=-2:LRA=7"]},
-    "edit": {"gap": 0.35, "max_pause": 0.9, "pad": 0.06, "autocut_phrases": [], "edge_window": 8},
+    "edit": {"gap": 0.35, "max_pause": 0.9, "pad": 0.06, "autocut_phrases": [], "edge_window": 8, "auto_fix": True},
     "output": {
         "format": "mp3", "bitrate": "128k", "sample_rate": 44100, "channels": 1,
         "loudness": -16, "intro": None, "outro": None,
@@ -55,6 +55,7 @@ class EditSettings:
     pad: float               # breathing room around every cut (s)
     autocut_phrases: tuple[str, ...]
     edge_window: float       # suggested cuts only within this many seconds of a clip edge
+    auto_fix: bool = True    # render moves cut edges to quiet moments and shortens hidden pauses (fix.py)
 
 
 @dataclass(frozen=True)
@@ -206,8 +207,10 @@ def _build(path: Path, d: dict) -> Format:
             re.compile(pat)
         except re.error as err:
             raise FormatError(f"edit.autocut_phrases: {pat!r} is not a valid regex: {err}") from None
+    if not isinstance(e["auto_fix"], bool):
+        raise FormatError(f"edit.auto_fix must be true or false, got {e['auto_fix']!r}")
     edit = EditSettings(float(e["gap"]), float(e["max_pause"]), float(e["pad"]),
-                        tuple(e["autocut_phrases"]), float(e["edge_window"]))
+                        tuple(e["autocut_phrases"]), float(e["edge_window"]), e["auto_fix"])
 
     c = d["check"]
     nums = ("silence_db", "silence_min", "loudness_tolerance", "clip_spread", "lra_max", "snr_min")
