@@ -122,6 +122,13 @@ because saving from the page writes the transcript's spelling back. **Renders** 
 in `out/`, newest first, to play in the page, each with the cut list it was made from. **Load these cuts** brings
 a render's cuts back into the page as unsaved changes (Ctrl+Z undoes); Save writes them to `edit.md`.
 
+The page runs the other steps too, one at a time, with progress and results in a strip under the length:
+**Render** (in the header and the Renders drawer) writes the saved `edit.md` as the next version in `out/` and
+lists what its checks found; **Check** on a render re-runs every quality check against it; **Prepare…** sets
+the episode's vocabulary (saved to `episode.yaml`) and redoes out-of-date clips, optionally every clip or a fresh
+`edit.md` (the old one kept as `edit.md.bak`). Each asks you to save first. Creating an episode (`new`) and
+listing formats stay on the command line, and `edit` still needs a `prepare` first when a clip is out of date.
+
 The **Sorting** selector offers "Off (as received)" plus one entry per method; methods that could not run are greyed
 with the reason. Choosing one reorders the page only: Save writes it, Ctrl+Z undoes. Each clip has a badge for how it
 got its place, in the warning colour for guesses.

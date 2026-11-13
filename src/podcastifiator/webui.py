@@ -5,9 +5,11 @@ clips, drag clips into a new order, listen to any clip as edited. Saving writes 
 come out as ~~text~~, dropped clips lose their section), keeping the previous file as edit.md.bak.
 A drawer lists every render in out/ to play, each with the cut list it was made from, which the page can
 load back in as unsaved changes. A long clip can be split from the page (see split.py): the pieces are prepared
-and take the clip's place in edit.md, keeping every other clip's cuts.
+and take the clip's place in edit.md, keeping every other clip's cuts. Render, check and prepare run from the page
+too, one at a time, as a background Job the page polls.
 
     Editor   the episode's edit.md as a Selection: preview it, save it (refuses if edit.md changed meanwhile)
+    Job      a render, check or prepare running in a thread: its log so far, then its result or error
     server() a local HTTP server for webui.html, the JSON API and the clips' enhanced audio
 """
 
@@ -42,6 +44,24 @@ class PrepareFailed(RuntimeError):
     """The split was written to raw/ but preparing the pieces failed."""
 
 
+class Busy(RuntimeError):
+    """A render, check, prepare or split is already running."""
+
+
+@dataclass
+class Job:
+    id: int
+    kind: str                           # render | check | prepare
+    log: list[str] = field(default_factory=list)
+    result: dict | None = None
+    error: str | None = None
+    done: bool = False
+
+    def dump(self) -> dict:
+        return {"id": self.id, "kind": self.kind, "log": self.log[-200:], "result": self.result,
+                "error": self.error, "done": self.done}
+
+
 def _version(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()[:16]
 
@@ -62,7 +82,8 @@ class Editor:
     transcriber: object | None = None   # for preparing split pieces; None -> the format's Whisper
     _lengths: dict = field(default_factory=dict, repr=False)   # (name, mtime) -> seconds, so ffprobe runs once per file
     _pauses: dict = field(default_factory=dict, repr=False)    # (path, mtime) -> pauses, decoded once per file
-    _splitting: threading.Lock = field(default_factory=threading.Lock, repr=False)
+    job: Job | None = None              # the latest render, check or prepare, running or finished
+    _busy: threading.Lock = field(default_factory=threading.Lock, repr=False)   # held by a split or a job
 
     @classmethod
     def open(cls, ep, transcriber=None) -> "Editor":
@@ -121,7 +142,9 @@ class Editor:
         respelled = [e.clip_id for e in editdoc.read(text, self._words())[0] if e.respelled] if text else []
         return {
             "title": self.title, "maxDuration": self.max_duration, "version": _version(text),
-            "canSplit": self.episode is not None,
+            "canSplit": self.episode is not None, "canRun": self.episode is not None,
+            "vocabulary": (self.episode.meta.get("vocabulary") or "") if self.episode else "",
+            "job": self.job.dump() if self.job else None,
             "respelled": respelled, "renders": self.renders(), "sorting": self.sorting(),
             "provenance": self.provenance(), **_dump(sel),
             "clips": {cid: {"speaker": self.speakers[cid], "duration": s.duration,
@@ -159,7 +182,7 @@ class Editor:
     def save(self, sel: Selection, version: str) -> str:
         """Write edit.md, backing up the old one. Raises Conflict if edit.md changed since `version`.
         Waits for a running split, which writes edit.md when it ends."""
-        with self._splitting:
+        with self._busy:
             old = self._current(version)
             return self._write(old, self.preview(sel)["text"])
 
@@ -194,7 +217,7 @@ class Editor:
         edit.md with the pieces in the clip's place: auto-cut suggestions for them, every other clip as it was.
         Raises Conflict if edit.md changed since `version` (the page must save first), PrepareFailed if the
         pieces were written but could not be prepared."""
-        with self._splitting:
+        with self._busy:
             old = self._current(version)
             sel = self._selection(old)
             sp, _ = self._split_plan(clip_id, pieces, at, fill)
@@ -213,6 +236,77 @@ class Editor:
             text = self.preview(Selection(_place(sel.order, clip_id, ids, sp.fills_gaps), dropped, cut))["text"]
             return {"version": self._write(old, text), "pieces": ids,
                     "warnings": [w for w in warnings if not w.startswith("edit.md already exists")]}
+
+    def _start(self, kind: str, work, version: str | None = None) -> dict:
+        """Run work(log) -> result in a thread as the one job. Raises Busy if a job or split is running,
+        Conflict if `version` is given and edit.md changed since."""
+        if self.episode is None:
+            raise ValueError(f"this editor was opened without an episode, so it cannot {kind}")
+        if not self._busy.acquire(blocking=False):
+            raise Busy(f"{self.job.kind if self.job and not self.job.done else 'a split'} is running; wait for it")
+        try:
+            if version is not None:
+                self._current(version)
+        except BaseException:
+            self._busy.release()
+            raise
+        job = self.job = Job((self.job.id + 1) if self.job else 1, kind)
+
+        def run():
+            try:
+                job.result = work(job.log.append)
+            except Exception as e:   # shown in the page; the server keeps running
+                job.error = str(e) or type(e).__name__
+            finally:
+                job.done = True
+                self._busy.release()
+
+        threading.Thread(target=run, daemon=True).start()
+        return job.dump()
+
+    def render(self, version: str) -> dict:
+        """Start rendering edit.md as saved into the next version in out/ (see Episode.render). The page must
+        save first: Conflict if edit.md changed since `version`."""
+        def work(log):
+            path, dur, notes = self.episode.render(log=log, transcriber=self.transcriber)
+            return {"name": path.name, "duration": dur, "notes": notes}
+        return self._start("render", work, version)
+
+    def check(self, name: str | None = None) -> dict:
+        """Start every quality check (see Episode.check) against the render `name`, default the newest.
+        Raises LookupError if `name` is not a render."""
+        f = None
+        if name:
+            f = next((f for f in renders(self.out_dir) if f.name == name) if self.out_dir else (), None)
+            if f is None:
+                raise LookupError(f"{name} is not a render")
+
+        def work(log):
+            target = f or (next(iter(renders(self.out_dir)), None) if self.out_dir else None)
+            log(f"checking the clips{f' and {target.name}' if target else ''}")
+            return {"name": target.name if target else None, "notes": self.episode.check(target, self.transcriber)}
+        return self._start("check", work)
+
+    def prepare(self, version: str, rebuild: bool = False, reset_edit: bool = False,
+                vocabulary: str | None = None) -> dict:
+        """Start `prepare`: store the episode's vocabulary when given, bring every clip up to date (all of them
+        when `rebuild`), write a fresh edit.md when `reset_edit` (the old one kept as edit.md.bak), then reload
+        the clips. Conflict if edit.md changed since `version`."""
+        ep = self.episode
+
+        def work(log):
+            if vocabulary is not None and vocabulary.strip() != (ep.meta.get("vocabulary") or ""):
+                ep.meta["vocabulary"] = vocabulary.strip()
+                ep.save_meta()
+                log("vocabulary saved to episode.yaml")
+            old = self._text()
+            warnings = ep.prepare(log=log, rebuild=rebuild, reset_edit=reset_edit, transcriber=self.transcriber)
+            if reset_edit and old:
+                self.edit_md.with_name("edit.md.bak").write_text(old)
+            self._reload()
+            return {"warnings": [w for w in warnings if not w.startswith("edit.md already exists")],
+                    "version": _version(self._text())}
+        return self._start("prepare", work, version)
 
     def renders(self) -> list[dict]:
         """Every rendered file in out_dir, newest first."""
@@ -328,6 +422,8 @@ def _handler(editor: Editor):
                 return self._json(editor.state())
             if path == "/api/renders":
                 return self._json(editor.renders())
+            if path == "/api/job":
+                return self._json(editor.job.dump() if editor.job else None)
             if path.startswith("/audio/") and (src := editor.sources.get(path[len("/audio/"):])):
                 return self._file(src.path, "audio/wav")
             if path.startswith("/api/cuts/"):
@@ -367,13 +463,21 @@ def _handler(editor: Editor):
                     return self._json(editor.split_preview(**_split_args(body)))
                 if self.path == "/api/split":
                     return self._json(editor.split(version=body.get("version", ""), **_split_args(body)))
+                if self.path == "/api/render":
+                    return self._json(editor.render(str(body.get("version", ""))))
+                if self.path == "/api/check":
+                    return self._json(editor.check(body.get("name") or None))
+                if self.path == "/api/prepare":
+                    vocab = body.get("vocabulary")
+                    return self._json(editor.prepare(str(body.get("version", "")), bool(body.get("rebuild")),
+                                                     bool(body.get("resetEdit")), None if vocab is None else str(vocab)))
                 sel = _load(body, editor.sources)
                 if self.path == "/api/preview":
                     return self._json(editor.preview(sel))
                 if self.path == "/api/save":
                     return self._json({"version": editor.save(sel, body.get("version", ""))})
                 self._json({"error": "not found"}, 404)
-            except Conflict as e:
+            except (Conflict, Busy) as e:
                 self._json({"error": str(e)}, 409)
             except (PrepareFailed, FileExistsError) as e:
                 self._json({"error": str(e)}, 500 if isinstance(e, PrepareFailed) else 409)
