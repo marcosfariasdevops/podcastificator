@@ -10,7 +10,7 @@ from .editdoc import mmss
 from . import audio, autoorder
 from .episode import Episode, expand_sources
 from .prepared import StaleClip
-from .split import free_numbers, gaps, pauses, piece_count, plan, sub_ids
+from .split import free_numbers, gaps, pauses, piece_count, plan, seconds, sub_ids
 
 app = typer.Typer(no_args_is_help=True, add_completion=False, help="Raw clips in, edited podcast out.")
 con = Console()
@@ -145,7 +145,7 @@ def split(
     source = next((c for c in clips if c.id == clip_id), None)
     if source is None:
         raise ValueError(f"no clip {clip_id} in {ep.raw}")
-    cuts = [_seconds(t) for t in at] if at else None
+    cuts = [seconds(t) for t in at] if at else None
     if fill is None and free_numbers(clips, source):
         n = piece_count(clips, source, pieces=pieces, at=cuts, fill=True)
         fill = typer.confirm(f"Name the pieces {', '.join(gaps(clips, source, n))} to fill the gaps between the "
@@ -166,15 +166,6 @@ def split(
         con.print(f"next: [bold]podcastifiator prepare --reset-edit {episode}[/] (edit.md still lists the old clip)")
     else:
         con.print(f"next: [bold]podcastifiator prepare {episode}[/]")
-
-
-def _seconds(t: str) -> float:
-    """"1:23" or "83.5" as seconds."""
-    mins, _, secs = t.rpartition(":")
-    try:
-        return float(mins or 0) * 60 + float(secs)
-    except ValueError:
-        raise ValueError(f"--at {t!r}: give m:ss or seconds") from None
 
 
 def main():

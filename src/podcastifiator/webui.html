@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- `podcastifiator edit`: edit.md as a page, plus a drawer of every render in out/. Served by webui.py; state lives here until Save writes edit.md. -->
+<!-- `podcastifiator edit`: edit.md as a page, plus a drawer of every render in out/ and a dialog that splits a long clip. Served by webui.py; state lives here until Save writes edit.md. -->
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
@@ -118,6 +118,31 @@
   .rn summary:hover { color:var(--ink); }
   .rn pre { margin:8px 0 0; padding:10px 12px; max-height:340px; overflow:auto; background:var(--paper); border-radius:4px;
             font:12px/1.55 ui-monospace, monospace; white-space:pre-wrap; }
+
+  /* split dialog: plan the pieces of one long clip, then write and prepare them */
+  #sp { width:min(640px, calc(100vw - 32px)); max-height:calc(100vh - 48px); border:1px solid var(--line); border-radius:10px;
+        background:var(--sheet); color:var(--ink); padding:22px 24px; box-shadow:0 18px 48px #00000033; color-scheme:light dark; }
+  #sp::backdrop { background:#0000004d; }
+  #sp h2 { font:600 20px/1.2 var(--read); margin:0; }
+  #sp .sub { color:var(--mute); font-size:13px; margin:4px 0 16px; max-width:60ch; }
+  .sp-form { display:flex; gap:14px 22px; flex-wrap:wrap; align-items:end; }
+  .sp-form label { display:flex; flex-direction:column; gap:5px; font-size:13px; color:var(--mute); }
+  .sp-form input[type=number], .sp-form input[type=text] { font:15px var(--ui); color:var(--ink); background:var(--paper);
+        border:1px solid var(--line); border-radius:6px; padding:6px 9px; }
+  .sp-form input[type=number] { width:6em; } .sp-form input[type=text] { width:14em; }
+  .sp-form input:disabled { opacity:.5; }
+  .sp-form fieldset { border:0; margin:0; padding:0; display:flex; flex-direction:column; gap:4px; font-size:13px; }
+  .sp-form legend { color:var(--mute); padding:0; margin-bottom:5px; }
+  .sp-form fieldset label { flex-direction:row; align-items:center; gap:6px; color:var(--ink); }
+  .sp-list { margin:18px 0 0; padding:0; list-style:none; border-top:1px solid var(--line); }
+  .sp-list li { display:grid; grid-template-columns:auto 1fr auto; gap:2px 14px; align-items:baseline; padding:10px 0; border-bottom:1px solid var(--line); }
+  .sp-name { font-weight:600; } .sp-range { color:var(--mute); font-size:13px; text-align:right; }
+  .sp-words { grid-column:1 / -1; font:14px/1.5 var(--read); color:var(--mute); }
+  .sp-words b { font-weight:400; color:var(--ink); }
+  .sp-list li button { grid-column:1 / -1; justify-self:start; padding-left:0; }
+  .sp-err { margin:14px 0 0; color:var(--cut); font-size:13px; }
+  .sp-busy { margin:14px 0 0; font-size:13px; }
+  .sp-acts { display:flex; justify-content:flex-end; gap:8px; margin-top:20px; }
   @media (max-width:720px) {
     .wrap { padding:0 16px 80px; }
     section { grid-template-columns:1fr; gap:12px; }
@@ -132,9 +157,10 @@
 <div class="wrap" id="app"><p class="hint">Loading the episode…</p></div>
 <pre id="md"></pre>
 <aside id="rd" aria-label="Renders"></aside>
+<dialog id="sp" aria-label="Split a clip"></dialog>
 <audio id="au" preload="metadata"></audio>
 <script>
-const S = { clips:{}, order:[], dropped:new Set(), cut:{}, preview:null, now:null, version:'', saved:'', undo:[], msg:'', speakers:[], respelled:[], renders:[], sorting:null, provenance:{} };
+const S = { clips:{}, order:[], dropped:new Set(), cut:{}, preview:null, now:null, version:'', saved:'', undo:[], msg:'', speakers:[], respelled:[], renders:[], sorting:null, provenance:{}, canSplit:false };
 const fmt = t => `${Math.floor(t/60)}:${String(Math.floor(t%60)).padStart(2,'0')}`;
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const isCut = (cid, i) => S.cut[cid].has(i);
@@ -181,10 +207,10 @@ async function save() {
 
 // ---- audio: plays a clip as edited, skipping struck words ----
 const au = document.getElementById('au');
-let playing = null, pausedAt = null;   // pausedAt: { cid, t } after Pause, so Listen resumes there
-function playFrom(cid, t) {
+let playing = null, pausedAt = null, stopAt = null;   // pausedAt: { cid, t } after Pause, so Listen resumes there
+function playFrom(cid, t, end = null) {   // end: stop there (a split piece), else play to the clip's end
   if (au.dataset.cid !== cid) { au.src = `/audio/${cid}`; au.dataset.cid = cid; }
-  playing = cid; pausedAt = null; markPlay();
+  playing = cid; pausedAt = null; stopAt = end; markPlay();
   const go = () => { au.currentTime = t; au.play(); };
   au.readyState >= 1 ? go() : au.addEventListener('loadedmetadata', go, { once:true });
 }
@@ -199,6 +225,7 @@ function markPlay() { document.querySelectorAll('button[data-play]').forEach(b =
 au.addEventListener('timeupdate', () => {
   if (!playing) return;
   const ws = S.clips[playing].words, t = au.currentTime;
+  if (stopAt != null && t >= stopAt) return stop();
   let i = ws.findIndex(w => w.e > t);
   if (i < 0) return stop();
   if (isCut(playing, i)) {
@@ -274,7 +301,8 @@ function render() {
           <div class="who">${esc(c.speaker)}</div>
           <div class="dur">${drop ? `${fmt(c.duration)}, dropped` : `${fmt(kept(cid))} kept of ${fmt(c.duration)}`}</div>
           <div class="acts">${drop ? '' : `<button data-play="${cid}">${playLabel(cid)}</button>`}
-            <button class="quiet" data-drop="${cid}">${drop ? 'Restore clip' : 'Drop clip'}</button></div>
+            <button class="quiet" data-drop="${cid}">${drop ? 'Restore clip' : 'Drop clip'}</button>${
+            S.canSplit ? `<button class="quiet" data-split="${cid}" title="Cut this clip into pieces at its pauses">Split…</button>` : ''}</div>
         </div>
         <div class="body">${drop ? '<p class="tx-dropped">Left out of the episode.</p>' : c.words.length ? lines(cid).map(idxs =>
           `<div class="ln"><span class="ts" data-cid="${cid}" data-t="${c.words[idxs[0]].s}" title="Listen from here">${fmt(c.words[idxs[0]].s)}</span><p class="tx">${
@@ -340,6 +368,75 @@ document.addEventListener('play', e => {   // one thing plays at a time: a rende
 }, true);
 addEventListener('focus', loadRenders);
 
+// ---- split dialog: preview where the cuts fall, then write the pieces, prepare them and reload ----
+const sp = document.getElementById('sp');
+let SP = null, spt = null, spAsked = 0;
+const spBody = () => ({ clip:SP.cid, version:S.version, fill:SP.fill,
+  pieces:SP.at.trim() ? null : SP.pieces, at:SP.at.split(/[,;\s]+/).filter(Boolean) });
+const plain = e => String(e).replace(/^bad request: /, '');
+function openSplit(cid) {
+  if (dirty()) { S.msg = 'Save your changes first, then split.'; return render(); }
+  stop();
+  SP = { cid, pieces:null, at:'', fill:null, plan:null, err:'', busy:false };
+  drawSplit(); sp.showModal(); planSplit(0);
+}
+function planSplit(wait = 250) {
+  clearTimeout(spt);
+  spt = setTimeout(async () => {
+    const n = ++spAsked;
+    const r = await fetch('/api/split/preview', { method:'POST', body:JSON.stringify(spBody()) }), j = await r.json();
+    if (n !== spAsked || !SP) return;
+    if (r.ok) { SP.plan = j; SP.err = ''; SP.fill = j.fill; if (!SP.at.trim()) SP.pieces = j.pieces.length; }
+    else { SP.plan = null; SP.err = plain(j.error); }
+    drawSplit();
+  }, wait);
+}
+function snippet(cid, a, b) {   // first and last few words of a piece, from the clip's transcript
+  const ws = S.clips[cid].words.filter(w => (w.s + w.e) / 2 >= a && (w.s + w.e) / 2 < b).map(w => esc(w.t));
+  if (!ws.length) return '<i>no speech</i>';
+  return ws.length <= 16 ? `<b>${ws.join(' ')}</b>` : `<b>${ws.slice(0, 7).join(' ')}</b> … <b>${ws.slice(-7).join(' ')}</b>`;
+}
+function drawSplit() {
+  if (!SP) return;
+  const c = S.clips[SP.cid], pl = SP.plan, busy = SP.busy, focused = document.activeElement?.id;
+  sp.innerHTML = `
+    <h2>Split clip ${esc(SP.cid)}</h2>
+    <p class="sub">${esc(c.speaker)}, ${fmt(c.duration)}. Cuts fall in the longest pauses unless you give the times. The original moves to raw/original/, the pieces are prepared, and they take this clip's place in edit.md. Your cuts in other clips stay; this clip's struck words are replaced by auto-cut suggestions.</p>
+    <div class="sp-form">
+      <label>Pieces<input type="number" id="sp-n" min="2" step="1" value="${SP.pieces ?? ''}" ${SP.at.trim() || busy ? 'disabled' : ''}></label>
+      <label>Or cut at (m:ss, comma-separated)<input type="text" id="sp-at" placeholder="1:23, 3:45" value="${esc(SP.at)}" ${busy ? 'disabled' : ''}></label>
+      <fieldset ${busy ? 'disabled' : ''}><legend>Name the pieces</legend>
+        <label><input type="radio" name="sp-fill" value="1" ${SP.fill ? 'checked' : ''} ${pl && !pl.canFill ? 'disabled' : ''}>Fill the gaps between other clips</label>
+        <label><input type="radio" name="sp-fill" value="0" ${SP.fill === false ? 'checked' : ''}>As sub-clips (${esc(SP.cid)}.1, ${esc(SP.cid)}.2, …)</label></fieldset>
+    </div>
+    ${pl ? `<ul class="sp-list">${pl.pieces.map(p => `<li>
+        <span class="sp-name">${esc(p.name)}</span><span></span><span class="sp-range">${fmt(p.start)}–${fmt(p.end)} · ${(p.end - p.start).toFixed(1)}s</span>
+        <span class="sp-words">${snippet(SP.cid, p.start, p.end)}</span>
+        <button class="quiet" data-sp-play="${p.start}:${p.end}">▶ Listen to this piece</button></li>`).join('')}</ul>` : ''}
+    ${SP.err ? `<p class="sp-err" role="alert">${esc(SP.err)}</p>` : ''}
+    ${busy ? '<p class="sp-busy" role="status">Splitting and preparing the pieces. Transcribing can take a few minutes…</p>' : ''}
+    <div class="sp-acts"><button class="quiet" id="spx" ${busy ? 'disabled' : ''}>Cancel</button>
+      <button class="primary" id="spgo" ${pl && !busy ? '' : 'disabled'}>Split into ${pl ? pl.pieces.length : '…'} pieces</button></div>`;
+  if (focused) { const el = document.getElementById(focused); if (el && !el.disabled) { el.focus(); if (el.type === 'text') el.setSelectionRange(el.value.length, el.value.length); } }
+}
+async function doSplit() {
+  SP.busy = true; SP.err = ''; stop(); drawSplit();
+  const r = await fetch('/api/split', { method:'POST', body:JSON.stringify(spBody()) }), j = await r.json();
+  if (!r.ok) { SP.busy = false; SP.err = plain(j.error); return drawSplit(); }
+  const cid = SP.cid; SP = null; sp.close();
+  await load();
+  S.msg = [`Split ${cid} into ${j.pieces.join(', ')}. The previous edit.md is in edit.md.bak.`, ...j.warnings].join(' ');
+  render();
+}
+sp.addEventListener('cancel', e => { if (SP?.busy) e.preventDefault(); });
+sp.addEventListener('close', () => { if (SP && !SP.busy) { SP = null; stop(); } });
+sp.addEventListener('input', e => {
+  if (!SP) return;
+  if (e.target.id === 'sp-n') { SP.pieces = e.target.value ? +e.target.value : null; planSplit(); }
+  if (e.target.id === 'sp-at') { SP.at = e.target.value; planSplit(400); }
+  if (e.target.name === 'sp-fill') { SP.fill = e.target.value === '1'; planSplit(0); }
+});
+
 // ---- input ----
 let paint = null;
 const range = (a, b) => Array.from({ length:Math.abs(b - a) + 1 }, (_, k) => Math.min(a, b) + k);
@@ -372,6 +469,10 @@ document.addEventListener('click', e => {
   if (t.id === 'rdx') drawer(null);
   if (t.dataset.load) loadCuts(t.dataset.load);
   if (t.dataset.drop) toggleDrop(t.dataset.drop);
+  if (t.dataset.split) openSplit(t.dataset.split);
+  if (t.id === 'spx') sp.close();
+  if (t.id === 'spgo') doSplit();
+  if (t.dataset.spPlay) { const [a, b] = t.dataset.spPlay.split(':').map(Number); playFrom(SP.cid, a, b); }
   if (t.dataset.play) listen(t.dataset.play);
   if (t.classList.contains('ts')) playFrom(t.dataset.cid, +t.dataset.t);
   if (t.dataset.line) {
@@ -396,20 +497,23 @@ document.addEventListener('drop', e => {
 document.addEventListener('keydown', e => {
   if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); if (dirty()) save(); }
   else if ((e.ctrlKey || e.metaKey) && e.key === 'z') { e.preventDefault(); undo(); }
-  else if (e.key === 'Escape') stop();
+  else if (e.key === 'Escape' && !sp.open) stop();
 });
 addEventListener('beforeunload', e => { if (dirty()) e.preventDefault(); });
 
-(async () => {
+async function load() {   // the episode from the server, as saved; also after a split changed the clips
   const d = await (await fetch('/api/state')).json();
   Object.assign(S, { title:d.title, max:d.maxDuration, clips:d.clips, order:d.order, dropped:new Set(d.dropped),
                      version:d.version, respelled:d.respelled, renders:d.renders, sorting:d.sorting, provenance:d.provenance,
+                     canSplit:d.canSplit, cut:{}, undo:[], preview:null,
                      speakers:[...new Set(d.order.map(cid => d.clips[cid].speaker))] });
   for (const cid of Object.keys(d.clips)) S.cut[cid] = new Set(d.cut[cid] || []);
   S.saved = snapshot();
+  au.removeAttribute('src'); delete au.dataset.cid;   // a split piece may reuse the old clip's number
   drawRenders();
   changed();
-})();
+}
+load();
 </script>
 </body>
 </html>

@@ -4,7 +4,8 @@ The page shows edit.md as a document: strike words by clicking or dragging acros
 clips, drag clips into a new order, listen to any clip as edited. Saving writes edit.md (struck words
 come out as ~~text~~, dropped clips lose their section), keeping the previous file as edit.md.bak.
 A drawer lists every render in out/ to play, each with the cut list it was made from, which the page can
-load back in as unsaved changes.
+load back in as unsaved changes. A long clip can be split from the page (see split.py): the pieces are prepared
+and take the clip's place in edit.md, keeping every other clip's cuts.
 
     Editor   the episode's edit.md as a Selection: preview it, save it (refuses if edit.md changed meanwhile)
     server() a local HTTP server for webui.html, the JSON API and the clips' enhanced audio
@@ -16,12 +17,14 @@ import hashlib
 import json
 import re
 import subprocess
+import threading
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote
 
-from . import audio, autoorder, editdoc
+from . import audio, autocut, autoorder, editdoc, split
+from .clips import clip_key
 from .episode import cut_list, renders
 from .config import EditSettings
 from .cutlist import Source, plan
@@ -33,6 +36,10 @@ OUT_TYPES = {".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".wav": "audio/wav", ".m
 
 class Conflict(RuntimeError):
     pass
+
+
+class PrepareFailed(RuntimeError):
+    """The split was written to raw/ but preparing the pieces failed."""
 
 
 def _version(text: str) -> str:
@@ -51,15 +58,26 @@ class Editor:
     max_duration: float | None = None
     out_dir: Path | None = None         # where render writes; listed in the page
     auto: autoorder.AutoOrder | None = None   # how the clips were ordered; None -> no Sorting selector
+    episode: object | None = None       # the Episode, for splitting; None -> no splits
+    transcriber: object | None = None   # for preparing split pieces; None -> the format's Whisper
     _lengths: dict = field(default_factory=dict, repr=False)   # (name, mtime) -> seconds, so ffprobe runs once per file
+    _pauses: dict = field(default_factory=dict, repr=False)    # (path, mtime) -> pauses, decoded once per file
+    _splitting: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     @classmethod
-    def open(cls, ep) -> "Editor":
+    def open(cls, ep, transcriber=None) -> "Editor":
         """Raises StaleClip if a clip needs `prepare` first."""
-        clips, intro, outro = ep.sources()
-        return cls(ep.edit_md, ep.title, {cid: spk for cid, (spk, _) in clips.items()},
-                   {cid: s for cid, (_, s) in clips.items()}, ep.fmt.edit,
-                   intro, outro, ep.fmt.max_duration, ep.out, ep.auto_order)
+        ed = cls(ep.edit_md, ep.title, {}, {}, ep.fmt.edit, max_duration=ep.fmt.max_duration, out_dir=ep.out,
+                 episode=ep, transcriber=transcriber)
+        ed._reload()
+        return ed
+
+    def _reload(self) -> None:
+        ep = self.episode
+        clips, self.intro, self.outro = ep.sources(self.transcriber)
+        self.speakers = {cid: spk for cid, (spk, _) in clips.items()}
+        self.sources = {cid: s for cid, (_, s) in clips.items()}
+        self.auto = ep.auto_order
 
     def _text(self) -> str:
         return self.edit_md.read_text() if self.edit_md.exists() else ""
@@ -91,17 +109,19 @@ class Editor:
         return {cid: {"method": p.method, "guess": p.guess, "original": p.original, "clue": p.clue, "text": p.describe()}
                 for cid, p in self.auto.by_id().items() if cid in self.sources}
 
+    def _selection(self, text: str) -> Selection:
+        if text:
+            return editdoc.selection(text, self._words())
+        return Selection(list(self.sources), set(), {cid: set() for cid in self.sources})
+
     def state(self) -> dict:
         """Everything the page starts from: clips with their words, the current selection, a version to save against."""
         text = self._text()
-        if text:
-            sel = editdoc.selection(text, self._words())
-            edits, _ = editdoc.read(text, self._words())
-            respelled = [e.clip_id for e in edits if e.respelled]
-        else:
-            sel, respelled = Selection(list(self.sources), set(), {cid: set() for cid in self.sources}), []
+        sel = self._selection(text)
+        respelled = [e.clip_id for e in editdoc.read(text, self._words())[0] if e.respelled] if text else []
         return {
             "title": self.title, "maxDuration": self.max_duration, "version": _version(text),
+            "canSplit": self.episode is not None,
             "respelled": respelled, "renders": self.renders(), "sorting": self.sorting(),
             "provenance": self.provenance(), **_dump(sel),
             "clips": {cid: {"speaker": self.speakers[cid], "duration": s.duration,
@@ -132,6 +152,60 @@ class Editor:
             self.edit_md.with_name("edit.md.bak").write_text(old)
         self.edit_md.write_text(text)
         return _version(text)
+
+    def _split_plan(self, clip_id: str, pieces: int | None, at: list[float] | None, fill: bool | None):
+        if self.episode is None:
+            raise ValueError("this editor was opened without an episode, so it cannot split")
+        clips = self.episode.clips()[0]
+        source = next((c for c in clips if c.id == clip_id), None)
+        if source is None:
+            raise LookupError(f"no clip {clip_id} in raw/")
+        can_fill = bool(split.free_numbers(clips, source))
+        fill = can_fill if fill is None else fill
+        key = (source.src, source.src.stat().st_mtime)
+        if at is None and key not in self._pauses:
+            self._pauses[key] = split.pauses(source.src)
+        sp = split.plan(source, clips, audio.duration(source.src), [] if at is not None else self._pauses[key],
+                        pieces=pieces, at=at, fill=fill)
+        return sp, can_fill
+
+    def split_preview(self, clip_id: str, pieces: int | None = None, at: list[float] | None = None,
+                      fill: bool | None = None) -> dict:
+        """Where a split would cut and what it would name the pieces, without writing anything."""
+        sp, can_fill = self._split_plan(clip_id, pieces, at, fill)
+        return {"clip": clip_id, "fill": sp.fills_gaps, "canFill": can_fill,
+                "pieces": [{"id": p.clip_id, "name": sp.name(p), "start": p.start, "end": p.end} for p in sp.pieces]}
+
+    def split(self, clip_id: str, version: str, pieces: int | None = None, at: list[float] | None = None,
+              fill: bool | None = None, log=print) -> dict:
+        """Split a clip (raw/ gets the pieces, the original moves to raw/original/), prepare the pieces, and write
+        edit.md with the pieces in the clip's place: auto-cut suggestions for them, every other clip as it was.
+        Raises Conflict if edit.md changed since `version` (the page must save first), PrepareFailed if the
+        pieces were written but could not be prepared."""
+        with self._splitting:
+            old = self._text()
+            if _version(old) != version:
+                raise Conflict("edit.md changed on disk since the page loaded it; reload the page")
+            sel = self._selection(old)
+            sp, _ = self._split_plan(clip_id, pieces, at, fill)
+            self.episode.split(sp)
+            try:
+                warnings = self.episode.prepare(log=log, transcriber=self.transcriber)
+                self._reload()
+            except Exception as e:
+                raise PrepareFailed(f"the pieces are in raw/, but preparing them failed: {e}. Run "
+                                    "`podcastifiator prepare`, then restart `podcastifiator edit`") from e
+            ids = [p.clip_id for p in sp.pieces]
+            dropped = sel.dropped - {clip_id} | (set(ids) if clip_id in sel.dropped else set())
+            cut = {cid: v for cid, v in sel.cut.items() if cid != clip_id}
+            for cid in ids:
+                cut[cid] = autocut.suggest(self.sources[cid].words, list(self.edit.autocut_phrases), self.edit.edge_window)
+            text = self.preview(Selection(_place(sel.order, clip_id, ids, sp.fills_gaps), dropped, cut))["text"]
+            if old:
+                self.edit_md.with_name("edit.md.bak").write_text(old)
+            self.edit_md.write_text(text)
+            return {"version": _version(text), "pieces": ids,
+                    "warnings": [w for w in warnings if not w.startswith("edit.md already exists")]}
 
 
     def renders(self) -> list[dict]:
@@ -175,6 +249,27 @@ class Editor:
                 if g.name == name and g.exists():
                     return g
         return None
+
+
+def _place(order: list[str], source: str, ids: list[str], fill: bool) -> list[str]:
+    """The play order with `source` replaced by its pieces: sub-clips (002.1, 002.2) where it stood; gap-filling
+    pieces each right after the last clip numbered below it, so they land between the clips around them."""
+    if not fill:
+        i = order.index(source)
+        return order[:i] + ids + order[i + 1:]
+    out = [c for c in order if c != source]
+    for cid in ids:
+        below = [k for k, c in enumerate(out) if clip_key(c) < clip_key(cid)]
+        out.insert(below[-1] + 1 if below else 0, cid)
+    return out
+
+
+def _split_args(body: dict) -> dict:
+    at = body.get("at") or None
+    pieces = body.get("pieces")
+    return {"clip_id": str(body["clip"]), "pieces": int(pieces) if pieces not in (None, "") else None,
+            "at": [split.seconds(str(t)) for t in at] if at else None,
+            "fill": None if body.get("fill") is None else bool(body["fill"])}
 
 
 def _dump(sel: Selection) -> dict:
@@ -256,6 +351,10 @@ def _handler(editor: Editor):
                 return
             try:
                 body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or "{}")
+                if self.path == "/api/split/preview":
+                    return self._json(editor.split_preview(**_split_args(body)))
+                if self.path == "/api/split":
+                    return self._json(editor.split(version=body.get("version", ""), **_split_args(body)))
                 sel = _load(body, editor.sources)
                 if self.path == "/api/preview":
                     return self._json(editor.preview(sel))
@@ -264,8 +363,12 @@ def _handler(editor: Editor):
                 self._json({"error": "not found"}, 404)
             except Conflict as e:
                 self._json({"error": str(e)}, 409)
+            except (PrepareFailed, FileExistsError) as e:
+                self._json({"error": str(e)}, 500 if isinstance(e, PrepareFailed) else 409)
             except (ValueError, KeyError, TypeError) as e:
                 self._json({"error": f"bad request: {e}"}, 400)
+            except LookupError as e:   # after KeyError: an unknown clip, not a malformed body
+                self._json({"error": str(e)}, 404)
 
     return H
 
