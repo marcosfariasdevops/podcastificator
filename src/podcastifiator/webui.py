@@ -142,16 +142,26 @@ class Editor:
                 per_clip[by_path[p.source]] += p.duration
         return {"text": text, "duration": cut.duration, "notes": list(cut.notes), "perClip": per_clip}
 
-    def save(self, sel: Selection, version: str) -> str:
-        """Write edit.md, backing up the old one. Raises Conflict if edit.md changed since `version`."""
+    def _current(self, version: str) -> str:
+        """edit.md as it is now. Raises Conflict if it changed since `version`."""
         old = self._text()
         if _version(old) != version:
             raise Conflict("edit.md changed on disk since the page loaded it; reload the page")
-        text = self.preview(sel)["text"]
+        return old
+
+    def _write(self, old: str, text: str) -> str:
+        """Write edit.md, keeping `old` as edit.md.bak. Returns the new version."""
         if old:
             self.edit_md.with_name("edit.md.bak").write_text(old)
         self.edit_md.write_text(text)
         return _version(text)
+
+    def save(self, sel: Selection, version: str) -> str:
+        """Write edit.md, backing up the old one. Raises Conflict if edit.md changed since `version`.
+        Waits for a running split, which writes edit.md when it ends."""
+        with self._splitting:
+            old = self._current(version)
+            return self._write(old, self.preview(sel)["text"])
 
     def _split_plan(self, clip_id: str, pieces: int | None, at: list[float] | None, fill: bool | None):
         if self.episode is None:
@@ -185,9 +195,7 @@ class Editor:
         Raises Conflict if edit.md changed since `version` (the page must save first), PrepareFailed if the
         pieces were written but could not be prepared."""
         with self._splitting:
-            old = self._text()
-            if _version(old) != version:
-                raise Conflict("edit.md changed on disk since the page loaded it; reload the page")
+            old = self._current(version)
             sel = self._selection(old)
             sp, _ = self._split_plan(clip_id, pieces, at, fill)
             self.episode.split(sp)
@@ -203,12 +211,8 @@ class Editor:
             for cid in ids:
                 cut[cid] = autocut.suggest(self.sources[cid].words, list(self.edit.autocut_phrases), self.edit.edge_window)
             text = self.preview(Selection(_place(sel.order, clip_id, ids, sp.fills_gaps), dropped, cut))["text"]
-            if old:
-                self.edit_md.with_name("edit.md.bak").write_text(old)
-            self.edit_md.write_text(text)
-            return {"version": _version(text), "pieces": ids,
+            return {"version": self._write(old, text), "pieces": ids,
                     "warnings": [w for w in warnings if not w.startswith("edit.md already exists")]}
-
 
     def renders(self) -> list[dict]:
         """Every rendered file in out_dir, newest first."""
@@ -354,6 +358,9 @@ def _handler(editor: Editor):
         def do_POST(self):
             if self._foreign():
                 return
+            port = self.server.server_address[1]
+            if self.headers.get("Origin") not in (None, f"http://localhost:{port}", f"http://127.0.0.1:{port}"):
+                return self._send(403, b"forbidden", "text/plain")   # a form or fetch from another site
             try:
                 body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or "{}")
                 if self.path == "/api/split/preview":

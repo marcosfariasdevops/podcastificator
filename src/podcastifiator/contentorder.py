@@ -104,7 +104,7 @@ def _anthropic_ask(prompt: str) -> str:
             output_config={"effort": "low"},
             messages=[{"role": "user", "content": prompt}],
         )
-    except (anthropic.APIConnectionError, anthropic.APIError) as e:
+    except anthropic.APIError as e:
         raise Unavailable(f"claude: {e.__class__.__name__}") from e
     if r.stop_reason == "refusal":
         raise Unavailable("claude: declined")

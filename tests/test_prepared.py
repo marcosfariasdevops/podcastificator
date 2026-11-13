@@ -42,7 +42,7 @@ def logs():
     return out, out.append
 
 
-def test_first_get_builds_then_cache_is_reused(setup):
+def test_first_get_builds_then_cache_is_reused(setup):   # checks included: nothing is decoded again
     tmp, clip, chains = setup
     t = FakeTranscriber()
     p = store(tmp, chains, t).get(clip, build=True, log=lambda m: None)
@@ -53,8 +53,8 @@ def test_first_get_builds_then_cache_is_reused(setup):
 
 
 @pytest.mark.parametrize("change, expect", [
-    ("chain", ["enhance", "transcribe"]),
-    ("raw", ["enhance", "transcribe"]),
+    ("chain", ["enhance", "transcribe", "check"]),
+    ("raw", ["enhance", "transcribe", "check"]),
     ("vocabulary", ["transcribe"]),
     ("model", ["transcribe"]),
 ])

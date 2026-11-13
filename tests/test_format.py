@@ -51,3 +51,11 @@ def test_shipped_format_has_speaker_rules():
     fmt = load_format(FORMATS_DIR / "bom-dia-cuite.yaml")
     assert fmt.guess_speaker(Probe("aac", "Core Media Audio", None)) == "Host"
     assert fmt.guess_speaker(Probe("mp3", None, None)) == "Guest"
+
+
+def test_shipped_format_suggests_cutting_production_talk():
+    from podcastifiator.autocut import suggest
+    from podcastifiator.transcribe import Word
+    fmt = load_format(FORMATS_DIR / "bom-dia-cuite.yaml")
+    words = [Word(i * 0.4, i * 0.4 + 0.3, f" {t}", 0) for i, t in enumerate("vou começar o primeiro áudio agora bom dia".split())]
+    assert suggest(words, list(fmt.edit.autocut_phrases), fmt.edit.edge_window) == {0, 1, 2, 3, 4, 5}

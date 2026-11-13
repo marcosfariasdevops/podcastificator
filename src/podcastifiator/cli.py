@@ -150,6 +150,8 @@ def split(
         n = piece_count(clips, source, pieces=pieces, at=cuts, fill=True)
         fill = typer.confirm(f"Name the pieces {', '.join(gaps(clips, source, n))} to fill the gaps between the "
                              f"other clips? (no: {', '.join(sub_ids(source, n))})", default=True)
+        if pieces is None and cuts is None:
+            pieces = n   # the count the question offered, either way
     fill = bool(fill)
     duration = audio.duration(source.src)
     sp = plan(source, clips, duration, pauses(source.src) if cuts is None else [],
