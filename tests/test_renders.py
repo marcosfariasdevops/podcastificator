@@ -3,7 +3,7 @@
 import os
 
 from podcastifiator.config import FORMATS_DIR, load_format
-from podcastifiator.episode import Episode, cut_list, renders
+from podcastifiator.episode import Episode, cut_list, read_score, renders, score_file
 
 
 def episode(tmp_path):
@@ -31,3 +31,12 @@ def test_renders_lists_audio_newest_first_and_finds_its_cut_list(tmp_path):
     assert [f.name for f in renders(out)] == ["a-v2.m4a", "a.mp3", "a-v1.mp3"]
     assert cut_list(out / "a-v1.mp3") == out / "a-v1.edit.md"
     assert renders(tmp_path / "missing") == []
+
+
+def test_a_score_lives_beside_its_render(tmp_path):
+    r = tmp_path / "a-v1.mp3"
+    assert score_file(r) == tmp_path / "a-v1.score.json" and read_score(r) is None
+    score_file(r).write_text("{not json")
+    assert read_score(r) is None
+    score_file(r).write_text('{"overall": 81, "grade": "good"}')
+    assert read_score(r)["overall"] == 81

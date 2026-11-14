@@ -10,7 +10,7 @@ import pytest
 from podcastifiator import editdoc
 from podcastifiator.cutlist import Source, plan
 from podcastifiator.editdoc import Selection
-from podcastifiator.webui import Conflict, Editor, server
+from podcastifiator.webui import Conflict, Editor, _handler, server
 
 from test_editing import EDIT, clip, doc, heard
 
@@ -76,10 +76,44 @@ def test_save_refuses_when_edit_md_changed_meanwhile(editor):
         editor.save(Selection(st["order"], set(), {}), st["version"])
 
 
+def test_save_waits_for_a_running_split_then_refuses_its_stale_version(editor):
+    st = editor.state()
+    result = []
+
+    def save():
+        try:
+            editor.save(Selection(st["order"], set(), {}), st["version"])
+            result.append("saved")
+        except Conflict:
+            result.append("conflict")
+
+    with editor._busy:                       # a split is running
+        t = threading.Thread(target=save)
+        t.start()
+        t.join(0.2)
+        assert t.is_alive()
+        editor.edit_md.write_text(editor.edit_md.read_text() + "\n")   # the split writes edit.md as it ends
+    t.join()
+    assert result == ["conflict"]
+
+
 def test_preview_reports_length_per_clip(editor):
     p = editor.preview(Selection(["001", "002", "003"], {"002"}, {"001": set(), "002": set(), "003": set()}))
     assert p["perClip"]["002"] == 0 and p["perClip"]["001"] > 0
     assert abs(p["duration"] - (p["perClip"]["001"] + p["perClip"]["003"] + EDIT.gap)) < 1e-9
+
+
+def test_speed_to_fit_only_when_asked(editor):
+    import dataclasses
+    sel = Selection(["001", "002", "003"], set(), {"001": set(), "002": set(), "003": set()})
+    natural = editor.preview(sel)["duration"]
+    editor.max_duration, editor.edit = natural - 0.5, dataclasses.replace(EDIT, max_speedup=1.5)
+    off = editor.preview(sel)
+    assert off["duration"] == off["natural"] == natural and off["speeds"] == {}         # over, but not sped up
+    assert any(n.startswith("OVER") for n in off["notes"]) and editor.state()["maxSpeedup"] == 1.5
+    on = editor.preview(sel, speed=True)
+    assert on["natural"] == natural and on["duration"] < natural and on["speeds"]
+    assert not any(n.startswith("OVER") for n in on["notes"])
 
 
 def test_renders_are_listed_and_only_they_are_served(editor, tmp_path):
@@ -124,6 +158,10 @@ def test_http_api(editor, tmp_path):
             with pytest.raises(urllib.error.HTTPError) as e:
                 urllib.request.urlopen(req)
             assert e.value.code == 403
+        req = urllib.request.Request(base + "/api/preview", b"{}", headers={"Origin": "https://evil.example"})
+        with pytest.raises(urllib.error.HTTPError) as e:                  # another site posting to us
+            urllib.request.urlopen(req)
+        assert e.value.code == 403
         for rng in ("bytes=5000-", "bytes=-99999"):
             try:
                 with urllib.request.urlopen(urllib.request.Request(base + "/audio/001", headers={"Range": rng})) as r:
@@ -142,6 +180,7 @@ def test_http_api(editor, tmp_path):
         assert code == 200 and "## 003" not in p["text"]
         code, s = post("/api/save", sel)
         assert code == 200 and editor.edit_md.read_text() == p["text"]
+        assert s["savedAt"] == editor.edit_md.stat().st_mtime == editor.state()["savedAt"]   # tells a render older than the edit
         assert post("/api/save", sel)[0] == 409                       # stale version
         assert post("/api/preview", {**sel, "order": ["001"]})[0] == 400
 
@@ -277,6 +316,7 @@ def test_split_preview_plans_without_writing(tmp_path):
     p = ed.split_preview("002")
     assert p["fill"] and p["canFill"] and [x["name"] for x in p["pieces"]] == ["002_Guest.wav", "004_Guest.wav", "006_Guest.wav"]
     assert [x["id"] for x in ed.split_preview("002", pieces=2, fill=False)["pieces"]] == ["002.1", "002.2"]
+    assert [x["id"] for x in ed.split_preview("002", fill=False)["pieces"]] == ["002.1", "002.2"]   # default: one cut
     assert [x["end"] for x in ed.split_preview("002", at=[5.0], fill=False)["pieces"]][0] == 5.0
     assert not (ep.raw / "original").exists()
     with pytest.raises(LookupError):
@@ -333,4 +373,136 @@ def test_split_over_http(tmp_path):
 def test_page_has_the_split_dialog():
     from podcastifiator import webui
     html = webui.PAGE.read_text()
-    assert 'id="sp"' in html and "data-split" in html and "/api/split/preview" in html
+    assert 'id="sp"' in html and "data-split" in html and "/api/split/preview" in html and "data-sp-w" in html and "data-sp-cut" in html and 'id="sp-reset"' in html and 'id="sp-bar"' in html
+
+
+def test_page_gone_mid_answer_is_not_an_error(editor):
+    class Gone:
+        def write(self, b):
+            raise BrokenPipeError(32, "Broken pipe")
+    H = _handler(editor)
+    h = H.__new__(H)
+    h.wfile, h.request_version, h.requestline, h.command = Gone(), "HTTP/1.1", "POST /api/split/preview HTTP/1.1", "POST"
+    h._json({"ok": True})                                  # a reload while a preview was on its way: no traceback
+    assert h.close_connection
+
+
+def finish(ed, job):
+    """Wait for the job `job` (a dump) to end; its final dump."""
+    import time
+    for _ in range(600):
+        if ed.job.done:
+            break
+        time.sleep(0.05)
+    assert ed.job.id == job["id"] and ed.job.done
+    return ed.job.dump()
+
+
+def test_render_runs_as_a_job_and_lists_the_new_version(tmp_path):
+    ep, ed = split_editor(tmp_path)
+    with pytest.raises(Conflict):
+        ed.render("stale")
+    j = finish(ed, ed.render(ed.state()["version"]))
+    assert j["error"] is None and j["kind"] == "render" and "mastering" in j["log"]
+    assert j["result"]["name"] == "ep-v1.mp3" and j["result"]["duration"] > 0
+    assert [r["name"] for r in ed.renders()] == ["ep-v1.mp3"] and ed.renders()[0]["cutList"] == "ep-v1.edit.md"
+    assert j["result"]["score"]["overall"] == ed.renders()[0]["score"]["overall"]   # kept beside the render
+    assert ed.renders()[0]["score"]["notes"] == j["result"]["notes"]                 # and its notes, for after a reload
+    assert ed.renders()[0]["score"]["fixed"] is True and ed.state()["fillers"]          # auto fix on by default
+    assert ed.renders()[0]["score"]["max_speedup"] == 1.0                               # speed to fit off by default
+    assert ed.state()["job"]["id"] == j["id"]
+
+    c = finish(ed, ed.check())
+    assert c["error"] is None and c["result"]["name"] == "ep-v1.mp3" and isinstance(c["result"]["notes"], list)
+    assert {m["group"] for m in c["result"]["score"]["metrics"]} == {"audio", "edit"}
+    with pytest.raises(LookupError):
+        ed.check("../edit.md")
+
+
+def test_fix_renders_an_earlier_versions_cuts_again_auto_fixed(tmp_path):
+    import dataclasses
+    ep, ed = split_editor(tmp_path)
+    ep.fmt = dataclasses.replace(ep.fmt, edit=dataclasses.replace(ep.fmt.edit, auto_fix=False))
+    v1 = finish(ed, ed.render(ed.state()["version"]))["result"]
+    assert v1["score"]["fixed"] is False
+    st = ed.state()
+    ed.save(Selection(st["order"], {"003"}, {cid: set() for cid in st["order"]}), st["version"])   # edit.md moves on
+    with pytest.raises(LookupError):
+        ed.fix("../edit.md")
+    j = finish(ed, ed.fix("ep-v1.mp3"))
+    assert j["error"] is None and j["kind"] == "fix"
+    assert j["result"]["name"] == "ep-v2.mp3" and j["result"]["from"] == "ep-v1.mp3"
+    out = ep.out
+    assert (out / "ep-v2.edit.md").read_text() == (out / "ep-v1.edit.md").read_text()   # v1's cuts, not edit.md's
+    assert {r["name"]: r["score"]["fixed"] for r in ed.renders()} == {"ep-v1.mp3": False, "ep-v2.mp3": True}
+
+
+def test_one_job_at_a_time(tmp_path):
+    from podcastifiator.webui import Busy
+    ep, ed = split_editor(tmp_path)
+    with ed._busy:                                   # a split or another job is running
+        with pytest.raises(Busy):
+            ed.render(ed.state()["version"])
+    assert ed.job is None
+
+
+def test_a_failing_job_reports_its_error_and_frees_the_editor(tmp_path):
+    ep, ed = split_editor(tmp_path)
+    from podcastifiator.webui import _version
+    broken = ed.edit_md.read_text().replace("## 001", "## 099")      # edited by hand into a clip that isn't there
+    ed.edit_md.write_text(broken)
+    j = finish(ed, ed.render(_version(broken)))
+    assert "099" in j["error"] and j["result"] is None
+    assert ed._busy.acquire(blocking=False)
+
+
+def test_prepare_saves_vocabulary_and_reset_edit_keeps_a_backup(tmp_path):
+    import yaml
+    ep, ed = split_editor(tmp_path)
+    st = ed.state()
+    ed.save(Selection(st["order"], {"003"}, {cid: set() for cid in st["order"]}), st["version"])
+    before = ed.edit_md.read_text()
+    calls = len(ed.transcriber.calls)
+    j = finish(ed, ed.prepare(ed.state()["version"], vocabulary=" Cuité, Palmas "))
+    assert j["error"] is None and j["result"]["version"] == ed.state()["version"]
+    assert yaml.safe_load((ep.root / "episode.yaml").read_text())["vocabulary"] == "Cuité, Palmas"
+    assert len(ed.transcriber.calls) > calls                  # new vocabulary: every clip transcribed again
+    assert ed.edit_md.read_text() == before                   # edit.md left alone
+    assert ed.state()["vocabulary"] == "Cuité, Palmas"
+
+    j = finish(ed, ed.prepare(ed.state()["version"], reset_edit=True))
+    assert j["error"] is None and "003" not in ed.state()["dropped"]
+    assert ed.edit_md.with_name("edit.md.bak").read_text() == before
+    with pytest.raises(Conflict):
+        ed.prepare("stale", reset_edit=True)
+
+
+def test_jobs_over_http(tmp_path):
+    ep, ed = split_editor(tmp_path)
+    srv = server(ed, 0)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{srv.server_address[1]}"
+
+    def post(path, obj):
+        req = urllib.request.Request(base + path, json.dumps(obj).encode(), method="POST")
+        try:
+            with urllib.request.urlopen(req) as r:
+                return r.status, json.load(r)
+        except urllib.error.HTTPError as e:
+            return e.code, json.load(e)
+
+    try:
+        assert json.load(urllib.request.urlopen(base + "/api/job")) is None
+        assert post("/api/render", {"version": "stale"})[0] == 409
+        code, j = post("/api/render", {"version": ed.state()["version"]})
+        assert code == 200 and j["kind"] == "render"
+        finish(ed, j)
+        got = json.load(urllib.request.urlopen(base + "/api/job"))
+        assert got["done"] and got["result"]["name"] == "ep-v1.mp3"
+        assert post("/api/check", {"name": "nope.mp3"})[0] == 404
+        code, j = post("/api/check", {"name": "ep-v1.mp3"})
+        assert code == 200 and finish(ed, j)["result"]["name"] == "ep-v1.mp3"
+        code, j = post("/api/prepare", {"version": ed.state()["version"], "rebuild": False})
+        assert code == 200 and finish(ed, j)["error"] is None
+    finally:
+        srv.shutdown()

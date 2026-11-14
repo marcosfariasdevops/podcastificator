@@ -67,9 +67,9 @@ fall in the longest pauses with speech on both sides. `--at 1:23 --at 3:45` cuts
 moves to `raw/original/`, and nothing is deleted. Then run `prepare`. If `edit.md` already exists, run
 `prepare --reset-edit`, because it still lists the old clip.
 
-The web editor (`podcastifiator edit`) can split too: **Split…** under a clip opens a dialog that shows where each
-cut falls (with the words on either side and a ▶ to hear each piece) as you change the piece count, the cut times
-or the naming. Confirming writes the pieces, prepares them, and puts them in the clip's place in `edit.md`. Cuts in
+The web editor (`podcastifiator edit`) can split too: **Split…** under a clip opens a dialog with the clip's
+transcript divided into the pieces. Click a word to cut just before it, click a ✂ to remove a cut, or set the number
+of pieces to place the cuts at the longest pauses (marked ‖); each piece has a ▶ to hear it. Confirming writes the pieces, prepares them, and puts them in the clip's place in `edit.md`. Cuts in
 the other clips are kept, and the split clip's struck words become auto-cut suggestions. Save your changes first.
 
 ### Quality checks
@@ -79,11 +79,47 @@ the other clips are kept, and the split clip's struck words become auto-cut sugg
 | stage | finds |
 |---|---|
 | raw files (`prepare`) | clipping (flat-topped or full-scale bursts), dropouts (short digital-zero holes mid-speech) |
-| prepared clips (`prepare`) | silent clips, clips more than `check.clip_spread` LU off the median clip |
-| rendered episode (`render`) | dead air longer than `check.silence_min`, mapped back to the clip and second it came from (e.g. `004_Guest @ 2:09`); loudness off target by more than `check.loudness_tolerance`; true peak above −1 dBTP |
+| prepared clips (`prepare`) | silent clips, clips more than `check.clip_spread` LU off the median clip, noisy clips (estimated SNR below `check.snr_min` dB) |
+| rendered episode (`render`) | dead air longer than `check.silence_min`, mapped back to the clip and second it came from (e.g. `004_Guest @ 2:09`); loudness off target by more than `check.loudness_tolerance`; true peak above −1 dBTP; loudness range above `check.lra_max` LU; cuts that land on speech; filler words kept (`check.fillers`) |
 
 Dead air usually means Whisper stretched a word over a pause, so pause shortening never saw it. Cut or trim
-that word in `edit.md`. Thresholds live under `check:` in the format. Echo/reverb isn't detected yet.
+that word in `edit.md`. A cut on speech usually means Whisper ended a word early: keep or strike one more word
+there. Thresholds live under `check:` in the format. Echo/reverb isn't detected yet.
+
+#### Auto fix
+
+`render` fixes two problems from the audio itself, without touching `edit.md` (`edit.auto_fix: false` in the format
+turns it off). Whisper's timestamps often end a word early or start it late, so a cut placed from them clips the
+word: each cut edge moves to the nearest quiet moment, up to 0.4 s forward at an end and 0.25 s back at a start.
+And a pause Whisper folded into a word, which pause shortening never sees, is cut to `edit.max_pause`. `check`
+measures a render as it was played, auto-fixed or not. Filler words are your call: the web editor counts the
+ones still kept and **Strike them** strikes them all as one change you can undo.
+
+A render made without auto fix (before it existed, or with it off) can be fixed afterwards: **Fix** on it under
+Renders, or `podcastifiator render --fix out/<name>-v2.mp3 <episode>`, plays that render's own cut list again,
+auto-fixed, into the next version. The original stays, and edit.md is not read.
+
+#### Speed to fit
+
+When the edit runs over `max_duration`, `render` can speed clips up to fit, at the same pitch, up to
+`edit.max_speedup` times as fast (`1.15` in `bom-dia-cuite`; `1`, the default, turns it off). It never happens on its
+own: the web editor shows a **Speed up to fit** toggle in the Edit step once the edit crosses the limit, and from the
+command line it is `render --speed-to-fit` (`--dry-run` too). A fix of a render keeps that render's speed. The slowest clips go
+first: each clip's pace is the syllables it keeps per second, and a target pace rises until the episode fits, so a
+slow answer speeds up to meet the brisker ones and a clip already faster than the target plays as recorded. Intro,
+outro and the gaps between clips stay as they are. A note lists each clip sped up (`004_Guest ×1.12`), and when even
+`max_speedup` is not enough, the OVER note says so: then cut more. With the toggle on, the web editor's length, the running order (`×1.08` by
+each clip sped up) and `render --dry-run --speed-to-fit` show the fitted length, and `check` times its findings in the sped-up render.
+
+#### Score
+
+`render` and `check` also score the render 0–100, kept beside it as `out/<name>-vN.score.json` and shown on each
+render in the web editor's Renders drawer with the
+warnings it found. Every place in a clip a warning names (`003_Host @ 0:22.3`) is a link there: it scrolls to that
+word, outlines it and plays the moment as edited. Each metric scores 100 when good and falls linearly to 0 when bad;
+**audio** averages loudness on target, headroom, loudness range, clip match and background noise, **edit**
+averages dead air, cuts on speech, fillers per minute and fit to `max_duration`, and the score is the mean of the
+two (90+ great, 75+ good, 50+ fair). The score compares renders of the same show; the notes say where to fix.
 
 Re-run `render` as often as you like; only `prepare` is slow. It caches each clip in `work/` with a record of what
 it was built from, so after you change a raw file, a speaker chain, the vocabulary or the Whisper model, the next
@@ -122,6 +158,13 @@ because saving from the page writes the transcript's spelling back. **Renders** 
 in `out/`, newest first, to play in the page, each with the cut list it was made from. **Load these cuts** brings
 a render's cuts back into the page as unsaved changes (Ctrl+Z undoes); Save writes them to `edit.md`.
 
+The page runs the other steps too, one at a time, with progress and results in a strip under the length:
+**Render** (in the header and the Renders drawer) writes the saved `edit.md` as the next version in `out/` and
+lists what its checks found, with its score; **Check** on a render re-runs every quality check against it and scores it again; **Prepare…** sets
+the episode's vocabulary (saved to `episode.yaml`) and redoes out-of-date clips, optionally every clip or a fresh
+`edit.md` (the old one kept as `edit.md.bak`). Each asks you to save first. Creating an episode (`new`) and
+listing formats stay on the command line, and `edit` still needs a `prepare` first when a clip is out of date.
+
 The **Sorting** selector offers "Off (as received)" plus one entry per method; methods that could not run are greyed
 with the reason. Choosing one reorders the page only: Save writes it, Ctrl+Z undoes. Each clip has a badge for how it
 got its place, in the warning colour for guesses.
@@ -150,13 +193,15 @@ Files without numbers: see "Files without numbers".
 | `contentorder.py` | propose a play order from transcripts: heuristic, optional Claude |
 | `audio.py` | all ffmpeg calls: enhance chain, decode, loudness measurement, two-pass master |
 | `transcribe.py` | the transcriber interface and its faster-whisper adapter |
-| `prepared.py` | the `work/` cache: enhanced WAV + transcript per clip, rebuilt when its inputs change |
+| `prepared.py` | the `work/` cache: enhanced WAV, transcript and per-clip check results, rebuilt when its inputs change |
 | `autocut.py` | regex suggestions for production talk at clip edges |
 | `editdoc.py` | write `edit.md`, diff your edits back to word indices |
 | `webui.py` | `podcastifiator edit`: `edit.md` as a web page (`webui.html`), saved back as a selection |
 | `cutlist.py` | `plan()`: `edit.md` + transcripts → the episode's pieces in seconds (pure, the main test surface) |
 | `render.py` | play a cut list: decode, splice, master |
+| `fix.py` | auto fix: cut edges moved to quiet moments, hidden pauses shortened, before render and check |
 | `check.py` | quality checks on raw files, prepared clips and the rendered episode, as notes with timestamps |
+| `score.py` | the checks' measurements rated 0–100: audio, edit, overall |
 | `split.py` | `split`: cut one long clip into pieces, name them to fill the gaps (pure planning, pauses, ffmpeg writes) |
 | `episode.py` | the folder layout, wiring prepare/plan/render |
 

@@ -194,3 +194,26 @@ def test_split_at_takes_m_ss_or_seconds(tmp_path):
     assert r.exit_code == 0, r.output
     assert "002.1_Guest.wav" in r.output and "0:00–0:05" in r.output and "0:11–0:16" in r.output
     assert "002_Guest.wav" in raw_names(ep)
+
+
+def test_split_answering_no_numbers_the_offered_pieces_as_sub_clips(tmp_path):
+    ep = episode_with_guest(tmp_path)
+    r = CliRunner().invoke(cli.app, ["split", str(ep), "002", "--dry-run"], input="n\n")
+    assert r.exit_code == 0, r.output
+    assert "(no: 002.1, 002.2, 002.3)" in r.output
+    assert all(f"002.{k}_Guest.wav" in r.output for k in (1, 2, 3))
+
+
+def test_check_after_a_split_still_runs_the_clip_checks(tmp_path):
+    from test_prepared import FakeTranscriber
+    ep = Episode.open(episode_with_guest(tmp_path))
+    t = FakeTranscriber()
+    ep.prepare(log=lambda m: None, transcriber=t)
+    ep.out.mkdir()
+    render = ep.out / "ep-v1.wav"
+    render.write_bytes((ep.raw / "001_Host.wav").read_bytes())
+    render.with_suffix(".edit.md").write_text(ep.edit_md.read_text())
+    assert CliRunner().invoke(cli.app, ["split", str(ep.root), "002", "--no-fill", "--pieces", "3"]).exit_code == 0
+    ep.prepare(log=lambda m: None, transcriber=t, reset_edit=True)
+    notes, sc = ep.check(transcriber=t)
+    assert any("ep-v1.wav was made from other clips" in n for n in notes) and sc is None

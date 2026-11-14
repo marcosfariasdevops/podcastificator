@@ -31,6 +31,16 @@ edit:
   gap: 0.35                # silence inserted between clips (s)
   max_pause: 0.9           # pauses inside a clip longer than this get shortened to it
   pad: 0.06                # breathing room kept around every cut (s)
+  max_speedup: 1.15        # speed to fit (opt-in): clips play up to this much faster (pitch kept), slowest-paced first; 1 = off
+  # Spoken "production talk" auto-marked for cutting when it opens or closes a clip.
+  autocut_phrases:
+    - 'vou (come[cç]ar|gravar|mandar|enviar)( (o|a|os|as))?( (primeiro|primeira|segundo|segunda|pr[oó]ximo|pr[oó]xima|[uú]ltimo|[uú]ltima))? ?(parte|[aá]udio|[aá]udios|grava[cç][aã]o|pergunta|resposta)?'
+    - '(come[cç]ando|gravando|testando)( (o|a))?( (primeiro|segundo|[aá]udio|grava[cç][aã]o))?'
+    - '(pronto|t[aá] gravando|deu certo)\?'
+    - 'deixa eu (come[cç]ar|gravar|repetir|recome[cç]ar)( de novo)?'
+    - '(vou|deixa eu) (repetir|recome[cç]ar)'
+    - '(acabou|terminei|fim)( o| a)?( [aá]udio| grava[cç][aã]o)?'
+  edge_window: 8           # only look for those phrases in the first/last N seconds of a clip
 
 output:
   format: mp3

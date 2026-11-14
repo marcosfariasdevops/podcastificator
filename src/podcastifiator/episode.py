@@ -5,11 +5,13 @@
       raw/             files as received (001_Host.m4a, ...)
       work/            prepared clips: enhanced WAVs and transcripts (cache, rebuilt when stale)
       edit.md          the editable transcript
-      out/             every render kept: <name>-v1.mp3 + <name>-v1.edit.md (the cut list it was made from), -v2, ...
+      out/             every render kept: <name>-v1.mp3 + <name>-v1.edit.md (the cut list it was made from)
+                       + <name>-v1.score.json (its quality score, see score.py, and the checks' notes), -v2, ...
 """
 
 from __future__ import annotations
 
+import json
 import re
 import shutil
 from dataclasses import dataclass
@@ -17,11 +19,11 @@ from pathlib import Path
 
 import yaml
 
-from . import audio, autocut, autoorder, check, contentorder, editdoc, render
+from . import audio, autocut, autoorder, check, contentorder, editdoc, fix, render
 from .clips import Clip, clip_key, discover, duplicates
 from .config import CODECS, Format, load_format
 from .editdoc import mmss
-from .cutlist import CutList, Source, plan
+from .cutlist import CutList, Source, fit, plan
 from .prepared import PreparedClips
 from .split import Split, apply as apply_split
 from .transcribe import Transcriber, Whisper
@@ -115,8 +117,7 @@ class Episode:
                              "(or add a speaker_rules entry to the format), then prepare again")
         store = self.prepared(transcriber)
         ready = [store.get(c, build=True, rebuild=rebuild, log=log) for c in clips]
-        log("checking clips")
-        warnings += check.raw_notes(clips) + check.clip_notes(ready, self.fmt.check)
+        warnings += [n for p in ready for n in p.raw_notes] + check.clip_notes(ready, self.fmt.check)
         if self.edit_md.exists() and not reset_edit:
             warnings.append("edit.md already exists, left untouched (use --reset-edit to regenerate)")
         else:
@@ -169,12 +170,26 @@ class Episode:
         bookend = lambda path: Source(path, audio.duration(path)) if path else None  # noqa: E731
         return clips, bookend(o.intro), bookend(o.outro)
 
-    def plan(self, transcriber: Transcriber | None = None, text: str | None = None) -> CutList:
-        """What render would produce from `text` (default: edit.md), without decoding any audio.
-        Raises StaleClip if prepare is due."""
+    def plan(self, transcriber: Transcriber | None = None, text: str | None = None,
+             fit_length: bool = True, speed: bool = False) -> CutList:
+        """What render would produce from `text` (default: edit.md), without decoding any audio, with clips sped up
+        to fit when `speed` (see speedup). Raises StaleClip if prepare is due."""
         clips, intro, outro = self.sources(transcriber)
         return plan(self.edit_md.read_text() if text is None else text, {cid: s for cid, (_, s) in clips.items()},
-                    self.fmt.edit, intro=intro, outro=outro, max_duration=self.fmt.max_duration)
+                    self.fmt.edit, intro=intro, outro=outro, max_duration=self.fmt.max_duration,
+                    fit_length=fit_length, max_speedup=self.speedup(speed))
+
+    def speedup(self, speed: bool) -> float:
+        """How far clips may be sped up to fit max_duration: edit.max_speedup when the user turned speed to fit on
+        (render --speed-to-fit, the editor's toggle), else 1. Never automatic."""
+        return self.fmt.edit.max_speedup if speed else 1.0
+
+    def played(self, text: str | None, on: bool, max_speedup: float, transcriber: Transcriber | None = None) -> CutList:
+        """The cut list render plays from `text`: auto-fixed from the audio (fix.py) when `on`, then fitted to
+        max_duration with clips sped up to max_speedup times (cutlist.fit)."""
+        cut = self.plan(transcriber, text, fit_length=False)
+        cut = fix.tidy(cut, self.fmt.edit.max_pause) if on else cut
+        return fit(cut, self.fmt.max_duration, max_speedup)
 
     def next_output(self) -> Path:
         """out/<name>-v<N>.<format>, one past the highest version already in out/ (in any format)."""
@@ -183,30 +198,59 @@ class Episode:
                  if (m := re.fullmatch(rf"{name}-v(\d+)\..+", f.name))]
         return self.out / f"{self.root.name}-v{max(taken, default=0) + 1}.{self.fmt.output.format}"
 
-    def render(self, out: Path | None = None, log=print) -> tuple[Path, float, list[str]]:
+    def _ready(self, transcriber: Transcriber | None):
+        store = self.prepared(transcriber)
+        return [store.get(c, build=False) for c in self.clips()[0]]
+
+    def _check_render(self, out: Path, cut: CutList, ready, notes: list[str], fixed: bool,
+                      speedup: float) -> tuple[list[str], dict]:
+        """`notes` plus what checking the render `out` finds, and its score. Both are kept beside the render, so the
+        renders list can show them later, with whether it was auto-fixed and how far clips could be sped up, so a
+        later check plays the same cut."""
+        more, sc = check.episode(out, cut, ready, self.fmt.output.loudness, self.fmt.check, self.fmt.max_duration)
+        notes = notes + more
+        sc = {**sc, "notes": notes, "fixed": fixed, "max_speedup": speedup}
+        score_file(out).write_text(json.dumps(sc, ensure_ascii=False, indent=1))
+        return notes, sc
+
+    def render(self, out: Path | None = None, log=print, transcriber: Transcriber | None = None,
+               fix_of: Path | None = None, speed: bool = False) -> tuple[Path, float, list[str], dict]:
         """Write the episode as a new version (never over an earlier one unless `out` names it), with the
-        edit.md it came from beside it, then check it. Notes cover the edit and any problem heard in the result."""
-        text = self.edit_md.read_text()
-        cut = self.plan(text=text)
+        edit.md it came from beside it, then check and score it. Notes cover the edit and any problem heard in the
+        result. With `fix_of` (an earlier render) it plays that render's cut list instead, auto-fixed whatever
+        edit.auto_fix says: the render fixed, kept as a new version beside the original, sped up as that one was.
+        With `speed`, clips over max_duration are sped up to fit (see speedup)."""
+        if fix_of is not None and not cut_list(fix_of).exists():
+            raise FileNotFoundError(f"{fix_of.name} has no cut list saved beside it, so it cannot be fixed; render again")
+        text = (cut_list(fix_of) if fix_of is not None else self.edit_md).read_text()
+        on = fix_of is not None or self.fmt.edit.auto_fix
+        speedup = (read_score(fix_of) or {}).get("max_speedup", 1.0) if fix_of is not None else self.speedup(speed)
+        cut = self.played(text, on, speedup, transcriber)
         out = out or self.next_output()
         dur = render.realise(cut, out, self.fmt.output, self.work / "_mix.wav", log=log)
         cut_list(out).write_text(text)
         log("checking episode")
-        return out, dur, list(cut.notes) + check.episode_notes(out, cut, self.fmt.output.loudness, self.fmt.check)
+        notes, sc = self._check_render(out, cut, self._ready(transcriber), list(cut.notes), on, speedup)
+        return out, dur, notes, sc
 
-    def check(self, out: Path | None = None, transcriber: Transcriber | None = None) -> list[str]:
-        """Every quality check: raw recordings, prepared clips, and `out` (default: the newest render) if there is one."""
-        clips = self.clips()[0]
-        store = self.prepared(transcriber)
-        notes = check.raw_notes(clips) + check.clip_notes([store.get(c, build=False) for c in clips], self.fmt.check)
+    def check(self, out: Path | None = None, transcriber: Transcriber | None = None) -> tuple[list[str], dict | None]:
+        """Every quality check: raw recordings, prepared clips, and `out` (default: the newest render) if there is
+        one, with that render's score (None without one)."""
+        ready = self._ready(transcriber)
+        notes = [n for p in ready for n in p.raw_notes] + check.clip_notes(ready, self.fmt.check)
         out = out or next(iter(renders(self.out)), None)
-        if out and out.exists():
-            made_from = cut_list(out)
-            cut = self.plan(transcriber, made_from.read_text() if made_from.exists() else None)
-            notes += check.episode_notes(out, cut, self.fmt.output.loudness, self.fmt.check)
-        else:
-            notes.append(f"{out or self.out} has no render yet, episode checks skipped")
-        return notes
+        if not (out and out.exists()):
+            return notes + [f"{out or self.out} has no render yet, episode checks skipped"], None
+        made_from = cut_list(out)
+        try:
+            kept = read_score(out) or {}
+            on = kept.get("fixed", False)                 # renders from before auto fix were not fixed
+            speedup = kept.get("max_speedup", 1.0)        # nor, from before speed fitting, sped up
+            cut = self.played(made_from.read_text() if made_from.exists() else None, on, speedup, transcriber)
+        except ValueError as e:   # the render names clips that are gone (split, renamed)
+            return notes + [f"{out.name} was made from other clips than raw/ holds now ({e}); "
+                            "episode checks skipped, render again to check it"], None
+        return self._check_render(out, cut, ready, notes, on, speedup)
 
 
 COPY_MARK = re.compile(r" \(\d+\)(?=\.[^.]+$)")  # "guest (1).mp3", the copy a download makes
@@ -225,6 +269,20 @@ def renders(out_dir: Path) -> list[Path]:
     """The rendered episodes in out_dir, newest first."""
     files = [f for f in out_dir.iterdir() if f.is_file() and f.suffix[1:] in CODECS] if out_dir.is_dir() else []
     return sorted(files, key=lambda f: f.stat().st_mtime, reverse=True)
+
+
+def score_file(rendered: Path) -> Path:
+    """Where render and check keep a rendered file's score: <name>-v3.mp3 -> <name>-v3.score.json."""
+    return rendered.with_suffix(".score.json")
+
+
+def read_score(rendered: Path) -> dict | None:
+    """The score kept beside a render, or None when it has none or the file is unreadable."""
+    try:
+        data = json.loads(score_file(rendered).read_text())
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) and "overall" in data else None
 
 
 def cut_list(rendered: Path) -> Path:

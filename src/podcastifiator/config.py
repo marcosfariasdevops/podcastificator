@@ -22,13 +22,16 @@ DEFAULTS: dict = {
     "speakers": {},
     "speaker_rules": [],
     "chains": {"voice": ["highpass=f=80", "afftdn=nf=-25:tn=1", "loudnorm=I=-18:TP=-2:LRA=7"]},
-    "edit": {"gap": 0.35, "max_pause": 0.9, "pad": 0.06, "autocut_phrases": [], "edge_window": 8},
+    "edit": {"gap": 0.35, "max_pause": 0.9, "pad": 0.06, "autocut_phrases": [], "edge_window": 8, "auto_fix": True,
+             "max_speedup": 1.0},
     "output": {
         "format": "mp3", "bitrate": "128k", "sample_rate": 44100, "channels": 1,
         "loudness": -16, "intro": None, "outro": None,
     },
     "transcription": {"model": "small", "compute_type": "int8"},
-    "check": {"silence_db": -50, "silence_min": 1.5, "loudness_tolerance": 1.0, "clip_spread": 3.0},
+    "check": {"silence_db": -50, "silence_min": 1.5, "loudness_tolerance": 1.0, "clip_spread": 3.0,
+              "lra_max": 10, "snr_min": 20,
+              "fillers": ["hã", "ãh", "ã", "hum", "humm", "hmm", "eh", "ah", "uh", "éé", "ééé"]},
 }
 FREE_FORM = {"speakers", "chains"}  # user-named keys inside these maps
 
@@ -53,6 +56,8 @@ class EditSettings:
     pad: float               # breathing room around every cut (s)
     autocut_phrases: tuple[str, ...]
     edge_window: float       # suggested cuts only within this many seconds of a clip edge
+    auto_fix: bool = True    # render moves cut edges to quiet moments and shortens hidden pauses (fix.py)
+    max_speedup: float = 1.0 # speed to fit, when turned on, plays clips up to this many times as fast (1: never)
 
 
 @dataclass(frozen=True)
@@ -82,6 +87,9 @@ class CheckSettings:
     silence_min: float         # silences at least this long in the episode are flagged (s)
     loudness_tolerance: float  # episode may miss output.loudness by this many LU
     clip_spread: float         # a prepared clip this many LU off the median clip is flagged
+    lra_max: float             # episode loudness range above this (LU) is flagged
+    snr_min: float             # a prepared clip whose speech stands less than this (dB) above its noise is flagged
+    fillers: tuple[str, ...]   # hesitation words ("hã", "hum") counted when kept in the episode
 
 
 @dataclass(frozen=True)
@@ -201,19 +209,26 @@ def _build(path: Path, d: dict) -> Format:
             re.compile(pat)
         except re.error as err:
             raise FormatError(f"edit.autocut_phrases: {pat!r} is not a valid regex: {err}") from None
+    if not isinstance(e["auto_fix"], bool):
+        raise FormatError(f"edit.auto_fix must be true or false, got {e['auto_fix']!r}")
+    if not isinstance(e["max_speedup"], (int, float)) or not 1 <= e["max_speedup"] <= 2:
+        raise FormatError(f"edit.max_speedup must be a number from 1 (off) to 2, got {e['max_speedup']!r}")
     edit = EditSettings(float(e["gap"]), float(e["max_pause"]), float(e["pad"]),
-                        tuple(e["autocut_phrases"]), float(e["edge_window"]))
+                        tuple(e["autocut_phrases"]), float(e["edge_window"]), e["auto_fix"], float(e["max_speedup"]))
 
     c = d["check"]
-    for k in ("silence_db", "silence_min", "loudness_tolerance", "clip_spread"):
+    nums = ("silence_db", "silence_min", "loudness_tolerance", "clip_spread", "lra_max", "snr_min")
+    for k in nums:
         if not isinstance(c[k], (int, float)):
             raise FormatError(f"check.{k} must be a number, got {c[k]!r}")
     if c["silence_db"] >= 0:
         raise FormatError(f"check.silence_db must be below 0 dBFS, got {c['silence_db']!r}")
-    for k in ("silence_min", "loudness_tolerance", "clip_spread"):
+    for k in ("silence_min", "loudness_tolerance", "clip_spread", "lra_max"):
         if c[k] <= 0:
             raise FormatError(f"check.{k} must be > 0, got {c[k]!r}")
-    check = CheckSettings(*(float(c[k]) for k in ("silence_db", "silence_min", "loudness_tolerance", "clip_spread")))
+    if not isinstance(c["fillers"], list) or not all(isinstance(f, str) and f.strip() for f in c["fillers"]):
+        raise FormatError(f"check.fillers must be a list of words, got {c['fillers']!r}")
+    check = CheckSettings(*(float(c[k]) for k in nums), tuple(f.strip() for f in c["fillers"]))
 
     return Format(
         path=path, name=d["name"] or path.stem, language=d["language"], max_duration=d["max_duration"],

@@ -104,28 +104,45 @@ def render(
     episode: Path,
     out: Path = typer.Option(None, help="Output file (default: the next version in out/, e.g. <episode>-v3.mp3)"),
     dry_run: bool = typer.Option(False, help="Only show what edit.md keeps and the episode length"),
+    fix: Path = typer.Option(None, "--fix", help="An earlier render: play its cut list again, auto-fixed, as a new version"),
+    speed_to_fit: bool = typer.Option(False, "--speed-to-fit",
+                                      help="Over max_duration, speed the slowest-paced clips up to fit (to edit.max_speedup)"),
 ):
     """Apply edit.md and write the finished episode."""
     ep = Episode.open(episode)
     if dry_run:
-        cut = ep.plan()
+        cut = ep.plan(speed=speed_to_fit)
         for p in cut.pieces:
-            con.print(f"  {p.source.name:<24} {len(p.spans):>3} spans  {mmss(p.duration)}")
+            sped = f"  ×{p.speed:.2f}" if p.speed > 1 else ""
+            con.print(f"  {p.source.name:<24} {len(p.spans):>3} spans  {mmss(p.duration)}{sped}")
         _warn(cut.notes)
         con.print(f"total {mmss(cut.duration)}")
         return
-    path, dur, notes = ep.render(out, log=lambda m: con.print(f"[dim]{m}[/]"))
+    path, dur, notes, sc = ep.render(out, log=lambda m: con.print(f"[dim]{m}[/]"), fix_of=fix, speed=speed_to_fit)
     _warn(notes)
     con.print(f"[green]wrote {path}[/]  {mmss(dur)}")
+    _score(sc)
+
+
+def _score(sc: dict | None):
+    if not sc:
+        return
+    colour = "green" if sc["overall"] >= 75 else "yellow" if sc["overall"] >= 50 else "red"
+    con.print(f"score [bold {colour}]{sc['overall']}[/] ({sc['grade']})  audio {sc['audio']} · edit {sc['edit']}")
+    for m in sc["metrics"]:
+        if m["score"] < 100:
+            con.print(f"  [dim]{m['score']:>3}  {m['label']}: {m['shown']}[/]", highlight=False)
 
 
 @app.command()
 def check(episode: Path, out: Path = typer.Option(None, help="Rendered file to check (default: the newest in out/)")):
-    """Look for clipping, dropouts, mismatched clip levels, dead air and off-target loudness."""
-    notes = Episode.open(episode).check(out)
+    """Look for clipping, dropouts, noise, mismatched clip levels, dead air, cuts on speech, fillers and
+    off-target loudness, then score the render."""
+    notes, sc = Episode.open(episode).check(out)
     _warn(notes)
     if not notes:
         con.print("[green]no problems found[/]")
+    _score(sc)
 
 
 @app.command()
@@ -150,6 +167,8 @@ def split(
         n = piece_count(clips, source, pieces=pieces, at=cuts, fill=True)
         fill = typer.confirm(f"Name the pieces {', '.join(gaps(clips, source, n))} to fill the gaps between the "
                              f"other clips? (no: {', '.join(sub_ids(source, n))})", default=True)
+        if pieces is None and cuts is None:
+            pieces = n   # the count the question offered, either way
     fill = bool(fill)
     duration = audio.duration(source.src)
     sp = plan(source, clips, duration, pauses(source.src) if cuts is None else [],

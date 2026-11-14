@@ -4,11 +4,20 @@
 
 A CutList is the ordered pieces of the finished episode (intro, kept spans of each clip, outro), the
 silence between them, the total duration, and every note the user should see about their edit.
+
+    fit(cut, max_duration, max_speedup) -> CutList
+
+When the episode runs over max_duration, fit speeds up clips (tempo, not pitch) until it fits, slowest-paced
+first: a clip's pace is the syllables it keeps per second, and the target pace rises until the episode fits, so a
+clip is sped up only as far as it is slower than that target, never past max_speedup. Brisk clips stay as recorded.
+Intro and outro are never sped up.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+import math
+import re
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from . import editdoc
@@ -26,13 +35,26 @@ class Source:
 
 @dataclass(frozen=True)
 class Piece:
-    """Spans of one source, played back to back with short fades (no gap)."""
+    """Spans of one source, played back to back with short fades (no gap), then played `speed` times as fast."""
     source: Path
     spans: tuple[tuple[float, float], ...]
+    syllables: int = 0                 # spoken in the kept words; 0 for music, which is never sped up
+    speed: float = 1.0
+
+    @property
+    def length(self) -> float:
+        """Seconds of source audio kept."""
+        return sum(b - a for a, b in self.spans)
 
     @property
     def duration(self) -> float:
-        return sum(b - a for a, b in self.spans)
+        """Seconds it lasts in the episode."""
+        return self.length / self.speed
+
+    @property
+    def pace(self) -> float:
+        """Syllables per second as recorded."""
+        return self.syllables / self.length if self.length else 0.0
 
 
 @dataclass(frozen=True)
@@ -46,9 +68,20 @@ class CutList:
         return sum(p.duration for p in self.pieces) + self.gap * max(0, len(self.pieces) - 1)
 
 
+VOWELS = re.compile(r"[aeiouyáéíóúâêôãõàü]+", re.I)
+
+
+def syllables(text: str) -> int:
+    """Vowel groups in a word, a syllable count good enough to compare paces (a diphthong counts once)."""
+    return len(VOWELS.findall(text)) or (1 if any(c.isalnum() for c in text) else 0)
+
+
 def plan(edit_md: str, clips: dict[str, Source], edit: EditSettings, *, intro: Source | None = None,
-         outro: Source | None = None, max_duration: float | None = None) -> CutList:
-    """clips: clip id -> its enhanced audio and transcript. Raises ValueError for a section naming no clip."""
+         outro: Source | None = None, max_duration: float | None = None, fit_length: bool = True,
+         max_speedup: float = 1.0) -> CutList:
+    """clips: clip id -> its enhanced audio and transcript. Raises ValueError for a section naming no clip.
+    With fit_length, the result is fitted to max_duration with clips sped up to max_speedup times (see fit; 1, the
+    default, only notes how far over it is); without, the caller fits it later (after auto fix, which changes the length)."""
     edits, notes = editdoc.read(edit_md, {cid: s.words for cid, s in clips.items()})
     notes += [n for e in edits for n in e.notes]
     pieces = [Piece(intro.path, ((0.0, intro.duration),))] if intro else []
@@ -56,14 +89,46 @@ def plan(edit_md: str, clips: dict[str, Source], edit: EditSettings, *, intro: S
         src = clips[e.clip_id]
         sp = _spans(src.words, e.keep, edit.pad, edit.max_pause, src.duration)
         if sp:
-            pieces.append(Piece(src.path, tuple(sp)))
+            pieces.append(Piece(src.path, tuple(sp), sum(syllables(src.words[i].text) for i in e.keep)))
     if outro:
         pieces.append(Piece(outro.path, ((0.0, outro.duration),)))
-    cut = CutList(tuple(pieces), edit.gap, ())
-    if max_duration and cut.duration > max_duration:
-        d = cut.duration
-        notes.append(f"OVER max duration by {d - max_duration:.0f}s ({d / 60:.1f} min > {max_duration / 60:.0f} min)")
-    return CutList(cut.pieces, cut.gap, tuple(notes))
+    cut = CutList(tuple(pieces), edit.gap, tuple(notes))
+    return fit(cut, max_duration, max_speedup) if fit_length else cut
+
+
+def fit(cut: CutList, max_duration: float | None, max_speedup: float = 1.0) -> CutList:
+    """`cut` with each clip's speed set so the episode fits max_duration, slowest pace first (see the module doc),
+    plus a note naming the clips sped up, or one saying how far over it still is. Speeds already set are redone."""
+    pieces = [replace(p, speed=1.0) for p in cut.pieces]
+    over = lambda ps: CutList(tuple(ps), cut.gap, ()).duration - max_duration  # noqa: E731
+    notes = list(cut.notes)
+    if not max_duration or over(pieces) <= 0:
+        return CutList(tuple(pieces), cut.gap, tuple(notes))
+    speech = [k for k, p in enumerate(pieces) if p.syllables and p.length]
+    if max_speedup > 1 and speech:
+        def at(target: float) -> list[Piece]:
+            ps = list(pieces)
+            for k in speech:
+                ps[k] = replace(ps[k], speed=min(max_speedup, max(1.0, target / ps[k].pace)))
+            return ps
+        lo, hi = min(pieces[k].pace for k in speech), max(pieces[k].pace for k in speech) * max_speedup
+        for _ in range(60):                    # the lowest target pace that fits
+            mid = (lo + hi) / 2
+            lo, hi = (lo, mid) if over(at(mid)) <= 0 else (mid, hi)
+        pieces = at(hi)
+        for k in speech:                       # a speed-up nobody hears is not worth the processing
+            s = pieces[k].speed
+            pieces[k] = replace(pieces[k], speed=1.0 if s < 1.005 else min(max_speedup, math.ceil(s * 1000) / 1000))
+        fast = sorted((p for p in pieces if p.speed > 1), key=lambda p: -p.speed)
+        if fast:
+            notes.append("sped up to fit max duration, slowest first: "
+                         + ", ".join(f"{p.source.stem} ×{p.speed:.2f}" for p in fast))
+    d = CutList(tuple(pieces), cut.gap, ()).duration
+    if d > max_duration + 0.05:
+        even = f" even at ×{max_speedup:g}" if max_speedup > 1 and speech else ""
+        notes.append(f"OVER max duration by {d - max_duration:.0f}s{even} "
+                     f"({d / 60:.1f} min > {max_duration / 60:.0f} min)")
+    return CutList(tuple(pieces), cut.gap, tuple(notes))
 
 
 def _spans(words: list[Word], keep: list[int], pad: float, max_pause: float, clip_len: float) -> list[tuple[float, float]]:

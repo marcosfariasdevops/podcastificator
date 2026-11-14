@@ -38,3 +38,17 @@ on its heading in edit.md.
 
 **Uncertain order**: an order that rests on guesses (alternation or content) rather than numbers or clues. It
 triggers a warning and allows Claude to reorder a fresh edit.md.
+
+**Score**: a render rated 0–100, the mean of an audio half (loudness, headroom, loudness range, clip match, noise)
+and an edit half (dead air, cuts on speech, fillers, length). Kept beside the render as `.score.json`.
+
+**Cut on speech** (hard cut): a cut whose kept edge is nearly as loud as the clip's speech, so it chops a word or
+breath that no fade hides.
+
+**Auto fix**: what render does to a cut list before playing it, measured from the audio: cut edges moved to the
+nearest quiet moment, pauses hidden inside words shortened. edit.md is left as it is.
+
+**Pace**: the syllables a clip keeps per second of kept audio (vowel groups in its kept words).
+
+**Speed to fit**: speeding clips up (tempo, not pitch) so the episode fits `max_duration`, slowest pace first, never
+past `edit.max_speedup`. Never automatic: the user turns it on per render.
