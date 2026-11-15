@@ -167,3 +167,29 @@ def test_discover_warns_when_raw_holds_the_same_file_twice(tmp_path):
     clips, warnings = discover(raw, load_format(BDC))
     assert [c.id for c in clips] == ["004", "006"]
     assert "006_Guest.mp3 is the same file as 004_Guest.mp3; delete one" in warnings
+
+
+def test_add_audio_keeps_numbered_clips_and_gives_new_files_the_next_numbers(tmp_path):
+    src, more = tmp_path / "src", tmp_path / "more"
+    src.mkdir()
+    more.mkdir()
+    m4a(src / "a.m4a", "2026-11-06T09:00:01Z")
+    mp3(src / "x.mp3")
+    Episode.create(tmp_path / "ep", BDC, [src], None)
+    m4a(more / "b.m4a", "2026-11-06T09:00:05Z")
+    shutil.copy(src / "x.mp3", more / "x again.mp3")
+    ep = Episode.open(tmp_path / "ep")
+    auto = ep.add_audio([more])
+    assert sorted(f.name for f in ep.raw.iterdir()) == ["001_Host.m4a", "002_Guest.mp3", "003_Host.m4a"]
+    assert "skipped x again.mp3: same file as 002_Guest.mp3" in auto.warnings
+    assert [p.original for p in Episode.open(tmp_path / "ep").auto_order.placements] == ["a.m4a", "x.mp3", "b.m4a"]
+
+
+def test_add_audio_to_an_empty_project(tmp_path):
+    src = tmp_path / "src"
+    src.mkdir()
+    ep = Episode.create(tmp_path / "ep", BDC, [], "Empty")
+    assert Episode.open(tmp_path / "ep").title == "Empty" and ep.clips()[0] == []
+    mp3(src / "001_Host.mp3")
+    ep.add_audio([src / "001_Host.mp3"])
+    assert [c.id for c in ep.clips()[0]] == ["001"]

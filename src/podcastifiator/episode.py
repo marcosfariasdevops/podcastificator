@@ -24,7 +24,7 @@ from .clips import Clip, clip_key, discover, duplicates
 from .config import CODECS, Format, load_format
 from .editdoc import mmss
 from .cutlist import CutList, Source, fit, plan
-from .prepared import PreparedClips
+from .prepared import PreparedClips, StaleClip
 from .split import Split, apply as apply_split
 from .transcribe import Transcriber, Whisper
 
@@ -51,28 +51,52 @@ class Episode:
     def create(cls, root: Path, fmt_name: str, sources: list[Path], title: str | None,
                probe=audio.probe) -> "Episode":
         if (root / "episode.yaml").exists():
-            raise FileExistsError(f"{root} is already an episode; copy extra files into {root / 'raw'} by hand")
+            raise FileExistsError(f"{root} is already an episode; add files with `podcastifiator web` or copy them "
+                                  f"into {root / 'raw'} by hand")
         fmt = load_format(fmt_name)
+        ep = cls(root, {"format": fmt.path.stem, "title": title or f"{fmt.name} — {root.name}", "vocabulary": ""}, fmt)
+        ep.add_audio(sources, probe)
+        return ep
+
+    def add_audio(self, sources: list[Path], probe=audio.probe) -> autoorder.AutoOrder:
+        """Copy audio files into raw/ named NNN_Speaker. Clips already there keep their numbers; the new files take
+        the free ones, in the order autoorder works out for them. A file whose bytes are already in raw/ is skipped.
+        Returns the episode's AutoOrder (also self.auto), its warnings covering this batch. Writes nothing when a
+        name is taken."""
         files, skipped = expand_sources(sources)
-        auto = autoorder.plan(files, fmt, probe)
+        have = [c.src for c in self.clips()[0]] if self.raw.is_dir() else []
+        dups = duplicates(have + files)
+        skipped += [f"skipped {f.name}: same file as {dups[f].name}" for f in files if f in dups]
+        files = [f for f in files if f not in dups]
+        auto = autoorder.plan(have + files, self.fmt, probe)
         auto.warnings = skipped + auto.warnings
-        by_original = {p.original: p for p in auto.placements}
-        copies = [(f, root / "raw" / (by_original[f.name].target_name() if f.name in by_original else f.name))
+        new = {f.name for f in files}
+        by_original = {p.original: p for p in auto.placements if p.original in new}
+        copies = [(f, self.raw / (by_original[f.name].target_name() if f.name in by_original else f.name))
                   for f in files]
         seen: dict[Path, Path] = {}
         for f, dst in copies:
             if dst in seen or (dst.exists() and not dst.samefile(f)):
                 raise FileExistsError(f"{f} would be copied to {dst}, which is already taken")
             seen[dst] = f
-        (root / "raw").mkdir(parents=True, exist_ok=True)
+        if old := self.auto_order:   # earlier clips keep how they got their place
+            auto.placements = sorted(old.placements + list(by_original.values()), key=lambda p: clip_key(p.clip_id))
+        self.raw.mkdir(parents=True, exist_ok=True)
         for f, dst in copies:
             shutil.copy2(f, dst)
-        meta = {"format": fmt.path.stem, "title": title or f"{fmt.name} — {root.name}", "vocabulary": ""}
         if any(p.method != autoorder.NUMBERED for p in auto.placements):
-            meta["auto_order"] = auto.to_yaml()
-        ep = cls(root, meta, fmt, auto)
-        ep.save_meta()
-        return ep
+            self.meta["auto_order"] = auto.to_yaml()
+        self.save_meta()
+        self.auto = auto
+        return auto
+
+    def needs_prepare(self) -> bool:
+        """True while edit.md is missing or a clip is not prepared, or changed since it was."""
+        try:
+            self._ready(None)
+        except StaleClip:
+            return True
+        return not self.edit_md.exists()
 
     def save_meta(self) -> None:
         (self.root / "episode.yaml").write_text(yaml.safe_dump(self.meta, allow_unicode=True, sort_keys=False))
