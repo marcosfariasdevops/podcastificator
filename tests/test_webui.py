@@ -373,7 +373,7 @@ def test_split_over_http(tmp_path):
 def test_page_has_the_split_dialog():
     from podcastifiator import webui
     html = webui.PAGE.read_text()
-    assert 'id="sp"' in html and "data-split" in html and "/api/split/preview" in html and "data-sp-w" in html and "data-sp-cut" in html and 'id="sp-reset"' in html and 'id="sp-bar"' in html
+    assert 'id="sp"' in html and "data-split" in html and "'api/split/preview'" in html and "data-sp-w" in html and "data-sp-cut" in html and 'id="sp-reset"' in html and 'id="sp-bar"' in html
 
 
 def test_page_gone_mid_answer_is_not_an_error(editor):

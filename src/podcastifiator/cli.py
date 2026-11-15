@@ -100,6 +100,29 @@ def edit(
 
 
 @app.command()
+def web(
+    root: Path = typer.Argument(Path("episodes"), help="Folder holding the episodes"),
+    port: int = typer.Option(8765, help="Local port for the page"),
+    browser: bool = typer.Option(True, help="Open the page in a browser"),
+):
+    """Every project on one page: create one, add its audio, prepare, edit and export it."""
+    import webbrowser
+
+    from .webui import Workspace, server
+
+    root.mkdir(parents=True, exist_ok=True)
+    srv = server(port=port, ws=Workspace(root))
+    url = f"http://localhost:{srv.server_address[1]}/"
+    con.print(f"projects in [bold]{root}[/] at [bold]{url}[/]  (Ctrl+C to stop)")
+    if browser:
+        webbrowser.open(url)
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        con.print("stopped")
+
+
+@app.command()
 def render(
     episode: Path,
     out: Path = typer.Option(None, help="Output file (default: the next version in out/, e.g. <episode>-v3.mp3)"),

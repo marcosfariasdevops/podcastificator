@@ -47,6 +47,8 @@
   .state.dirty { color:var(--cut); }
   .state.dirty::before { content:""; display:inline-block; width:7px; height:7px; border-radius:50%; background:var(--cut); margin-right:6px; vertical-align:1px; }
   .wb-top .sp { flex:1; }
+  .wb-top a.quiet { color:var(--mute); text-decoration:none; font-size:13px; white-space:nowrap; margin-right:6px; }
+  .wb-top a.quiet:hover { color:var(--ink); }
   .acts { display:flex; gap:6px; align-items:center; }
   .sort { display:flex; align-items:center; gap:6px; font-size:13px; color:var(--mute); }
   .sort select { font:500 13px/1 var(--ui); color:var(--ink); background:var(--sheet); border:1px solid var(--line); border-radius:999px; padding:6px 10px; }
@@ -341,7 +343,7 @@ function changed() {
   clearTimeout(pt);
   pt = setTimeout(async () => {
     const n = ++asked;
-    const r = await fetch('/api/preview', { method:'POST', body:body() });
+    const r = await fetch('api/preview', { method:'POST', body:body() });
     const j = await r.json();
     if (n !== asked) return;
     S.preview = j;
@@ -350,7 +352,7 @@ function changed() {
   }, 120);
 }
 async function save() {
-  const r = await fetch('/api/save', { method:'POST', body:body() });
+  const r = await fetch('api/save', { method:'POST', body:body() });
   const j = await r.json();
   if (r.ok) { S.version = j.version; S.savedAt = j.savedAt; S.saved = snapshot(); S.respelled = []; S.msg = 'Saved. The previous edit.md is in edit.md.bak.'; }
   else S.msg = j.error;
@@ -361,7 +363,7 @@ async function save() {
 const au = document.getElementById('au');
 let playing = null, pausedAt = null, stopAt = null;   // pausedAt: { cid, t } after Pause, so Listen resumes there
 function playFrom(cid, t, end = null) {   // end: stop there (a split piece), else play to the clip's end
-  if (au.dataset.cid !== cid) { au.src = `/audio/${cid}`; au.dataset.cid = cid; }
+  if (au.dataset.cid !== cid) { au.src = `audio/${cid}`; au.dataset.cid = cid; }
   playing = cid; pausedAt = null; stopAt = end; markPlay();
   const go = () => { au.currentTime = t; au.play(); };
   au.readyState >= 1 ? go() : au.addEventListener('loadedmetadata', go, { once:true });
@@ -501,7 +503,7 @@ function render() {
   const app = document.getElementById('app'), sc = [...app.querySelectorAll('.wb-l,.wb-c,.wb-r')].map(e => e.scrollTop), y = scrollY;
   if (!S.clips[cur]) cur = S.order[0];
   app.innerHTML = `<div class="wb">
-    <header class="wb-top"><h1>${esc(S.title)}</h1>
+    <header class="wb-top">${location.pathname.startsWith("/p/") ? `<a class="quiet" href="/" title="Every project">← Projects</a>` : ""}<h1>${esc(S.title)}</h1>
       <span class="state ${dirty() ? 'dirty' : ''}">${running() ? `${VERB[S.job.kind]}…` : dirty() ? 'Unsaved changes' : 'Saved to edit.md'}</span><span class="sp"></span>
       <div class="acts">${sortSelect()}
         <button id="undo" class="quiet" ${S.undo.length ? '' : 'disabled'} title="Ctrl+Z">Undo</button>
@@ -595,7 +597,7 @@ function pollJob() {
   clearTimeout(jt);
   jt = setTimeout(async () => {
     let j;
-    try { const r = await fetch('/api/job'); j = await r.json(); } catch { return pollJob(); }   // a blip: try again
+    try { const r = await fetch('api/job'); j = await r.json(); } catch { return pollJob(); }   // a blip: try again
     if (!j || j.id !== S.job?.id) return;
     S.job = j;
     if (!j.done) { drawJob(); return pollJob(); }
@@ -607,9 +609,9 @@ async function jobDone(j) {
   else await loadRenders();
   drawRenders(); render();
 }
-const renderNow = () => startJob('/api/render', { version:S.version, speed:speedOn() });
-const checkNow = name => startJob('/api/check', { name });
-const fixNow = name => startJob('/api/fix', { name });
+const renderNow = () => startJob('api/render', { version:S.version, speed:speedOn() });
+const checkNow = name => startJob('api/check', { name });
+const fixNow = name => startJob('api/fix', { name });
 
 // ---- prepare dialog ----
 const pp = document.getElementById('pp');
@@ -635,7 +637,7 @@ pp.addEventListener('click', e => {
   if (t.id === 'ppgo') {
     const body = { version:S.version, vocabulary:pp.querySelector('#pp-vocab').value,
                    rebuild:pp.querySelector('#pp-rebuild').checked, resetEdit:pp.querySelector('#pp-reset').checked };
-    pp.close(); startJob('/api/prepare', body);
+    pp.close(); startJob('api/prepare', body);
   }
 });
 
@@ -703,7 +705,7 @@ function drawRenders() {
       <div class="rn-top"><span class="rn-name">${esc(r.name)}</span>${k === 0 ? '<span class="rn-tag">Latest</span>' : ''}</div>
       <p class="rn-meta">${when(r.mtime)} · ${r.duration != null ? fmt(r.duration) : 'length unknown'} · ${mb(r.size)}${
         r.score?.fixed ? ' · <span title="Cut edges moved to quiet moments and hidden pauses shortened (edit.auto_fix)">auto-fixed</span>' : ''}</p>
-      <audio controls preload="none" src="/out/${encodeURIComponent(r.name)}"></audio>
+      <audio controls preload="none" src="out/${encodeURIComponent(r.name)}"></audio>
       ${scoreOf(r)}
       ${checksOf(r.name)}
       ${S.canRun ? `<button class="quiet" data-check="${esc(r.name)}" ${running() ? 'disabled' : ''} title="Clipping, dropouts, noise, clip levels, dead air, cuts on speech, fillers and loudness; scores the render again">Check</button>` : ''}
@@ -717,7 +719,7 @@ function drawRenders() {
   return true;
 }
 async function loadCuts(name) {   // a render's cuts as one undoable change; Save writes them to edit.md
-  const r = await fetch(`/api/cuts/${encodeURIComponent(name)}`), j = await r.json();
+  const r = await fetch(`api/cuts/${encodeURIComponent(name)}`), j = await r.json();
   if (!r.ok) { S.msg = j.error; drawer(null); return render(); }
   change(() => {
     S.order = j.order; S.dropped = new Set(j.dropped);
@@ -728,7 +730,7 @@ async function loadCuts(name) {   // a render's cuts as one undoable change; Sav
   drawer(null); render();
 }
 async function loadRenders() {   // render runs from the terminal, so look again whenever the page comes back into view
-  const r = await fetch('/api/renders'); if (!r.ok) return;
+  const r = await fetch('api/renders'); if (!r.ok) return;
   S.renders = await r.json();
   if (drawRenders()) render();
 }
@@ -738,7 +740,7 @@ function drawer(id) {
 }
 document.addEventListener('toggle', async e => {
   const d = e.target; if (!d.open || !d.dataset?.cuts || d.dataset.loaded) return;
-  const r = await fetch(`/out/${encodeURIComponent(d.dataset.cuts)}`);
+  const r = await fetch(`out/${encodeURIComponent(d.dataset.cuts)}`);
   d.querySelector('pre').textContent = r.ok ? await r.text() : 'Could not load the cut list.';
   d.dataset.loaded = 1;
 }, true);
@@ -801,7 +803,7 @@ function planSplit(wait = 250) {
   if (SP.cuts && !SP.cuts.length) { SP.err = 'Add a cut: click a word, or click the bar above.'; return drawSplit(); }
   spt = setTimeout(async () => {
     const n = ++spAsked, req = spBody();
-    const r = await fetch('/api/split/preview', { method:'POST', body:JSON.stringify(req) }), j = await r.json();
+    const r = await fetch('api/split/preview', { method:'POST', body:JSON.stringify(req) }), j = await r.json();
     if (n !== spAsked || !SP) return;
     if (r.ok) {
       SP.plan = j; SP.err = ''; SP.fill = j.fill;
@@ -892,7 +894,7 @@ function drawSplit() {
 }
 async function doSplit() {
   SP.busy = true; SP.err = ''; stop(); drawSplit();
-  const r = await fetch('/api/split', { method:'POST', body:JSON.stringify(spBody()) }), j = await r.json();
+  const r = await fetch('api/split', { method:'POST', body:JSON.stringify(spBody()) }), j = await r.json();
   if (!r.ok) { SP.busy = false; SP.err = plain(j.error); return drawSplit(); }
   const cid = SP.cid; SP = null; spForget(); sp.close();
   await load();
@@ -1041,7 +1043,7 @@ document.addEventListener('keydown', e => {
 addEventListener('beforeunload', e => { if (dirty() || SP?.busy || (SP && !spDefault())) e.preventDefault(); });
 
 async function load() {   // the episode from the server, as saved; also after a split changed the clips
-  const d = await (await fetch('/api/state')).json();
+  const d = await (await fetch('api/state')).json();
   Object.assign(S, { title:d.title, max:d.maxDuration, maxSpeedup:d.maxSpeedup ?? 1, savedAt:d.savedAt, clips:d.clips, order:d.order, dropped:new Set(d.dropped),
                      version:d.version, respelled:d.respelled, renders:d.renders, sorting:d.sorting, provenance:d.provenance,
                      canSplit:d.canSplit, canRun:d.canRun, vocabulary:d.vocabulary, fillers:new Set(d.fillers.map(norm)), cut:{}, undo:[], preview:null,

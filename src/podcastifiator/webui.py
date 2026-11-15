@@ -1,4 +1,6 @@
-"""`podcastifiator edit`: pick cuts in a web page instead of a text editor.
+"""`podcastifiator edit`: pick cuts in a web page instead of a text editor. `podcastifiator web`: every project in
+the episodes folder on one page (projects.html), where a project is created, given its audio, prepared and exported,
+and opened in this editor.
 
 The page shows edit.md as a document: strike words by clicking or dragging across them, drop whole
 clips, drag clips into a new order, listen to any clip as edited. Saving writes edit.md (struck words
@@ -10,7 +12,9 @@ too, one at a time, as a background Job the page polls.
 
     Editor   the episode's edit.md as a Selection: preview it, save it (refuses if edit.md changed meanwhile)
     Job      a render, check or prepare running in a thread: its log so far, then its result or error
-    server() a local HTTP server for webui.html, the JSON API and the clips' enhanced audio
+    Workspace the episodes folder: list, create, upload audio, prepare and export per project, an Editor per project
+    server() a local HTTP server for webui.html, the JSON API and the clips' enhanced audio (and with a Workspace,
+             projects.html and the projects API at /, each project's editor under /p/<name>/)
 """
 
 from __future__ import annotations
@@ -18,21 +22,28 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import shutil
 import subprocess
 import threading
+import unicodedata
 from dataclasses import dataclass, field
+from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import unquote
+from urllib.parse import quote, unquote
 
 from . import audio, autocut, autoorder, editdoc, split
-from .clips import clip_key
-from .episode import cut_list, read_score, renders
-from .config import EditSettings
+from .clips import AUDIO_EXT, clip_key
+from .episode import Episode, cut_list, read_score, renders
+from .config import FORMATS_DIR, EditSettings, load_format
 from .cutlist import Source, plan
 from .editdoc import Selection
+from .prepared import StaleClip
 
 PAGE = Path(__file__).with_name("webui.html")
+HOME = Path(__file__).with_name("projects.html")
+NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")   # a project folder or format name: no path, no dotfile
+UPLOADS = ".upload"
 OUT_TYPES = {".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".wav": "audio/wav", ".md": "text/plain; charset=utf-8"}
 
 
@@ -370,12 +381,146 @@ class Editor:
         return {**_dump(sel), "notes": notes, "respelled": [e.clip_id for e in edits if e.respelled]}
 
     def output_file(self, name: str) -> Path | None:
-        """A file the page may fetch from out_dir: a listed render or its cut list, nothing else."""
-        for f in renders(self.out_dir) if self.out_dir else []:
-            for g in (f, cut_list(f)):
-                if g.name == name and g.exists():
-                    return g
-        return None
+        return output_file(self.out_dir, name) if self.out_dir else None
+
+
+def output_file(out_dir: Path, name: str) -> Path | None:
+    """A file a page may fetch from out_dir: a listed render or its cut list, nothing else."""
+    for f in renders(out_dir):
+        for g in (f, cut_list(f)):
+            if g.name == name and g.exists():
+                return g
+    return None
+
+
+class Workspace:
+    """The episodes folder behind `podcastifiator web`: every project, creating one, adding its audio, and prepare
+    and export as a background Job per project. Each project's Editor opens on first use, at /p/<name>/, and
+    shares the project's lock, so a job started from either page waits for the other."""
+
+    def __init__(self, root: Path, transcriber=None):
+        self.root, self.transcriber = root, transcriber
+        self._editors: dict[str, Editor] = {}
+        self._jobs: dict[str, Job] = {}
+        self._locks: dict[str, threading.Lock] = {}
+
+    def episode(self, name: str) -> Episode:
+        """Raises LookupError unless `name` is a project folder in root."""
+        if not NAME.fullmatch(name) or not (self.root / name / "episode.yaml").is_file():
+            raise LookupError(f"no project {name!r}")
+        return Episode.open(self.root / name)
+
+    def _lock(self, name: str) -> threading.Lock:
+        return self._locks.setdefault(name, threading.Lock())
+
+    def editor(self, name: str) -> Editor:
+        """The project's Editor. Raises StaleClip while it needs prepare."""
+        if name not in self._editors:
+            ed = Editor.open(self.episode(name), self.transcriber)
+            ed._busy = self._lock(name)
+            self._editors.setdefault(name, ed)
+        return self._editors[name]
+
+    def projects(self) -> dict:
+        dirs = [d for d in self.root.iterdir() if (d / "episode.yaml").is_file()] if self.root.is_dir() else []
+        dirs.sort(key=lambda d: (d / "episode.yaml").stat().st_mtime, reverse=True)
+        return {"formats": [{"name": f.stem, "label": load_format(f).name} for f in sorted(FORMATS_DIR.glob("*.yaml"))],
+                "projects": [self.summary(d.name) for d in dirs]}
+
+    def summary(self, name: str) -> dict:
+        """One project as the home page shows it. stage: audio (no clips), prepare, edit (nothing exported), done.
+        A project that cannot be read comes with its error instead."""
+        ep = self.episode(name)
+        job = self._jobs.get(name)
+        try:
+            clips = ep.clips()[0] if ep.raw.is_dir() else []
+            if not clips:
+                stage = "audio"
+            elif job and not job.done and job.kind == "prepare":   # its work/ files are being written
+                stage = "prepare"
+            else:
+                stage = "prepare" if ep.needs_prepare(self.transcriber) else "edit" if not renders(ep.out) else "done"
+        except (OSError, ValueError, KeyError) as e:
+            return {"name": name, "title": name, "error": str(e) or type(e).__name__}
+        return {"name": name, "title": ep.title, "format": ep.fmt.name, "stage": stage,
+                "busy": self._lock(name).locked(), "job": job.dump() if job else None,
+                "clips": [{"id": c.id, "speaker": c.speaker, "file": c.src.name} for c in clips],
+                "renders": [{"name": f.name, "mtime": f.stat().st_mtime, "score": (read_score(f) or {}).get("overall")}
+                            for f in renders(ep.out)]}
+
+    def create(self, title: str, fmt: str) -> dict:
+        """A new, empty project named after its title. Raises ValueError for a format not in formats/."""
+        if not (FORMATS_DIR / f"{fmt}.yaml").is_file() or not NAME.fullmatch(fmt):
+            raise ValueError(f"no format {fmt!r}")
+        base = re.sub(r"[^a-z0-9]+", "-", unicodedata.normalize("NFKD", title).encode("ascii", "ignore").decode().lower())
+        base = base.strip("-")[:60].strip("-") or f"{fmt}-{date.today()}"
+        name = next(n for i in range(1, 1000) if not (self.root / (n := base if i == 1 else f"{base}-{i}")).exists())
+        Episode.create(self.root / name, fmt, [], title.strip() or None)
+        return self.summary(name)
+
+    def upload(self, name: str, filename: str, body, length: int) -> dict:
+        """Keep one uploaded file in the project's .upload/ until add_uploads places the batch."""
+        ep = self.episode(name)
+        fname = Path(filename).name
+        if not fname or fname.startswith(".") or Path(fname).suffix.lower() not in AUDIO_EXT:
+            raise ValueError(f"not an audio file: {filename!r}")
+        dst = ep.root / UPLOADS / fname
+        dst.parent.mkdir(exist_ok=True)
+        with dst.open("wb") as f:
+            while length > 0:
+                chunk = body.read(min(length, 1 << 20))
+                if not chunk:
+                    raise ValueError(f"{fname}: upload cut short")
+                f.write(chunk)
+                length -= len(chunk)
+        return {"file": fname}
+
+    def add_uploads(self, name: str) -> dict:
+        """Place every uploaded file into raw/ (see Episode.add_audio), then clear .upload/. Busy while a job runs."""
+        ep, lock = self.episode(name), self._lock(name)
+        if not lock.acquire(blocking=False):
+            raise Busy("a job is running on this project; wait for it")
+        try:
+            staged = ep.root / UPLOADS
+            warnings = ep.add_audio(sorted(staged.iterdir()) if staged.is_dir() else []).warnings
+            self._editors.pop(name, None)
+        finally:
+            shutil.rmtree(ep.root / UPLOADS, ignore_errors=True)
+            lock.release()
+        return {"warnings": warnings, "project": self.summary(name)}
+
+    def prepare(self, name: str) -> dict:
+        def work(ep, log):
+            return {"warnings": [w for w in ep.prepare(log=log, transcriber=self.transcriber)
+                                 if not w.startswith("edit.md already exists")]}
+        return self._start(name, "prepare", work)
+
+    def export(self, name: str, speed: bool = False) -> dict:
+        """Render edit.md as saved into the next version in out/ (see Episode.render)."""
+        def work(ep, log):
+            path, dur, notes, sc = ep.render(log=log, transcriber=self.transcriber, speed=speed)
+            return {"name": path.name, "duration": dur, "notes": notes, "score": sc}
+        return self._start(name, "export", work)
+
+    def _start(self, name: str, kind: str, work) -> dict:
+        ep, lock = self.episode(name), self._lock(name)
+        if not lock.acquire(blocking=False):
+            raise Busy("a job is running on this project; wait for it")
+        prev = self._jobs.get(name)
+        job = self._jobs[name] = Job((prev.id + 1) if prev else 1, kind)
+
+        def run():
+            try:
+                job.result = work(ep, job.log.append)
+            except Exception as e:   # shown in the page; the server keeps running
+                job.error = str(e) or type(e).__name__
+            finally:
+                self._editors.pop(name, None)   # its clips may have changed
+                job.done = True
+                lock.release()
+
+        threading.Thread(target=run, daemon=True).start()
+        return job.dump()
 
 
 def _place(order: list[str], source: str, ids: list[str], fill: bool) -> list[str]:
@@ -411,8 +556,11 @@ def _load(body: dict, clips) -> Selection:
                      {cid: {int(i) for i in body["cut"].get(cid, [])} for cid in clips})
 
 
-def _handler(editor: Editor):
+def _handler(editor: Editor | None = None, ws: Workspace | None = None):
+    """Serves `editor` at /, or with `ws` the projects home at / and each project's editor under /p/<name>/."""
     class H(BaseHTTPRequestHandler):
+        _editor = editor
+
         def log_message(self, *a):
             pass
 
@@ -442,7 +590,30 @@ def _handler(editor: Editor):
         def do_GET(self):
             if self._foreign():
                 return
-            path = self.path.split("?")[0]
+            path, editor = self.path.split("?")[0], self._editor
+            if ws is not None:
+                try:
+                    if path == "/":
+                        return self._send(200, HOME.read_bytes(), "text/html; charset=utf-8")
+                    if path == "/api/projects":
+                        return self._json(ws.projects())
+                    if m := re.fullmatch(r"/api/projects/([^/]+)", path):
+                        return self._json(ws.summary(unquote(m[1])))
+                    m = re.fullmatch(r"/p/([^/]+)(/.*)?", path)
+                    if not m:
+                        return self._send(404, b"not found", "text/plain")
+                    if not m[2]:   # the page's URLs are relative to /p/<name>/
+                        return self._send(301, b"", "text/plain", [("Location", f"/p/{m[1]}/")])
+                    name, path = unquote(m[1]), m[2]
+                    if path.startswith("/out/"):   # exports download even while the project needs prepare
+                        f = output_file(ws.episode(name).out, unquote(path[len("/out/"):]))
+                        return self._file(f, OUT_TYPES.get(f.suffix, "application/octet-stream")) if f else \
+                            self._send(404, b"not found", "text/plain")
+                    editor = ws.editor(name)
+                except LookupError as e:
+                    return self._send(404, str(e).encode(), "text/plain")
+                except StaleClip:
+                    return self._send(303, b"", "text/plain", [("Location", f"/#{quote(name)}")])
             if path == "/":
                 return self._send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
             if path == "/api/state":
@@ -484,8 +655,24 @@ def _handler(editor: Editor):
             port = self.server.server_address[1]
             if self.headers.get("Origin") not in (None, f"http://localhost:{port}", f"http://127.0.0.1:{port}"):
                 return self._send(403, b"forbidden", "text/plain")   # a form or fetch from another site
+            path, editor = self.path.split("?")[0], self._editor
             try:
-                body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or "{}")
+                length = int(self.headers.get("Content-Length", 0))
+                if ws is not None and (m := re.fullmatch(r"/api/projects/([^/]+)/upload", path)):
+                    return self._json(ws.upload(unquote(m[1]), unquote(self.headers.get("X-Filename", "")), self.rfile, length))
+                body = json.loads(self.rfile.read(length) or "{}")
+                if ws is not None:
+                    if path == "/api/projects":
+                        return self._json(ws.create(str(body.get("title") or ""), str(body.get("format") or "")))
+                    if m := re.fullmatch(r"/api/projects/([^/]+)/(audio|prepare|export)", path):
+                        name = unquote(m[1])
+                        return self._json(ws.add_uploads(name) if m[2] == "audio" else ws.prepare(name)
+                                          if m[2] == "prepare" else ws.export(name, bool(body.get("speed"))))
+                    m = re.fullmatch(r"/p/([^/]+)(/.*)", path)
+                    if not m:
+                        return self._json({"error": "not found"}, 404)
+                    editor, path = ws.editor(unquote(m[1])), m[2]
+                self.path = path
                 if self.path == "/api/split/preview":
                     return self._json(editor.split_preview(**_split_args(body)))
                 if self.path == "/api/split":
@@ -506,7 +693,7 @@ def _handler(editor: Editor):
                 if self.path == "/api/save":
                     return self._json({"version": editor.save(sel, body.get("version", "")), "savedAt": editor.saved_at()})
                 self._json({"error": "not found"}, 404)
-            except (Conflict, Busy) as e:
+            except (Conflict, Busy, StaleClip) as e:
                 self._json({"error": str(e)}, 409)
             except (PrepareFailed, FileExistsError) as e:
                 self._json({"error": str(e)}, 500 if isinstance(e, PrepareFailed) else 409)
@@ -518,6 +705,6 @@ def _handler(editor: Editor):
     return H
 
 
-def server(editor: Editor, port: int = 8765) -> ThreadingHTTPServer:
+def server(editor: Editor | None = None, port: int = 8765, ws: Workspace | None = None) -> ThreadingHTTPServer:
     """Bound to localhost only: the page can rewrite edit.md. port=0 picks a free one."""
-    return ThreadingHTTPServer(("127.0.0.1", port), _handler(editor))
+    return ThreadingHTTPServer(("127.0.0.1", port), _handler(editor, ws))
