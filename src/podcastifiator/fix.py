@@ -106,6 +106,9 @@ def tidy(cut: CutList, max_pause: float, load=audio.load) -> CutList:
                 a = _back(p, quiet, a, max(before, a - LEAD))
             if b < length - 0.01:
                 b = _forward(p, quiet, b, min(after, b + TAIL))
-            spans.append((a, b))
+            if spans and a <= spans[-1][1] + FRAME:   # edges met: the cut removes nothing, so drop it
+                spans[-1] = (spans[-1][0], b)
+            else:
+                spans.append((a, b))
         pieces.append(replace(piece, spans=tuple(_shorten(spans, quiet, max_pause))))
     return CutList(tuple(pieces), cut.gap, cut.notes)

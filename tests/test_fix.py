@@ -56,6 +56,13 @@ def test_connected_speech_cuts_at_the_quietest_moment():
     assert 1.0 <= b <= 1.05
 
 
+def test_a_tiny_cut_in_connected_speech_whose_edges_meet_is_dropped():
+    x = np.concatenate([tone(1.0), tone(0.05) * 0.1, tone(1.0)])   # Whisper saw a pause here; there is none
+    spans = tidy([(0.0, 1.01), (1.03, 2.05)], x)
+    assert spans == ((0.0, 2.05),)
+    assert check.hard_cuts(CutList((Piece(A, spans),), 0.35, ()), load=lambda p: x) == (0, [])
+
+
 def test_a_long_pause_inside_a_span_is_cut_to_max_pause():
     x = np.concatenate([tone(1.0), gap(3.0), tone(1.0)])
     spans = tidy([(0.0, 5.0)], x, max_pause=0.8)
