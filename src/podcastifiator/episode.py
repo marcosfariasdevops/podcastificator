@@ -90,10 +90,10 @@ class Episode:
         self.auto = auto
         return auto
 
-    def needs_prepare(self) -> bool:
+    def needs_prepare(self, transcriber: Transcriber | None = None) -> bool:
         """True while edit.md is missing or a clip is not prepared, or changed since it was."""
         try:
-            self._ready(None)
+            self._ready(transcriber)
         except StaleClip:
             return True
         return not self.edit_md.exists()

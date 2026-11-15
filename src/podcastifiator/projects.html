@@ -1,0 +1,204 @@
+<!doctype html>
+<!-- `podcastifiator web`: every project in the episodes folder in a rail, the chosen one as four steps (add audio,
+     prepare, edit, export). Served by webui.py's Workspace; the editor itself is webui.html under /p/<name>/. -->
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Podcastifiator</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&family=Literata:opsz,wght@7..72,400;7..72,600&display=swap">
+<style>
+  :root {
+    --paper:#eef1ea; --sheet:#fbfcf9; --ink:#1f2a2e; --mute:#66736f; --line:#d5dbd2; --hover:#1f2a2e12;
+    --cut:#b3261e; --warn:#9a6400; --ok:#2f7a3a; --s0:#1e6a7a;
+    --ui:"Instrument Sans", system-ui, sans-serif; --read:"Literata", Georgia, serif;
+  }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+    --paper:#151a1b; --sheet:#1c2325; --ink:#e3e8e4; --mute:#8e9b97; --line:#2f393b; --hover:#ffffff14;
+    --cut:#f2867d; --warn:#e8b04a; --ok:#7cc488; --s0:#6fb7c7;
+  } }
+  :root[data-theme="dark"] {
+    --paper:#151a1b; --sheet:#1c2325; --ink:#e3e8e4; --mute:#8e9b97; --line:#2f393b; --hover:#ffffff14;
+    --cut:#f2867d; --warn:#e8b04a; --ok:#7cc488; --s0:#6fb7c7;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--paper); color:var(--ink); font:15px/1.5 var(--ui); font-variant-numeric:tabular-nums; }
+  button, a.btn { font:500 13px/1 var(--ui); cursor:pointer; color:var(--ink); background:transparent; border:1px solid var(--line);
+    border-radius:999px; padding:7px 13px; text-decoration:none; display:inline-block; }
+  button:hover:not(:disabled), a.btn:hover { border-color:var(--ink); }
+  button:disabled, a.btn.off { opacity:.4; cursor:default; pointer-events:none; }
+  button.primary { background:var(--ink); color:var(--paper); border-color:var(--ink); padding:7px 18px; }
+  :focus-visible { outline:2px solid var(--ink); outline-offset:2px; }
+  input, select { font:14px var(--ui); color:var(--ink); background:var(--sheet); border:1px solid var(--line); border-radius:8px; padding:8px 10px; width:100%; }
+  label { display:block; font-size:12px; color:var(--mute); margin:14px 0 4px; }
+  .lbl { font:600 11px/1 var(--ui); text-transform:uppercase; letter-spacing:.08em; color:var(--mute); margin:0 0 10px; padding-left:10px; }
+  .mute { color:var(--mute); font-size:13px; }
+  .badge { display:inline-block; font-size:11px; font-weight:600; padding:2px 8px; border-radius:999px; border:1px solid currentColor; }
+  .st-audio { color:var(--mute); } .st-prepare { color:var(--warn); } .st-edit { color:var(--s0); } .st-done { color:var(--ok); } .st-error { color:var(--cut); }
+
+  .wb { display:grid; grid-template:52px minmax(0,1fr) / 260px minmax(0,1fr); height:100vh; }
+  .top { grid-column:1 / -1; display:flex; align-items:center; gap:10px; padding:0 18px; border-bottom:1px solid var(--line); }
+  .top h1 { font:600 15px/1 var(--ui); margin:0; } .top .sp { flex:1; }
+  .rail { border-right:1px solid var(--line); padding:14px 10px; overflow:auto; }
+  .rail a { display:block; padding:8px 10px; border-radius:6px; color:inherit; text-decoration:none; }
+  .rail a:hover, .rail a.cur { background:var(--hover); }
+  .rail a.cur { box-shadow:inset 3px 0 0 var(--ink); }
+  .rail a b { display:block; font-weight:600; font-size:14px; }
+  .main { overflow:auto; padding:28px 48px 100px; }
+  .main h2 { font:600 26px/1.2 var(--read); margin:0 0 4px; }
+  .form { max-width:420px; }
+  .step { display:grid; grid-template-columns:34px 1fr; gap:0 14px; margin-top:22px; }
+  .step .n { width:28px; height:28px; border-radius:50%; border:1.5px solid var(--line); display:grid; place-items:center; font-weight:600; font-size:13px; color:var(--mute); }
+  .step.done .n { background:var(--ok); border-color:var(--ok); color:var(--paper); }
+  .step.now .n { border-color:var(--ink); color:var(--ink); }
+  .step.later { opacity:.5; }
+  .step h3 { margin:3px 0 6px; font:600 15px/1.3 var(--ui); }
+  .step .body { grid-column:1 / -1; border-left:1.5px solid var(--line); margin:4px 0 0 13px; padding:0 0 6px 34px; }
+  .step:last-child .body { border-left-color:transparent; }
+  .drop { border:1.5px dashed var(--line); border-radius:10px; padding:18px; text-align:center; color:var(--mute); font-size:13px; cursor:pointer; }
+  .drop.over { border-color:var(--ink); color:var(--ink); background:var(--hover); }
+  .files { list-style:none; padding:0; margin:10px 0 0; font-size:13px; }
+  .files li { display:flex; gap:10px; padding:4px 0; border-bottom:1px solid var(--line); }
+  .files li b { font-weight:600; width:48px; } .files li span { color:var(--mute); }
+  .log { font:12px/1.4 ui-monospace, monospace; color:var(--mute); background:var(--sheet); border:1px solid var(--line); border-radius:8px;
+    padding:8px 10px; max-height:140px; overflow:auto; white-space:pre-wrap; margin:10px 0 0; }
+  .err { color:var(--cut); font-size:13px; white-space:pre-wrap; }
+  .warn { color:var(--warn); font-size:13px; margin:8px 0 0; padding-left:18px; }
+  .exp { display:flex; gap:12px; align-items:baseline; padding:5px 0; border-bottom:1px solid var(--line); font-size:14px; }
+  .exp a { color:var(--ink); font-weight:600; }
+</style>
+</head>
+<body>
+<div class="wb">
+  <header class="top"><h1>Podcastifiator</h1><span class="sp"></span><button class="primary" id="add">New project</button></header>
+  <nav class="rail" aria-label="Projects"><p class="lbl">Projects</p><div id="list"></div></nav>
+  <main class="main" id="main"></main>
+</div>
+<input type="file" id="pick" multiple accept="audio/*,.opus,.m4a,.amr,.3gp" hidden>
+<script>
+let D = { formats: [], projects: [] }, warnings = [], error = "", uploading = "", polling = null;
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const enc = encodeURIComponent;
+const cur = () => decodeURIComponent(location.hash.slice(1));
+const P = () => D.projects.find(p => p.name === cur());
+const STAGE = { audio: "Needs audio", prepare: "Needs prepare", edit: "Editing", done: "Exported" };
+const badge = p => p.error ? `<span class="badge st-error">Unreadable</span>`
+  : `<span class="badge st-${p.stage}">${p.busy ? (p.job && !p.job.done ? p.job.kind + "…" : "busy…") : STAGE[p.stage]}</span>`;
+const when = t => new Date(t * 1000).toLocaleString();
+
+async function api(path, opts) {
+  const r = await fetch(path, opts);
+  const j = await r.json().catch(() => ({ error: r.statusText }));
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+async function load() {
+  D = await api("/api/projects");
+  if (!cur() && D.projects.length && location.hash !== "#new") history.replaceState(null, "", "#" + enc(D.projects[0].name));
+  render();
+  const p = P();
+  if (p && p.busy) poll(p.name);
+}
+function setProject(p) {
+  const i = D.projects.findIndex(q => q.name === p.name);
+  if (i < 0) D.projects.unshift(p); else D.projects[i] = p;
+}
+function poll(name) {
+  clearTimeout(polling);
+  polling = setTimeout(async () => {
+    try { setProject(await api(`/api/projects/${enc(name)}`)); } catch { }
+    render();
+    if (P()?.name === name && P().busy) poll(name);
+  }, 700);
+}
+
+function render() {
+  document.getElementById("list").innerHTML = D.projects.map(p => `<a href="#${enc(p.name)}" class="${p.name === cur() ? "cur" : ""}">
+    <b>${esc(p.title)}</b><span class="mute">${esc(p.name)}</span> ${badge(p)}</a>`).join("") || `<p class="mute" style="padding:0 10px">No projects yet.</p>`;
+  const main = document.getElementById("main");
+  if (location.hash === "#new" || !D.projects.length) return main.innerHTML = newForm();
+  const p = P();
+  if (!p) return main.innerHTML = `<p class="mute">No project ${esc(cur())}.</p>`;
+  if (p.error) return main.innerHTML = `<h2>${esc(p.name)}</h2><p class="err">${esc(p.error)}</p>`;
+  main.innerHTML = view(p);
+  wire(p);
+}
+
+function newForm() {
+  return `<h2>New project</h2><form class="form" id="create">
+    <label for="t">Title</label><input id="t" name="title" placeholder="Bom dia Cuité, …" required autofocus>
+    <label for="f">Format</label><select id="f" name="format">${D.formats.map(f => `<option value="${esc(f.name)}">${esc(f.label)}</option>`).join("")}</select>
+    <p><button class="primary">Create</button></p>${error ? `<p class="err">${esc(error)}</p>` : ""}</form>`;
+}
+
+function view(p) {
+  const at = ["audio", "prepare", "edit", "done"].indexOf(p.stage), job = p.job, running = p.busy;
+  const step = (i, title, body) => `<section class="step ${i < at || (i === 3 && p.renders.length) ? "done" : i === at ? "now" : "later"}">
+    <div class="n">${i < at || (i === 3 && p.renders.length) ? "✓" : i + 1}</div><h3>${title}</h3><div class="body">${body}</div></section>`;
+  const jobOut = kind => !job || job.kind !== kind ? "" :
+    `${job.log.length ? `<pre class="log">${esc(job.log.join("\n"))}</pre>` : ""}${job.error ? `<p class="err">${esc(job.error)}</p>` : ""}
+     ${job.done && !job.error && job.result?.warnings?.length ? `<ul class="warn">${job.result.warnings.map(w => `<li>${esc(w)}</li>`).join("")}</ul>` : ""}
+     ${job.done && !job.error && job.result?.notes?.length ? `<ul class="warn">${job.result.notes.map(w => `<li>${esc(w)}</li>`).join("")}</ul>` : ""}`;
+  return `<h2>${esc(p.title)}</h2><div class="mute">${esc(p.name)} · ${esc(p.format)} · ${p.clips.length} clips</div>
+    ${step(0, "Add audio", `<div class="drop" id="drop" tabindex="0" role="button">${uploading ? esc(uploading)
+        : "Drop audio files here or click to choose. They are numbered in play order as they come in."}</div>
+      ${p.clips.length ? `<ul class="files">${p.clips.map(c => `<li><b>${esc(c.id)}</b>${esc(c.speaker)}<span>${esc(c.file)}</span></li>`).join("")}</ul>` : ""}
+      ${warnings.length ? `<ul class="warn">${warnings.map(w => `<li>${esc(w)}</li>`).join("")}</ul>` : ""}${error ? `<p class="err">${esc(error)}</p>` : ""}`)}
+    ${step(1, "Prepare", `<p class="mute">Clean up the audio, transcribe it and suggest cuts. Only new or changed clips are redone.</p>
+      <button class="primary" data-run="prepare" ${!p.clips.length || running ? "disabled" : ""}>${at > 1 ? "Prepare again" : "Prepare"}</button>${jobOut("prepare")}`)}
+    ${step(2, "Edit", `<p class="mute">Strike words, drop and reorder clips, split a long one.</p>
+      <a class="btn ${at < 2 ? "off" : ""}" href="/p/${enc(p.name)}/">Open editor</a>`)}
+    ${step(3, "Export", `<p class="mute">Render edit.md as saved, then check and score it.</p>
+      <button class="primary" data-run="export" ${at < 2 || running ? "disabled" : ""}>${p.renders.length ? "Export again" : "Export"}</button>${jobOut("export")}
+      <div style="margin-top:10px">${p.renders.map(r => `<div class="exp"><a href="/p/${enc(p.name)}/out/${enc(r.name)}" download>${esc(r.name)}</a>
+        <span class="mute">${when(r.mtime)}${r.score != null ? ` · score ${r.score}` : ""}</span></div>`).join("")}</div>`)}`;
+}
+
+async function addFiles(p, files) {
+  files = [...files];
+  if (!files.length) return;
+  error = ""; warnings = [];
+  try {
+    for (const [i, f] of files.entries()) {
+      uploading = `Uploading ${f.name} (${i + 1} of ${files.length})…`; render();
+      await api(`/api/projects/${enc(p.name)}/upload`, { method: "POST", body: f, headers: { "X-Filename": enc(f.name) } });
+    }
+    uploading = "Numbering the clips…"; render();
+    const r = await api(`/api/projects/${enc(p.name)}/audio`, { method: "POST", body: "{}" });
+    warnings = r.warnings; setProject(r.project);
+  } catch (e) { error = e.message; }
+  uploading = ""; render();
+}
+async function run(p, kind) {
+  error = "";
+  try { p.job = await api(`/api/projects/${enc(p.name)}/${kind}`, { method: "POST", body: "{}" }); p.busy = true; }
+  catch (e) { error = e.message; }
+  render(); poll(p.name);
+}
+function wire(p) {
+  const drop = document.getElementById("drop"), pick = document.getElementById("pick");
+  drop.onclick = () => pick.click();
+  drop.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick.click(); } };
+  pick.onchange = () => { addFiles(p, pick.files); pick.value = ""; };
+  drop.ondragover = e => { e.preventDefault(); drop.classList.add("over"); };
+  drop.ondragleave = () => drop.classList.remove("over");
+  drop.ondrop = e => { e.preventDefault(); drop.classList.remove("over"); addFiles(p, e.dataTransfer.files); };
+  document.querySelectorAll("[data-run]").forEach(b => b.onclick = () => run(p, b.dataset.run));
+}
+
+document.getElementById("add").onclick = () => { error = ""; location.hash = "new"; };
+document.addEventListener("submit", async e => {
+  e.preventDefault();
+  const f = new FormData(e.target);
+  try {
+    const p = await api("/api/projects", { method: "POST", body: JSON.stringify({ title: f.get("title"), format: f.get("format") }) });
+    setProject(p); error = ""; location.hash = enc(p.name);
+  } catch (err) { error = err.message; render(); }
+});
+addEventListener("hashchange", () => { warnings = []; if (location.hash !== "#new") error = ""; render(); const p = P(); if (p?.busy) poll(p.name); });
+load().catch(e => document.getElementById("main").innerHTML = `<p class="err">${esc(e.message)}</p>`);
+</script>
+</body>
+</html>

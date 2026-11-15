@@ -29,6 +29,18 @@ uv run podcastifiator render episodes/bdc-2026-11-06      # → out/bdc-2026-11-
 uv run podcastifiator check episodes/bdc-2026-11-06       # re-run every quality check without rendering
 ```
 
+Or all of it in the browser:
+
+```bash
+uv run podcastifiator web                                # opens http://localhost:8765/ over episodes/
+```
+
+The page lists every project in `episodes/` with where it stands. **New project** asks for a title and a format
+and makes an empty episode folder named after the title. Each project shows four steps. **Add audio**: drop files or
+pick them, and they are numbered in play order the way `new` does it; files added later go after the clips already
+there, and a file already in `raw/` is skipped. **Prepare** runs `prepare`. **Open editor** opens the editor below at
+`/p/<project>/`. **Export** renders the saved `edit.md` and lists every render to download, with its score.
+
 ### Files without numbers
 
 `new` orders the copies in `raw/` and renames them to `NNN_Speaker.ext` through this chain:
@@ -162,8 +174,8 @@ The page runs the other steps too, one at a time, with progress and results in a
 **Render** (in the header and the Renders drawer) writes the saved `edit.md` as the next version in `out/` and
 lists what its checks found, with its score; **Check** on a render re-runs every quality check against it and scores it again; **Prepare…** sets
 the episode's vocabulary (saved to `episode.yaml`) and redoes out-of-date clips, optionally every clip or a fresh
-`edit.md` (the old one kept as `edit.md.bak`). Each asks you to save first. Creating an episode (`new`) and
-listing formats stay on the command line, and `edit` still needs a `prepare` first when a clip is out of date.
+`edit.md` (the old one kept as `edit.md.bak`). Each asks you to save first. `edit` still needs a `prepare` first
+when a clip is out of date; `podcastifiator web` creates episodes and prepares them from the browser.
 
 The **Sorting** selector offers "Off (as received)" plus one entry per method; methods that could not run are greyed
 with the reason. Choosing one reorders the page only: Save writes it, Ctrl+Z undoes. Each clip has a badge for how it
@@ -196,7 +208,7 @@ Files without numbers: see "Files without numbers".
 | `prepared.py` | the `work/` cache: enhanced WAV, transcript and per-clip check results, rebuilt when its inputs change |
 | `autocut.py` | regex suggestions for production talk at clip edges |
 | `editdoc.py` | write `edit.md`, diff your edits back to word indices |
-| `webui.py` | `podcastifiator edit`: `edit.md` as a web page (`webui.html`), saved back as a selection |
+| `webui.py` | `podcastifiator edit`: `edit.md` as a web page (`webui.html`), saved back as a selection; `podcastifiator web`: every project (`projects.html`), created, given audio, prepared and exported |
 | `cutlist.py` | `plan()`: `edit.md` + transcripts → the episode's pieces in seconds (pure, the main test surface) |
 | `render.py` | play a cut list: decode, splice, master |
 | `fix.py` | auto fix: cut edges moved to quiet moments, hidden pauses shortened, before render and check |
