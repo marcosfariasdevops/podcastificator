@@ -104,3 +104,25 @@ def fit_cuts(clips: list[tuple[str, list[Word], set[int]]], over: float, ask) ->
         out.append(Cut(cid, tuple(idx), f"{secs:.0f}s"))
         taken += secs
     return out, taken
+
+
+def kept_text(clips: list[tuple[str, list[Word], set[int]]]) -> str:
+    """One `speaker: kept words` line per clip, in the order given; clips with nothing kept are left out."""
+    rows = [(spk, " ".join(w.text.strip() for i, w in enumerate(words) if i in keep and w.text.strip()))
+            for spk, words, keep in clips]
+    return "\n".join(f"{spk}: {t}" for spk, t in rows if t)
+
+
+def episode_text(title: str, text: str, ask) -> str:
+    # shortcut: the whole kept text goes in one prompt, chunk it if long episodes overflow a small model's context
+    got = answer_json(ask(
+        f'Below is the edited transcript of a podcast episode titled "{title}". In the language the episode is '
+        "spoken in, write: a short title, a description of two or three sentences, and the topics discussed, in "
+        'order. Answer with a JSON object {"title": "...", "description": "...", "topics": ["...", "..."]} and '
+        f"nothing else.\n\n{text}"))
+    t = got.get("title") if isinstance(got, dict) else None
+    d = got.get("description") if isinstance(got, dict) else None
+    if not (isinstance(t, str) and t.strip() and isinstance(d, str) and isinstance(got.get("topics"), list)):
+        raise Unavailable("llm: answer was not the episode text asked for")
+    return (f"# {t.strip()}\n\n{d.strip()}\n\n"
+            + "".join(f"- {x.strip()}\n" for x in got["topics"] if isinstance(x, str) and x.strip()))

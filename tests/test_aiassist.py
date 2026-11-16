@@ -40,3 +40,18 @@ def test_fit_cuts_takes_lines_in_the_models_order_until_the_overage_is_covered()
     assert aiassist.fit_cuts([("001", w, set(range(6)))], 1.0, ask=lambda p: "[99, true]") == ([], 0)
     with pytest.raises(Unavailable):
         aiassist.fit_cuts([("001", w, set(range(6)))], 1.0, ask=lambda p: "no")
+
+
+def test_kept_text_and_episode_text():
+    w = words("a b c")
+    assert aiassist.kept_text([("Host", w, {0, 2}), ("Guest", w, set())]) == "Host: a c"
+    prompts = []
+
+    def ask(p):
+        prompts.append(p)
+        return '{"title": " Ep ", "description": "D.", "topics": ["a", " ", 3, "b"]}'
+    assert aiassist.episode_text("T", "Host: oi", ask) == "# Ep\n\nD.\n\n- a\n- b\n"
+    assert "Host: oi" in prompts[0]
+    for bad in ('{"title": ""}', "[]"):
+        with pytest.raises(Unavailable):
+            aiassist.episode_text("T", "x", lambda p: bad)

@@ -6,6 +6,7 @@
       work/            prepared clips: enhanced WAVs and transcripts (cache, rebuilt when stale)
       edit.md          the editable transcript
       out/             every render kept: <name>-v1.mp3 + <name>-v1.edit.md (the cut list it was made from)
+                       + <name>-notes.md (the episode text the web editor generates)
                        + <name>-v1.score.json (its quality score, see score.py, and the checks' notes), -v2, ...
 """
 
@@ -43,6 +44,7 @@ class Episode:
     work = property(lambda s: s.root / "work")
     edit_md = property(lambda s: s.root / "edit.md")
     out = property(lambda s: s.root / "out")
+    notes_file = property(lambda s: s.out / f"{s.root.name}-notes.md")   # the episode text the web editor generates
     title = property(lambda s: s.meta.get("title") or s.root.name)
 
     @classmethod

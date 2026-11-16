@@ -61,6 +61,8 @@
   .wb-l .lbl { padding-left:8px; }
   .wb-l .sort { padding-left:8px; margin:0 0 10px; } .wb-l .sort select { flex:1; min-width:0; }
   .wb-l .ai { margin:-4px 0 10px 8px; }
+  .eptext { margin-top:14px; }
+  .eptext textarea { display:block; width:100%; box-sizing:border-box; margin:8px 0; font:13px/1.5 var(--ui); }
   .ai-off { font-size:12px; color:var(--mute); }
   .w.prop { text-decoration:underline wavy var(--warn); text-underline-offset:3px; }
   .props { margin:0 0 18px; }
@@ -512,6 +514,12 @@ function fitToggle(p) {   // speed to fit, off until the user turns it on
     S.speed ? `${n} clip${n === 1 ? '' : 's'} sped up, slowest-paced first, same pitch (as recorded ${fmt(p.natural)}). Render plays it this way.`
             : `Plays the slowest-paced clips faster, at the same pitch, up to ×${S.maxSpeedup}, until the episode fits. Brisk clips stay as recorded.`}</small></span></label>`;
 }
+function textPanel() {
+  if (!S.canRun) return '';
+  // shortcut: textarea edits stay in the page, add a save if users ask
+  return `<div class="eptext"><p class="lbl">Episode text</p>${aiButton('data-ai-text', S.episodeText != null ? 'Generate again' : 'Generate episode text', 'eptext', 'Writing…', 'Ask the local AI for a title, a short description and the topics, from the text you kept. Written to out/<name>-notes.md')}${
+    S.aiUnavailable ? aiOff() : ''}${S.episodeText != null ? `<textarea id="ep-text" rows="10" aria-label="Episode text">${esc(S.episodeText)}</textarea><button class="quiet" data-copy-text>Copy</button>` : ''}</div>`;
+}
 function steps(p, d) {
   const r = S.renders[0], s = r?.score, notes = editNotes(p), over = S.max && d > S.max, f = findings(r), busy = running() ? 'disabled' : '';
   const toIss = n => n ? `<button class="quiet" data-rtab="iss">${n} to look at →</button>` : '';   // the lists live in the Issues tab
@@ -541,7 +549,7 @@ function steps(p, d) {
     : `<ol class="steps">${list.map((x, i) => `
     <li class="step ${x.st} ${x === next ? 'next' : ''}"><span class="dot" aria-hidden="true">${x.st === 'done' ? '✓' : x.st === 'bad' ? '!' : i + 1}</span><div>
       <h3>${x.t}${x === next ? '<span class="tag">Next</span>' : ''}</h3><p>${x.p}</p>${x.sub ? `<div class="sub">${x.sub}</div>` : ''}${x.go ? `<div class="go">${x.go}</div>` : ''}</div></li>`).join('')}</ol>`;
-  return `${tabs}<div id="job"></div>${propsPanel()}${body}`;
+  return `${tabs}<div id="job"></div>${propsPanel()}${body}${tab === 'iss' ? '' : textPanel()}`;
 }
 function primary() {   // one primary button, the next step: Save while there are changes, else Render
   if (dirty() || !S.canRun) return `<button id="save" class="primary" ${dirty() && !running() ? '' : 'disabled'} title="Ctrl+S">Save</button>`;
@@ -608,7 +616,7 @@ function goClip(cid) {   // scroll the transcript so the clip starts under the t
 
 // ---- jobs: render, check and prepare run on the server one at a time; the page polls until each ends ----
 const running = () => !!S.job && !S.job.done;
-const VERB = { render:'Rendering', fix:'Fixing', check:'Checking', prepare:'Preparing', order:'Checking the order with AI', retakes:'Finding retakes with AI', fitcuts:'Picking cuts to fit with AI' };
+const VERB = { render:'Rendering', fix:'Fixing', check:'Checking', prepare:'Preparing', order:'Checking the order with AI', retakes:'Finding retakes with AI', fitcuts:'Picking cuts to fit with AI', eptext:'Writing the episode text with AI' };
 function renderButton(id, cls = '') {
   const why = running() ? `${VERB[S.job.kind]}…` : dirty() ? 'Save first: render plays edit.md as saved' : 'Write the next version into out/';
   return `<button id="${id}" class="${cls}" data-render ${dirty() || running() ? 'disabled' : ''} title="${esc(why)}">${
@@ -616,7 +624,8 @@ function renderButton(id, cls = '') {
 }
 function jobBody(j) {
   const r = j.result;
-  if (j.error) return { cls:'err', head:`${{ render:'Render', fix:'Fix', check:'Check', prepare:'Prepare', order:'Order check', retakes:'Find retakes', fitcuts:'Suggest cuts to fit' }[j.kind]} failed`, msg:j.error, notes:[] };
+  if (j.error) return { cls:'err', head:`${{ render:'Render', fix:'Fix', check:'Check', prepare:'Prepare', order:'Order check', retakes:'Find retakes', fitcuts:'Suggest cuts to fit', eptext:'Episode text' }[j.kind]} failed`, msg:j.error, notes:[] };
+  if (j.kind === 'eptext') return { cls:'', head:`Wrote out/${r.name}`, msg:'Shown under Episode text: edit it there, then Copy.', notes:[] };
   if (r?.proposals) return { cls:r.notes.length ? 'warn' : '', head:r.proposals.length ? `The AI suggests ${r.proposals.length} cut${r.proposals.length > 1 ? 's' : ''}: accept them below` : 'The AI found nothing to cut', msg:'', notes:r.notes };
   if (j.kind === 'order') return { cls:r.notes.length ? 'warn' : '', head:r.notes.length ? 'The AI suggests another order' : 'Order check: the AI agrees with the numbering',
     msg:'', notes:r.notes };
@@ -664,6 +673,7 @@ function pollJob() {
 async function jobDone(j) {
   if (j.kind === 'prepare') await load();   // the clips may have changed, and a fresh edit.md replaced the old one
   else if (j.kind === 'order') { if (j.result) S.sorting = j.result.sorting; }   // unsaved edits stay
+  else if (j.kind === 'eptext') { if (j.result) S.episodeText = j.result.text; }
   else if (j.result?.proposals) S.props = { kind:j.kind, items:j.result.proposals };
   else await loadRenders();
   drawRenders(); render();
@@ -1071,6 +1081,7 @@ document.addEventListener('mouseup', () => {
   if (!paint) return;
   const p = paint; paint = null; setCut(p.cid, range(p.from, p.to), p.val);
 });
+document.addEventListener('input', e => { if (e.target.id === 'ep-text') S.episodeText = e.target.value; });
 document.addEventListener('click', e => {
   const g = e.target.closest('[data-goto]');
   if (g && !e.target.closest('.row .grip')) { goClip(g.dataset.goto); return; }
@@ -1089,6 +1100,8 @@ document.addEventListener('click', e => {
   if (t.dataset.fix) fixNow(t.dataset.fix);
   if (t.dataset.aiOrder !== undefined) startJob('api/order', {});
   if (t.dataset.aiFit !== undefined) startJob('api/fit-cuts', JSON.parse(body()));
+  if (t.dataset.aiText !== undefined) startJob('api/episode-text', JSON.parse(body()));
+  if (t.dataset.copyText !== undefined) navigator.clipboard.writeText(S.episodeText ?? '').then(() => { t.textContent = 'Copied'; });
   if (t.dataset.aiRetakes !== undefined) startJob('api/retakes', JSON.parse(body()));
   if (t.dataset.accept !== undefined) acceptProps([+t.dataset.accept]);
   if (t.dataset.acceptAll !== undefined) acceptProps(S.props.items.map((_, k) => k));
@@ -1133,7 +1146,7 @@ async function load() {   // the episode from the server, as saved; also after a
   const d = await (await fetch('api/state')).json();
   Object.assign(S, { title:d.title, max:d.maxDuration, maxSpeedup:d.maxSpeedup ?? 1, savedAt:d.savedAt, clips:d.clips, order:d.order, dropped:new Set(d.dropped),
                      version:d.version, respelled:d.respelled, renders:d.renders, sorting:d.sorting, provenance:d.provenance,
-                     canSplit:d.canSplit, canRun:d.canRun, aiUnavailable:d.aiUnavailable, outdated:d.outdated, vocabulary:d.vocabulary, fillers:new Set(d.fillers.map(norm)), cut:{}, undo:[], preview:null, props:null,
+                     canSplit:d.canSplit, canRun:d.canRun, aiUnavailable:d.aiUnavailable, outdated:d.outdated, vocabulary:d.vocabulary, fillers:new Set(d.fillers.map(norm)), cut:{}, undo:[], preview:null, props:null, episodeText:d.episodeText,
                      speakers:[...new Set(d.order.map(cid => d.clips[cid].speaker))] });
   for (const cid of Object.keys(d.clips)) S.cut[cid] = new Set(d.cut[cid] || []);
   S.saved = snapshot();
