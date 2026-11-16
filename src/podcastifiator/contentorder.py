@@ -1,23 +1,24 @@
 """Propose a play order from the clips' transcripts.
 
-A heuristic (greetings first, goodbyes last, speakers alternating) always runs. When the optional `anthropic`
-package is installed (`uv sync --extra llm`) and ANTHROPIC_API_KEY is set, Claude also proposes an order.
-PRIVACY: in that case the transcripts are sent to the Anthropic API. Nothing is sent otherwise.
+A heuristic (greetings first, goodbyes last, speakers alternating) always runs. When a local Ollama server
+(`sudo dnf install ollama`, `ollama serve`, `ollama pull llama3.2:3b`) has the model, it also proposes an order.
+The transcripts go only to that server (OLLAMA_HOST, default localhost); PODCASTIFIATOR_LLM picks the model.
 Each Proposal says why a method could not run. Pure apart from the injectable `ask` seam.
 """
 
 from __future__ import annotations
 
-import importlib.util
 import json
 import os
 import re
 import unicodedata
+import urllib.request
 from dataclasses import dataclass, field
 
 from .autocut import norm
 
-MODEL = "claude-haiku-5-5"
+MODEL = os.environ.get("PODCASTIFIATOR_LLM", "llama3.2:3b")
+OLLAMA = os.environ.get("OLLAMA_HOST", "http://localhost:11434")
 
 GREETING = [re.compile(p) for p in (r"\bbom dia\b", r"\bboa (tarde|noite)\b", r"\bola\b", r"\boi\b", r"\bbem[- ]vindo")]
 GOODBYE = [
@@ -85,33 +86,29 @@ def heuristic(items: list[Item], movable: set[str]) -> list[str]:
     return order
 
 
-def claude_unavailable() -> str | None:
-    if not os.environ.get("ANTHROPIC_API_KEY"):
-        return "no API key"
-    if importlib.util.find_spec("anthropic") is None:
-        return "anthropic not installed (uv sync --extra llm)"
+def llm_unavailable() -> str | None:
+    try:
+        with urllib.request.urlopen(f"{OLLAMA}/api/tags", timeout=3) as r:
+            names = {m["name"] for m in json.load(r).get("models", [])}
+    except (OSError, ValueError):
+        return "ollama not running (ollama serve)"
+    if MODEL not in names and f"{MODEL}:latest" not in names:
+        return f"model not pulled (ollama pull {MODEL})"
     return None
 
 
-def _anthropic_ask(prompt: str) -> str:
-    import anthropic
-
+def _ollama_ask(prompt: str) -> str:
+    body = {"model": MODEL, "stream": False, "options": {"temperature": 0},
+            "messages": [{"role": "user", "content": prompt}]}
+    req = urllib.request.Request(f"{OLLAMA}/api/chat", json.dumps(body).encode(), {"Content-Type": "application/json"})
     try:
-        client = anthropic.Anthropic()
-        r = client.messages.create(
-            model=MODEL,
-            max_tokens=1024,
-            output_config={"effort": "low"},
-            messages=[{"role": "user", "content": prompt}],
-        )
-    except anthropic.APIError as e:
-        raise Unavailable(f"claude: {e.__class__.__name__}") from e
-    if r.stop_reason == "refusal":
-        raise Unavailable("claude: declined")
-    return "".join(b.text for b in r.content if b.type == "text")
+        with urllib.request.urlopen(req, timeout=900) as r:   # CPU inference over every transcript is slow
+            return json.load(r)["message"]["content"]
+    except (OSError, ValueError, KeyError) as e:
+        raise Unavailable(f"llm: {e.__class__.__name__}") from e
 
 
-def claude(items: list[Item], movable: set[str], ask) -> list[str]:
+def llm(items: list[Item], movable: set[str], ask) -> list[str]:
     base = [i.clip_id for i in items]
     lines = [f"[{i.clip_id}] {i.speaker}, {'movable' if i.clip_id in movable else 'fixed'}: {i.text}" for i in items]
     prompt = (
@@ -120,7 +117,7 @@ def claude(items: list[Item], movable: set[str], ask) -> list[str]:
         'Answer with a JSON array of the clip ids as strings, e.g. ["001", "002"], and nothing else.\n\n' + "\n".join(lines)
     )
     answer = ask(prompt)
-    bad = Unavailable("claude: answer was not a valid order")
+    bad = Unavailable("llm: answer was not a valid order")
     m = re.search(r"\[.*?\]", answer, re.S)
     if not m:
         raise bad
@@ -138,12 +135,12 @@ def claude(items: list[Item], movable: set[str], ask) -> list[str]:
 
 def propose(items: list[Item], movable: set[str], ask=None) -> Proposal:
     p = Proposal(orders={"heuristic": heuristic(items, movable)})
-    reason = claude_unavailable() if ask is None else None
+    reason = llm_unavailable() if ask is None else None
     if reason:
-        p.unavailable["claude"] = reason
+        p.unavailable["llm"] = reason
         return p
     try:
-        p.orders["claude"] = claude(items, movable, ask or _anthropic_ask)
+        p.orders["llm"] = llm(items, movable, ask or _ollama_ask)
     except Unavailable as e:
-        p.unavailable["claude"] = str(e)
+        p.unavailable["llm"] = str(e)
     return p

@@ -12,8 +12,12 @@ raw/004_Guest.mp3 ─┘   suggest cuts ("vou começar o primeiro áudio agora")
 
 ```bash
 uv sync            # Python deps + a bundled static ffmpeg (no system install needed)
-uv sync --extra llm   # optional: lets prepare ask Claude (claude-haiku-5-5) to order clips; needs ANTHROPIC_API_KEY
+sudo dnf install ollama && ollama serve & ollama pull llama3.2:3b   # optional: a local model that orders clips
 ```
+
+On the first interactive run, `podcastifiator` asks whether to use the local AI features and, on yes,
+installs Ollama (dnf, or the official script elsewhere), starts it and pulls `llama3.2:3b`. To run that setup again, open **Settings** in
+`podcastifiator web`.
 
 The first `prepare` downloads the Whisper model (~500 MB for `small`). Everything runs on CPU.
 
@@ -50,7 +54,7 @@ there, and a file already in `raw/` is skipped. **Prepare** runs `prepare`. **Op
    time is never used.
 3. Alternation of Host and Guest around the clued files.
 4. In `prepare`, content ordering. It always runs a heuristic (greeting first, goodbye last, an answer after a
-   question). Claude is used when installed and the key is set, and only for a fresh `edit.md` when the order was
+   question). The local model (Ollama, `PODCASTIFIATOR_LLM` picks it, default `llama3.2:3b`) is used when its server runs, and only for a fresh `edit.md` when the order was
    uncertain.
 
 Every guess prints a warning, for example `005_Guest.mp3 ← guest-a.mp3 (placed by alternation, check it)`.
@@ -203,7 +207,7 @@ Files without numbers: see "Files without numbers".
 | `config.py` | load and validate a format YAML over defaults, as typed settings |
 | `clips.py` | find raw files, parse `NNN[.n]_Speaker`, order, flag gaps and identical copies |
 | `autoorder.py` | order and name raw files with no number: clues, speaker_rules, alternation; the auto_order record |
-| `contentorder.py` | propose a play order from transcripts: heuristic, optional Claude |
+| `contentorder.py` | propose a play order from transcripts: heuristic, optional local model |
 | `audio.py` | all ffmpeg calls: enhance chain, decode, loudness measurement, two-pass master |
 | `transcribe.py` | the transcriber interface and its faster-whisper adapter |
 | `prepared.py` | the `work/` cache: enhanced WAV, transcript and per-clip check results, rebuilt when its inputs change |

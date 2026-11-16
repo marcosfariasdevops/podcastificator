@@ -2,7 +2,7 @@
 
 import yaml
 
-from podcastifiator import editdoc, autoorder
+from podcastifiator import editdoc, autoorder, contentorder
 from podcastifiator.config import FORMATS_DIR
 from podcastifiator.episode import Episode
 from podcastifiator.transcribe import Word
@@ -20,7 +20,7 @@ class FakeTranscriber:
 
 
 def make(tmp_path, monkeypatch, uncertain=True, auto=True):
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setattr(contentorder, "llm_unavailable", lambda: "ollama not running (ollama serve)")
     root = tmp_path / "ep"
     (root / "raw").mkdir(parents=True)
     pls = []
@@ -59,14 +59,14 @@ def test_content_orders_and_reasons_are_stored_in_episode_yaml(tmp_path, monkeyp
     ep.prepare(log=lambda m: None, transcriber=FakeTranscriber())
     a = meta(ep)["auto_order"]
     assert "heuristic" in a["orders"]
-    assert a["unavailable"]["claude"] == "no API key"
+    assert a["unavailable"]["llm"] == "ollama not running (ollama serve)"
     assert a["clips"]["002"]["method"] == a["clips"]["004"]["method"] == "content"
 
 
-def test_claude_order_wins_when_it_answers(tmp_path, monkeypatch):
+def test_llm_order_wins_when_it_answers(tmp_path, monkeypatch):
     ep = make(tmp_path, monkeypatch)
     ep.prepare(log=lambda m: None, transcriber=FakeTranscriber(), ask=lambda prompt: '["001","002","003","004"]')
-    assert meta(ep)["auto_order"]["orders"]["claude"] == ["001", "002", "003", "004"]
+    assert meta(ep)["auto_order"]["orders"]["llm"] == ["001", "002", "003", "004"]
     assert ids(ep) == ["001", "002", "003", "004"]
 
 

@@ -71,7 +71,7 @@
 </head>
 <body>
 <div class="wb">
-  <header class="top"><h1>Podcastifiator</h1><span class="sp"></span><button class="primary" id="add">New project</button></header>
+  <header class="top"><h1>Podcastifiator</h1><span class="sp"></span><a class="btn" href="#settings">Settings</a><button class="primary" id="add">New project</button></header>
   <nav class="rail" aria-label="Projects"><p class="lbl">Projects</p><div id="list"></div></nav>
   <main class="main" id="main"></main>
 </div>
@@ -95,7 +95,7 @@ async function api(path, opts) {
 }
 async function load() {
   D = await api("/api/projects");
-  if (!cur() && D.projects.length && location.hash !== "#new") history.replaceState(null, "", "#" + enc(D.projects[0].name));
+  if (!cur() && D.projects.length && !["#new", "#settings"].includes(location.hash)) history.replaceState(null, "", "#" + enc(D.projects[0].name));
   render();
   const p = P();
   if (p && p.busy) poll(p.name);
@@ -117,12 +117,29 @@ function render() {
   document.getElementById("list").innerHTML = D.projects.map(p => `<a href="#${enc(p.name)}" class="${p.name === cur() ? "cur" : ""}">
     <b>${esc(p.title)}</b><span class="mute">${esc(p.name)}</span> ${badge(p)}</a>`).join("") || `<p class="mute" style="padding:0 10px">No projects yet.</p>`;
   const main = document.getElementById("main");
+  if (location.hash === "#settings") return settings();
   if (location.hash === "#new" || !D.projects.length) return main.innerHTML = newForm();
   const p = P();
   if (!p) return main.innerHTML = `<p class="mute">No project ${esc(cur())}.</p>`;
   if (p.error) return main.innerHTML = `<h2>${esc(p.name)}</h2><p class="err">${esc(p.error)}</p>`;
   main.innerHTML = view(p);
   wire(p);
+}
+
+async function settings(setup) {
+  const main = document.getElementById("main");
+  let s;
+  try { s = await api("/api/local-ai", setup ? { method: "POST", body: "{}" } : undefined); }
+  catch (e) { return main.innerHTML = `<h2>Settings</h2><p class="err">${esc(e.message)}</p>`; }
+  if (location.hash !== "#settings") return;
+  main.innerHTML = `<h2>Settings</h2><div class="step now"><span class="n">AI</span><div><h3>Local AI</h3>
+    <p class="mute">Orders clips by their content with ${esc(s.model)} running on this computer through Ollama. Transcripts never leave it.</p>
+    <p>${s.ready ? `<span class="badge st-done">Ready</span>` : `<span class="badge st-prepare">${esc(s.running ? "Setting up…" : s.reason)}</span>`}
+</p>
+    <p><button class="primary" id="ai-on" ${s.running ? "disabled" : ""}>${s.ready ? "Run setup again" : "Set up local AI"}</button></p>
+    ${s.log.length ? `<pre class="log">${esc(s.log.join("\n"))}</pre>` : ""}${s.error ? `<p class="err">${esc(s.error)}</p>` : ""}</div></div>`;
+  document.getElementById("ai-on").onclick = () => settings(true);
+  if (s.running) { clearTimeout(polling); polling = setTimeout(() => settings(), 1000); }
 }
 
 function newForm() {

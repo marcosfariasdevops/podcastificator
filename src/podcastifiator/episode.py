@@ -164,11 +164,11 @@ class Episode:
                 items = [contentorder.Item(cid, spk, " ".join(w.text.strip() for w in words))
                          for cid, spk, words, _ in rows]
                 prop = contentorder.propose(items, movable, ask=ask)
-                method = "claude" if "claude" in prop.orders else "heuristic"
+                method = "llm" if "llm" in prop.orders else "heuristic"
                 auto.orders.pop("heuristic", None)
-                auto.orders.pop("claude", None)
+                auto.orders.pop("llm", None)
                 auto.orders.update(prop.orders)
-                for m in ("heuristic", "claude"):
+                for m in ("heuristic", "llm"):
                     auto.unavailable.pop(m, None)
                 auto.unavailable.update(prop.unavailable)
                 for cid in movable:
@@ -181,8 +181,8 @@ class Episode:
                 self.meta["auto_order"] = auto.to_yaml()
                 self.save_meta()
                 warnings.append(f"edit.md sections ordered by {label}, check the order")
-                if "claude" in prop.unavailable:
-                    warnings.append(f"content (Claude) not used: {prop.unavailable['claude']}")
+                if "llm" in prop.unavailable:
+                    warnings.append(f"content (local model) not used: {prop.unavailable['llm']}")
             provenance = auto.comments() if auto else None
             self.edit_md.write_text(editdoc.write(self.title, rows, provenance=provenance, note=note))
         return warnings

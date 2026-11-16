@@ -1,4 +1,4 @@
-import importlib.util
+import json
 
 from podcastifiator import contentorder
 from podcastifiator.contentorder import Item, propose, heuristic
@@ -30,7 +30,7 @@ def test_heuristic_prefers_an_answer_after_a_question():
 ITEMS = [Item("001", "A", "alpha text"), Item("002", "B", "beta text"), Item("003", "A", "gamma text")]
 
 
-def test_claude_order_is_used_when_ask_answers():
+def test_llm_order_is_used_when_ask_answers():
     prompts = []
 
     def ask(prompt):
@@ -38,36 +38,46 @@ def test_claude_order_is_used_when_ask_answers():
         return 'Sure: ["003", "001", "002"]'
 
     p = propose(ITEMS, {"001", "002", "003"}, ask=ask)
-    assert p.orders["claude"] == ["003", "001", "002"]
+    assert p.orders["llm"] == ["003", "001", "002"]
     assert "heuristic" in p.orders and not p.unavailable
     assert all(i.text in prompts[0] for i in ITEMS)
 
 
-def test_claude_without_key_is_unavailable_and_never_called(monkeypatch):
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+class Tags:
+    def __init__(self, names):
+        self.body = json.dumps({"models": [{"name": n} for n in names]}).encode()
 
-    def boom(prompt):
-        raise AssertionError("network seam called")
+    def __enter__(self):
+        return self
 
-    monkeypatch.setattr(contentorder, "_anthropic_ask", boom)
+    def __exit__(self, *a):
+        pass
+
+    def read(self, *a):
+        return self.body
+
+
+def test_llm_without_ollama_is_unavailable_and_never_asked(monkeypatch):
+    def down(*a, **k):
+        raise OSError("refused")
+
+    monkeypatch.setattr(contentorder.urllib.request, "urlopen", down)
+    monkeypatch.setattr(contentorder, "_ollama_ask", lambda p: (_ for _ in ()).throw(AssertionError("asked")))
     p = propose(ITEMS, {"001", "002"})
-    assert p.unavailable["claude"] == "no API key"
-    assert "claude" not in p.orders
+    assert p.unavailable["llm"] == "ollama not running (ollama serve)"
+    assert "llm" not in p.orders
 
 
-def test_claude_missing_package_is_unavailable(monkeypatch):
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "x")
-    real = importlib.util.find_spec
-    monkeypatch.setattr(
-        contentorder.importlib.util, "find_spec", lambda name, *a: None if name == "anthropic" else real(name, *a)
-    )
-    p = propose(ITEMS, {"001", "002"})
-    assert p.unavailable["claude"] == "anthropic not installed (uv sync --extra llm)"
+def test_llm_model_not_pulled_is_unavailable(monkeypatch):
+    monkeypatch.setattr(contentorder.urllib.request, "urlopen", lambda *a, **k: Tags(["qwen3:4b"]))
+    assert propose(ITEMS, {"001"}).unavailable["llm"] == f"model not pulled (ollama pull {contentorder.MODEL})"
+    monkeypatch.setattr(contentorder.urllib.request, "urlopen", lambda *a, **k: Tags([contentorder.MODEL]))
+    assert contentorder.llm_unavailable() is None
 
 
-def test_claude_bad_answer_falls_back_to_heuristic_only():
+def test_llm_bad_answer_falls_back_to_heuristic_only():
     for answer in ('["001", "002"]', '["001", "001", "002"]', "no json", '["002", "001", "003"]'):
         p = propose(ITEMS, {"002", "003"}, ask=lambda _p, a=answer: a)
-        assert "claude" not in p.orders, answer
-        assert p.unavailable["claude"] == "claude: answer was not a valid order"
+        assert "llm" not in p.orders, answer
+        assert p.unavailable["llm"] == "llm: answer was not a valid order"
         assert "heuristic" in p.orders

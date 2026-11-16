@@ -31,13 +31,13 @@ other clips, or sub-numbers of the source (`002.1`). The original moves to `raw/
 **Alternation**: placing unclued files so Host and Guest take turns around the clued ones.
 
 **Content order**: a play order proposed from the transcripts: a heuristic (greeting first, goodbye last, an answer
-after a question), optionally refined by Claude.
+after a question), optionally refined by a local model.
 
 **Provenance**: how a clip got its place, shown as a badge in the web editor and as an `<!-- order: ... -->` comment
 on its heading in edit.md.
 
 **Uncertain order**: an order that rests on guesses (alternation or content) rather than numbers or clues. It
-triggers a warning and allows Claude to reorder a fresh edit.md.
+triggers a warning and allows the local model to reorder a fresh edit.md.
 
 **Score**: a render rated 0–100, the mean of an audio half (loudness, headroom, loudness range, clip match, noise)
 and an edit half (dead air, cuts on speech, fillers, length). Kept beside the render as `.score.json`.
