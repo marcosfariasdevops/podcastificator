@@ -457,9 +457,11 @@ function aiOff() {
   return `<p class="ai-off">Local AI not set up: ${esc(S.aiUnavailable)}. ${
     location.pathname.startsWith('/p/') ? '<a href="/#settings">Open Settings</a> to download it.' : 'Run <code>podcastifiator web</code> and open Settings to download it.'}</p>`;
 }
+const aiBlocked = () => S.aiUnavailable && !S.aiStartable;   // startable: the job starts Ollama first
 function aiButton(attr, label, kind, busyLabel, title) {
   if (!S.canRun) return '';
-  return `<button class="quiet ai" ${attr} ${running() || S.aiUnavailable ? 'disabled' : ''} title="${esc(title)}">${running() && S.job.kind === kind ? busyLabel : label}</button>`;
+  if (S.aiUnavailable && S.aiStartable) title += '. Ollama is not running: this starts it first';
+  return `<button class="quiet ai" ${attr} ${running() || aiBlocked() ? 'disabled' : ''} title="${esc(title)}">${running() && S.job.kind === kind ? busyLabel : label}</button>`;
 }
 const PROPS_TITLE = { retakes:'Retakes and production talk the AI would cut', fitcuts:'Cuts the AI would make to fit max duration' };
 function propsPanel() {
@@ -482,7 +484,7 @@ function sortSelect() {
     S.sorting.options.map(o => `<option value="${esc(o.method)}" ${o.order ? '' : 'disabled'} ${o.method === active ? 'selected' : ''}>${
       esc(o.order ? o.label : `${o.label} - ${o.reason}`)}</option>`).join('')}</select></label>${
     aiButton('data-ai-order', 'Check order with AI', 'order', 'Checking order…', 'Ask the local AI model for the order the clips were recorded in; its order is then offered under Sorting')}${
-    S.canRun && S.aiUnavailable ? aiOff() : ''}`;
+    S.canRun && aiBlocked() ? aiOff() : ''}`;
 }
 
 
@@ -505,7 +507,7 @@ const speedOn = () => S.speed && canFit();
 const overRecorded = p => S.max && (p?.natural ?? 0) > S.max;
 function fitCuts(p) {
   if (!overRecorded(p)) return '';
-  return `<div class="fitcuts">${aiButton('data-ai-fit', 'Suggest cuts to fit', 'fitcuts', 'Picking cuts…', `Ask the local AI for whole lines to cut, least essential first, adding up to the ${fmt(p.natural - S.max)} over. Nothing is cut until you accept; works with Speed up to fit`)}${S.canRun && S.aiUnavailable ? aiOff() : ''}</div>`;
+  return `<div class="fitcuts">${aiButton('data-ai-fit', 'Suggest cuts to fit', 'fitcuts', 'Picking cuts…', `Ask the local AI for whole lines to cut, least essential first, adding up to the ${fmt(p.natural - S.max)} over. Nothing is cut until you accept; works with Speed up to fit`)}${S.canRun && aiBlocked() ? aiOff() : ''}</div>`;
 }
 function fitToggle(p) {   // speed to fit, off until the user turns it on
   if (!canFit()) return '';
@@ -529,7 +531,7 @@ function steps(p, d) {
       go:S.canRun ? `<button id="ppb" ${busy} title="Enhance and transcribe clips that are out of date; set the vocabulary">Prepare again…</button>` : '' },
     { t:'Edit', st:over ? 'bad' : notes.length ? 'warn' : 'done',
       p:`${over ? `<span class="em">${fmt(d)} is ${fmt(d - S.max)} over the ${fmt(S.max)} limit.</span> ` : `${fmt(d)}${S.max ? `, ${fmt(S.max - d)} to spare. ` : '. '}`}Click a word to strike it or drag across several; drag a clip in the timeline to move it.`,
-      sub, go:toIss(notes.length) + aiButton('data-ai-retakes', 'Find retakes', 'retakes', 'Finding retakes…', 'Ask the local AI for false starts said again and production talk inside the clips. Nothing is cut until you accept') + (S.canRun && S.aiUnavailable ? aiOff() : '') },
+      sub, go:toIss(notes.length) + aiButton('data-ai-retakes', 'Find retakes', 'retakes', 'Finding retakes…', 'Ask the local AI for false starts said again and production talk inside the clips. Nothing is cut until you accept') + (S.canRun && aiBlocked() ? aiOff() : '') },
     { t:'Save', st:dirty() ? 'todo' : 'done', p:dirty() ? `${S.undo.length} change${S.undo.length === 1 ? '' : 's'} not in edit.md yet` : 'edit.md is up to date' },
     { t:'Render', st:dirty() || renderOld() ? 'todo' : 'done',
       p:r ? `v${vOf(r)}, ${r.duration != null ? fmt(r.duration) : 'length unknown'}, ${when(r.mtime)}${renderOld() ? '. <span class="em">Older than your edit.</span>' : ''}` : 'Nothing rendered yet',
@@ -1146,7 +1148,7 @@ async function load() {   // the episode from the server, as saved; also after a
   const d = await (await fetch('api/state')).json();
   Object.assign(S, { title:d.title, max:d.maxDuration, maxSpeedup:d.maxSpeedup ?? 1, savedAt:d.savedAt, clips:d.clips, order:d.order, dropped:new Set(d.dropped),
                      version:d.version, respelled:d.respelled, renders:d.renders, sorting:d.sorting, provenance:d.provenance,
-                     canSplit:d.canSplit, canRun:d.canRun, aiUnavailable:d.aiUnavailable, outdated:d.outdated, vocabulary:d.vocabulary, fillers:new Set(d.fillers.map(norm)), cut:{}, undo:[], preview:null, props:null, episodeText:d.episodeText,
+                     canSplit:d.canSplit, canRun:d.canRun, aiUnavailable:d.aiUnavailable, aiStartable:d.aiStartable, outdated:d.outdated, vocabulary:d.vocabulary, fillers:new Set(d.fillers.map(norm)), cut:{}, undo:[], preview:null, props:null, episodeText:d.episodeText,
                      speakers:[...new Set(d.order.map(cid => d.clips[cid].speaker))] });
   for (const cid of Object.keys(d.clips)) S.cut[cid] = new Set(d.cut[cid] || []);
   S.saved = snapshot();
