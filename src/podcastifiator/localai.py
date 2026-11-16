@@ -85,5 +85,7 @@ def start() -> dict:
             finally:
                 JOB["running"] = False
 
+        started = status()   # snapshot first: a fast install would otherwise report running=False
         threading.Thread(target=run, daemon=True).start()
+        return started
     return status()
