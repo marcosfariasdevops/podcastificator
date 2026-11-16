@@ -62,6 +62,14 @@ def ensure(log=print) -> str | None:
     return reason
 
 
+def stop() -> None:
+    """Stop an `ollama serve` started by hand or by serve(); a systemd-run /usr/bin/ollama is left alone."""
+    try:
+        subprocess.run(["pkill", "-f", "^ollama serve"], check=False)
+    except OSError:   # no pkill: nothing to stop with
+        pass
+
+
 def install(log=print, run=subprocess.run) -> None:
     if not shutil.which("ollama"):
         log("Installing Ollama...")

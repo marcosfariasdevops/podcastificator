@@ -204,3 +204,14 @@ def test_new_project_writes_a_format_from_a_base_and_the_form(web, tmp_path, mon
     assert sorted(f.stem for f in fmts.glob("*.yaml")) == ["bom-dia-cuite", "entrevistas-da-semana"]
     code, f = call("/api/formats", {"name": "Bare", "max_duration": ""})                # no base: the defaults
     assert code == 200 and config.load_format("bare").max_duration is None
+
+
+def test_quit_asks_while_a_job_runs_then_stops_ollama_and_the_server(web, monkeypatch):
+    from podcastifiator import localai
+    call, ws, tmp = web
+    stopped = []
+    monkeypatch.setattr(localai, "stop", lambda: stopped.append(True))
+    ws._lock("ep").acquire()                       # a job running on project "ep"
+    code, j = call("/api/quit", {})
+    assert code == 409 and json.loads(j)["running"] == ["ep"] and not stopped
+    assert call("/api/quit", {"force": True}) == (200, {"stopped": True}) and stopped
