@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import signal
+import sys
 from pathlib import Path
 
 import typer
@@ -210,8 +212,16 @@ def split(
         con.print(f"next: [bold]podcastifiator prepare {episode}[/]")
 
 
+def _exit_on_signals():
+    """kill or a closed terminal exits like Ctrl+C does, so atexit stops our own ollama serve (localai.stop)."""
+    for name in ("SIGTERM", "SIGHUP"):
+        if hasattr(signal, name):
+            signal.signal(getattr(signal, name), lambda *a: sys.exit(0))
+
+
 def main():
     """Expected failures (a stale clip, a broken edit.md or format, a file in the way) print one red line."""
+    _exit_on_signals()
     localai.first_run(typer.confirm, con.print)
     try:
         app()
