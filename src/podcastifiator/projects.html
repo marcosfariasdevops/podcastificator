@@ -1,6 +1,6 @@
 <!doctype html>
-<!-- `podcastifiator web`: every project in the episodes folder in a rail, the chosen one as four steps (add audio,
-     prepare, edit, export). Served by webui.py's Workspace; the editor itself is webui.html under /p/<name>/. -->
+<!-- `podcastifiator web`: every project in the episodes folder, filed in folders by format, year and month; the chosen
+     one as four steps (add audio, prepare, edit, export). Served by webui.py's Workspace; the editor itself is webui.html under /p/<name>/. -->
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
@@ -33,20 +33,35 @@
   :focus-visible { outline:2px solid var(--ink); outline-offset:2px; }
   input, select { font:14px var(--ui); color:var(--ink); background:var(--sheet); border:1px solid var(--line); border-radius:8px; padding:8px 10px; width:100%; }
   label { display:block; font-size:12px; color:var(--mute); margin:14px 0 4px; }
-  .lbl { font:600 11px/1 var(--ui); text-transform:uppercase; letter-spacing:.08em; color:var(--mute); margin:0 0 10px; padding-left:10px; }
   .mute { color:var(--mute); font-size:13px; }
   .badge { display:inline-block; font-size:11px; font-weight:600; padding:2px 8px; border-radius:999px; border:1px solid currentColor; }
   .st-audio { color:var(--mute); } .st-prepare { color:var(--warn); } .st-edit { color:var(--s0); } .st-done { color:var(--ok); } .warn-note { color:var(--warn); margin:8px 0 0; } .st-error { color:var(--cut); }
 
-  .wb { display:grid; grid-template:52px minmax(0,1fr) / 260px minmax(0,1fr); height:100vh; }
+  .wb { display:grid; grid-template-rows:52px minmax(0,1fr); height:100vh; }
   .top { grid-column:1 / -1; display:flex; align-items:center; gap:10px; padding:0 18px; border-bottom:1px solid var(--line); }
   .top h1 { font:600 15px/1 var(--ui); margin:0; } .top .sp { flex:1; }
-  .rail { border-right:1px solid var(--line); padding:14px 10px; overflow:auto; }
-  .rail a { display:block; padding:8px 10px; border-radius:6px; color:inherit; text-decoration:none; }
-  .rail a:hover, .rail a.cur { background:var(--hover); }
-  .rail a b { display:block; font-weight:600; font-size:14px; }
   .main { overflow:auto; padding:28px 48px 100px; }
-  .main h2 { font:600 26px/1.2 var(--read); margin:0 0 4px; }
+  .main h2, dialog h2 { font:600 26px/1.2 var(--read); margin:0 0 4px; }
+  h2 small { font:400 14px var(--ui); color:var(--mute); margin-left:8px; }
+  .cap { text-transform:capitalize; }
+  .crumbs { font-size:13px; color:var(--mute); margin:0 0 14px; display:flex; flex-wrap:wrap; gap:6px; }
+  .crumbs a { color:var(--mute); text-decoration:none; } .crumbs a:hover { color:var(--ink); } .crumbs i { font-style:normal; opacity:.5; }
+  .tiles { display:grid; grid-template-columns:repeat(auto-fill,minmax(190px,1fr)); gap:14px; margin-top:20px; max-width:980px; }
+  .tile { display:block; background:var(--sheet); border:1px solid var(--line); border-radius:12px; padding:16px 16px 14px; color:inherit; text-decoration:none; }
+  .tile:hover { border-color:var(--ink); }
+  .tile .ic { width:34px; height:26px; border-radius:4px 4px 6px 6px; background:var(--s0); opacity:.85; position:relative; margin:5px 0 12px; }
+  .tile .ic::before { content:""; position:absolute; top:-5px; left:0; width:14px; height:6px; border-radius:3px 3px 0 0; background:inherit; }
+  .tile b { display:block; font-weight:600; } .tile .mute { font-size:12px; }
+  .rows { margin-top:18px; border-top:1px solid var(--line); max-width:980px; }
+  .row { display:grid; grid-template-columns:48px minmax(0,1fr) auto; gap:14px; align-items:center; padding:12px 6px; border-bottom:1px solid var(--line); color:inherit; text-decoration:none; }
+  .row:hover { background:var(--hover); }
+  .row .day { font:600 22px/1 var(--read); text-align:center; }
+  .row .day small { display:block; font:500 10px var(--ui); color:var(--mute); text-transform:uppercase; letter-spacing:.06em; margin-top:3px; }
+  .row .mute { overflow:hidden; text-overflow:ellipsis; display:block; }
+  dialog { border:1px solid var(--line); border-radius:14px; background:var(--sheet); color:var(--ink); padding:22px 24px; width:min(440px,92vw); }
+  dialog::backdrop { background:#0006; }
+  .hint { font-size:12px; color:var(--mute); margin:6px 0 0; }
+  @media (max-width:600px) { .main { padding:20px 18px 80px; } }
   .form { max-width:420px; }
   .step { display:grid; grid-template-columns:34px 1fr; gap:0 14px; margin-top:22px; }
   .step .n { width:28px; height:28px; border-radius:50%; border:1.5px solid var(--line); display:grid; place-items:center; font-weight:600; font-size:13px; color:var(--mute); }
@@ -71,10 +86,10 @@
 </head>
 <body>
 <div class="wb">
-  <header class="top"><h1>Podcastifiator</h1><span class="sp"></span><a class="btn" href="#settings">Settings</a><button class="primary" id="add">New project</button></header>
-  <nav class="rail" aria-label="Projects"><p class="lbl">Projects</p><div id="list"></div></nav>
+  <header class="top"><h1><a href="#" style="color:inherit;text-decoration:none">Podcastifiator</a></h1><span class="sp"></span><a class="btn" href="#settings">Settings</a><button class="primary" id="add">New episode</button></header>
   <main class="main" id="main"></main>
 </div>
+<dialog id="dlg" aria-labelledby="new-h"></dialog>
 <input type="file" id="pick" multiple accept="audio/*,.opus,.m4a,.amr,.3gp" hidden>
 <script>
 let D = { formats: [], projects: [] }, warnings = [], error = "", uploading = "", polling = null;
@@ -87,6 +102,21 @@ const badge = p => p.error ? `<span class="badge st-error">Unreadable</span>`
   : `<span class="badge st-${p.stage}">${p.busy ? (p.job && !p.job.done ? p.job.kind + "…" : "busy…") : STAGE[p.stage]}</span>`;
 const when = t => new Date(t * 1000).toLocaleString();
 
+// Folders: format › year › month, from each project's date (YYYY-MM-DD). #f/<format>/<year>/<month 1-12>
+const day = p => new Date((p.date || "1970-01-01") + "T12:00");
+const MON = m => new Date(2000, m - 1, 1).toLocaleString("pt-BR", { month: "long" });
+const folderOf = p => [p.format || p.name, p.date ? p.date.slice(0, 4) : "?", p.date ? String(+p.date.slice(5, 7)) : "?"];
+const folder = () => location.hash.startsWith("#f/") ? location.hash.slice(3).split("/").map(decodeURIComponent) : null;
+const fhref = parts => "#f/" + parts.map(enc).join("/");
+const label = (i, x) => i === 2 ? MON(+x) : x;
+const crumbs = (parts, last) => `<nav class="crumbs" aria-label="Folders"><a href="#">Projects</a>${parts.map((x, i) =>
+  `<i>›</i><a class="${i === 2 ? "cap" : ""}" href="${fhref(parts.slice(0, i + 1))}">${esc(label(i, x))}</a>`).join("")}${last ? `<i>›</i><span>${esc(last)}</span>` : ""}</nav>`;
+// Older titles carry the format and the date ("Bom dia Cuité Dignidade 16/11/2026"); the folders already show both.
+const short = p => { let t = (p.title || p.name).replace(/\s*\(?\d{1,2}\/\d{1,2}\/\d{4}\)?\s*$/, "");
+  if (p.format && t.startsWith(p.format)) t = t.slice(p.format.length).replace(/^[\s,—–:-]+/, "");
+  return t || p.title || p.name; };
+const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
 async function api(path, opts) {
   const r = await fetch(path, opts);
   const j = await r.json().catch(() => ({ error: r.statusText }));
@@ -95,7 +125,6 @@ async function api(path, opts) {
 }
 async function load() {
   D = await api("/api/projects");
-  if (!cur() && D.projects.length && !["#new", "#settings"].includes(location.hash)) history.replaceState(null, "", "#" + enc(D.projects[0].name));
   render();
   const p = P();
   if (p && p.busy) poll(p.name);
@@ -114,16 +143,51 @@ function poll(name) {
 }
 
 function render() {
-  document.getElementById("list").innerHTML = D.projects.map(p => `<a href="#${enc(p.name)}" class="${p.name === cur() ? "cur" : ""}">
-    <b>${esc(p.title)}</b><span class="mute">${esc(p.name)}</span> ${badge(p)}</a>`).join("") || `<p class="mute" style="padding:0 10px">No projects yet.</p>`;
   const main = document.getElementById("main");
   if (location.hash === "#settings") return settings();
-  if (location.hash === "#new" || !D.projects.length) return main.innerHTML = newForm();
-  const p = P();
-  if (!p) return main.innerHTML = `<p class="mute">No project ${esc(cur())}.</p>`;
-  if (p.error) return main.innerHTML = `<h2>${esc(p.name)}</h2><p class="err">${esc(p.error)}</p>`;
-  main.innerHTML = view(p);
+  const f = folder(), p = !f && cur() ? P() : null;
+  if (f) return main.innerHTML = browse(f);
+  if (!cur()) return main.innerHTML = browse([]);
+  if (!p) return main.innerHTML = `<p class="mute">No episode ${esc(cur())}.</p>`;
+  if (p.error) return main.innerHTML = `${crumbs([], p.name)}<h2>${esc(p.name)}</h2><p class="err">${esc(p.error)}</p>`;
+  main.innerHTML = crumbs(folderOf(p), short(p)) + view(p);
   wire(p);
+}
+
+function browse(path) {   // one folder level: formats, years, months, then the month's episodes
+  const [fmt, year, month] = path, ok = D.projects.filter(p => !p.error);
+  const inside = ok.filter(p => folderOf(p).slice(0, path.length).every((x, i) => x === path[i])).sort((a, b) => day(b) - day(a));
+  const head = (title, n) => `${path.length ? crumbs(path.slice(0, -1)) : ""}<h2><span class="${path.length === 3 ? "cap" : ""}">${esc(title)}</span>
+    <small>${n} episode${n === 1 ? "" : "s"}</small></h2>`;
+  if (!D.projects.length) return `<h2>Projects</h2><p class="mute">No episodes yet. <button class="primary" onclick="openNew()">New episode</button></p>`;
+  if (month) return head(`${MON(+month)} ${year}`, inside.length) + `<div class="rows">${inside.map(p => `<a class="row" href="#${enc(p.name)}">
+      <span class="day">${day(p).getDate()}<small>${day(p).toLocaleString("pt-BR", { weekday: "short" })}</small></span>
+      <span><b>${esc(short(p))}</b><span class="mute">${esc(p.name)}</span></span>${badge(p)}</a>`).join("")}</div>`;
+  const groups = new Map();   // newest first, so years and months list newest first; formats are sorted by name
+  for (const p of inside) { const k = folderOf(p)[path.length]; groups.set(k, [...(groups.get(k) || []), p]); }
+  const keys = [...groups.keys()]; if (!path.length) keys.sort((a, b) => a.localeCompare(b));
+  const bad = path.length ? [] : D.projects.filter(p => p.error);
+  return head(path.length ? label(path.length - 1, path.at(-1)) : "Projects", inside.length) + `<div class="tiles">${keys.map(k => { const ps = groups.get(k);
+    return `<a class="tile" href="${fhref([...path, k])}"><div class="ic"></div><b class="${path.length === 2 ? "cap" : ""}">${esc(label(path.length, k))}</b>
+      <span class="mute">${ps.length} episode${ps.length === 1 ? "" : "s"} · latest ${day(ps[0]).toLocaleDateString("pt-BR")}</span></a>`; }).join("")}
+    ${bad.map(p => `<a class="tile" href="#${enc(p.name)}"><b>${esc(p.name)}</b>${badge(p)}</a>`).join("")}</div>`;
+}
+
+function openNew() {   // inside a folder, the format and month are filled in from it
+  const [fmt, year, month] = folder() || [], now = new Date();
+  const d = year && month && !(+year === now.getFullYear() && +month === now.getMonth() + 1) ? new Date(+year, month - 1, 1) : now;
+  const fname = D.formats.find(x => x.label === fmt)?.name;
+  error = "";
+  const dlg = document.getElementById("dlg");
+  dlg.innerHTML = `<h2 id="new-h">New episode</h2><form id="create">
+    <label for="t">Title</label><input id="t" name="title" placeholder="Dignidade menstrual" required autofocus>
+    <label for="f">Format</label><select id="f" name="format">${D.formats.map(x =>
+      `<option value="${esc(x.name)}" ${x.name === fname ? "selected" : ""}>${esc(x.label)}</option>`).join("")}</select>
+    <label for="d">Date</label><input id="d" name="date" type="date" value="${iso(d)}" required>
+    <p class="hint">Filed under the format, then the year and month of this date.</p>
+    <p><button class="primary">Create</button> <button type="button" onclick="this.closest('dialog').close()">Cancel</button></p>
+    <p class="err" id="create-err"></p></form>`;
+  dlg.showModal();
 }
 
 async function settings(setup) {
@@ -142,13 +206,6 @@ async function settings(setup) {
   if (s.running) { clearTimeout(polling); polling = setTimeout(() => settings(), 1000); }
 }
 
-function newForm() {
-  return `<h2>New project</h2><form class="form" id="create">
-    <label for="t">Title</label><input id="t" name="title" placeholder="Bom dia Cuité, …" required autofocus>
-    <label for="f">Format</label><select id="f" name="format">${D.formats.map(f => `<option value="${esc(f.name)}">${esc(f.label)}</option>`).join("")}</select>
-    <p><button class="primary">Create</button></p>${error ? `<p class="err">${esc(error)}</p>` : ""}</form>`;
-}
-
 function view(p) {
   const at = ["audio", "prepare", "edit", "done"].indexOf(p.stage), job = p.job, running = p.busy;
   const step = (i, title, body) => `<section class="step ${i < at || (i === 3 && p.renders.length) ? "done" : i === at ? "now" : "later"}">
@@ -157,7 +214,7 @@ function view(p) {
     `${job.log.length ? `<pre class="log">${esc(job.log.join("\n"))}</pre>` : ""}${job.error ? `<p class="err">${esc(job.error)}</p>` : ""}
      ${job.done && !job.error && job.result?.warnings?.length ? `<ul class="warn">${job.result.warnings.map(w => `<li>${esc(w)}</li>`).join("")}</ul>` : ""}
      ${job.done && !job.error && job.result?.notes?.length ? `<ul class="warn">${job.result.notes.map(w => `<li>${esc(w)}</li>`).join("")}</ul>` : ""}`;
-  return `<h2>${esc(p.title)}</h2><div class="mute">${esc(p.name)} · ${esc(p.format)} · ${p.clips.length} clips</div>
+  return `<h2>${esc(short(p))}</h2><div class="mute">${day(p).toLocaleDateString("pt-BR", { dateStyle: "long" })} · ${esc(p.name)} · ${esc(p.format)} · ${p.clips.length} clips</div>
     ${step(0, "Add audio", `<div class="drop" id="drop" tabindex="0" role="button">${uploading ? esc(uploading)
         : "Drop audio files here or click to choose. They are numbered in play order as they come in."}</div>
       ${p.clips.length ? `<ul class="files">${p.clips.map(c => `<li><b>${esc(c.id)}</b>${esc(c.speaker)}<span>${esc(c.file)}</span></li>`).join("")}</ul>` : ""}
@@ -205,16 +262,16 @@ function wire(p) {
   document.querySelectorAll("[data-run]").forEach(b => b.onclick = () => run(p, b.dataset.run));
 }
 
-document.getElementById("add").onclick = () => { error = ""; location.hash = "new"; };
+document.getElementById("add").onclick = openNew;
 document.addEventListener("submit", async e => {
   e.preventDefault();
   const f = new FormData(e.target);
   try {
-    const p = await api("/api/projects", { method: "POST", body: JSON.stringify({ title: f.get("title"), format: f.get("format") }) });
-    setProject(p); error = ""; location.hash = enc(p.name);
-  } catch (err) { error = err.message; render(); }
+    const p = await api("/api/projects", { method: "POST", body: JSON.stringify({ title: f.get("title"), format: f.get("format"), date: f.get("date") }) });
+    setProject(p); document.getElementById("dlg").close(); location.hash = enc(p.name);
+  } catch (err) { document.getElementById("create-err").textContent = err.message; }
 });
-addEventListener("hashchange", () => { warnings = []; if (location.hash !== "#new") error = ""; render(); const p = P(); if (p?.busy) poll(p.name); });
+addEventListener("hashchange", () => { warnings = []; error = ""; render(); const p = P(); if (p?.busy) poll(p.name); });
 load().catch(e => document.getElementById("main").innerHTML = `<p class="err">${esc(e.message)}</p>`);
 </script>
 </body>
