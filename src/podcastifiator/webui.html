@@ -137,6 +137,11 @@
   .step .sub { margin-top:10px; }
   .step .go { margin-top:10px; display:flex; gap:6px; flex-wrap:wrap; }
   .step .go button { padding:5px 12px; font-size:12px; }
+  .rtabs { display:flex; gap:4px; margin:0 0 16px; border-bottom:1px solid var(--line); }
+  .rtabs button { background:none; border:0; border-bottom:2px solid transparent; border-radius:0; margin-bottom:-1px; padding:6px 10px; font:600 12px/1 var(--ui); color:var(--mute); }
+  .rtabs button[aria-selected="true"] { color:var(--ink); border-bottom-color:var(--ink); }
+  .rtabs .cnt { display:inline-block; min-width:16px; padding:2px 5px; margin-left:4px; border-radius:999px; background:var(--warn); color:var(--sheet); font-size:10.5px; }
+  .wb-r .iss + .lbl { margin-top:20px; }
   .iss { list-style:none; margin:0; padding:0; display:grid; gap:8px; font-size:13px; }
   .iss li { padding:8px 10px; border-radius:6px; background:var(--sheet); border-left:3px solid var(--cut); color:var(--ink); }
   .iss li.warn { border-left-color:var(--warn); display:flex; gap:10px; align-items:flex-start; justify-content:space-between; }
@@ -473,27 +478,34 @@ function fitToggle(p) {   // speed to fit, off until the user turns it on
 }
 function steps(p, d) {
   const r = S.renders[0], s = r?.score, notes = editNotes(p), over = S.max && d > S.max, f = findings(r), busy = running() ? 'disabled' : '';
-  const sub = fitToggle(p) + (notes.length ? `<ul class="iss">${notes.join('')}</ul>` : '');
+  const toIss = n => n ? `<button class="quiet" data-rtab="iss">${n} to look at →</button>` : '';   // the lists live in the Issues tab
+  const sub = fitToggle(p);
   const list = [
     { t:'Prepare', st:'done', p:`${S.order.length} clips enhanced and transcribed`,
       go:S.canRun ? `<button id="ppb" ${busy} title="Enhance and transcribe clips that are out of date; set the vocabulary">Prepare again…</button>` : '' },
     { t:'Edit', st:over ? 'bad' : notes.length ? 'warn' : 'done',
       p:`${over ? `<span class="em">${fmt(d)} is ${fmt(d - S.max)} over the ${fmt(S.max)} limit.</span> ` : `${fmt(d)}${S.max ? `, ${fmt(S.max - d)} to spare. ` : '. '}`}Click a word to strike it or drag across several; drag a clip in the timeline to move it.`,
-      sub },
+      sub, go:toIss(notes.length) },
     { t:'Save', st:dirty() ? 'todo' : 'done', p:dirty() ? `${S.undo.length} change${S.undo.length === 1 ? '' : 's'} not in edit.md yet` : 'edit.md is up to date' },
     { t:'Render', st:dirty() || renderOld() ? 'todo' : 'done',
       p:r ? `v${vOf(r)}, ${r.duration != null ? fmt(r.duration) : 'length unknown'}, ${when(r.mtime)}${renderOld() ? '. <span class="em">Older than your edit.</span>' : ''}` : 'Nothing rendered yet',
       go:`${r ? `<button data-open-render="${esc(r.name)}">▶ Play v${vOf(r)}</button>` : ''}<button class="quiet" id="rdb">All renders${S.renders.length ? ` (${S.renders.length})` : ''}</button>` },
     { t:'Check', st:!s ? 'todo' : f.length ? 'warn' : 'done',
       p:s ? `Score <b style="color:${tone(s.overall)}">${s.overall}</b> ${esc(s.grade)} · audio ${s.audio}, edit ${s.edit}${f.length ? ` · ${f.length} finding${f.length > 1 ? 's' : ''}` : ''}` : r ? 'Not checked' : 'Render first',
-      sub:f.length ? `<ul class="iss">${f.map(n => `<li>${linkNote(n)}</li>`).join('')}</ul>` : '',
-      go:r && S.canRun ? `<button data-check="${esc(r.name)}" ${busy} title="Clipping, dropouts, noise, clip levels, dead air, cuts on speech, fillers and loudness">Check${s ? ' again' : ''}</button>${
-        r.cutList && !s?.fixed ? `<button data-fix="${esc(r.name)}" ${busy} title="Render this version's cut list again with cut edges moved to quiet moments and hidden pauses shortened. Writes a new version">Auto fix</button>` : ''}` : '' },
+      go:toIss(f.length) + (r && S.canRun ? `<button data-check="${esc(r.name)}" ${busy} title="Clipping, dropouts, noise, clip levels, dead air, cuts on speech, fillers and loudness">Check${s ? ' again' : ''}</button>${
+        r.cutList && !s?.fixed ? `<button data-fix="${esc(r.name)}" ${busy} title="Render this version's cut list again with cut edges moved to quiet moments and hidden pauses shortened. Writes a new version">Auto fix</button>` : ''}` : '') },
   ];
   const next = list.find(x => x.st === 'bad') ?? list.find(x => x.st === 'todo');
-  return `<p class="lbl">From recordings to episode</p><div id="job"></div><ol class="steps">${list.map((x, i) => `
+  const n = notes.length + f.length, tab = n ? S.rtab ?? 'steps' : 'steps';
+  const tabs = `<div class="rtabs" role="tablist">${[['steps', 'Steps'], ['iss', `Issues${n ? ` <span class="cnt">${n}</span>` : ''}`]].map(([k, l]) =>
+    `<button role="tab" aria-selected="${k === tab}" data-rtab="${k}" ${k === 'iss' && !n ? 'disabled' : ''}>${l}</button>`).join('')}</div>`;
+  const body = tab === 'iss'
+    ? `${notes.length ? `<p class="lbl">In the edit</p><ul class="iss">${notes.join('')}</ul>` : ''}${
+       f.length ? `<p class="lbl">In the check of v${vOf(r)}</p><ul class="iss">${f.map(n => `<li>${linkNote(n)}</li>`).join('')}</ul>` : ''}`
+    : `<ol class="steps">${list.map((x, i) => `
     <li class="step ${x.st} ${x === next ? 'next' : ''}"><span class="dot" aria-hidden="true">${x.st === 'done' ? '✓' : x.st === 'bad' ? '!' : i + 1}</span><div>
       <h3>${x.t}${x === next ? '<span class="tag">Next</span>' : ''}</h3><p>${x.p}</p>${x.sub ? `<div class="sub">${x.sub}</div>` : ''}${x.go ? `<div class="go">${x.go}</div>` : ''}</div></li>`).join('')}</ol>`;
+  return `${tabs}<div id="job"></div>${body}`;
 }
 function primary() {   // one primary button, the next step: Save while there are changes, else Render
   if (dirty() || !S.canRun) return `<button id="save" class="primary" ${dirty() && !running() ? '' : 'disabled'} title="Ctrl+S">Save</button>`;
@@ -1029,6 +1041,7 @@ document.addEventListener('click', e => {
   if (t.id === 'rdx') drawer(null);
   if (t.id === 'ppb') openPrepare();
   if (t.id === 'jobx') { S.job = null; drawJob(); }
+  if (t.dataset.rtab) { S.rtab = t.dataset.rtab; render(); document.querySelector('.wb-r').scrollTop = 0; }
   if (t.dataset.render !== undefined) renderNow();
   if (t.dataset.check) checkNow(t.dataset.check);
   if (t.dataset.fix) fixNow(t.dataset.fix);
