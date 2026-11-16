@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import atexit
 import os
+import socket
 import shutil
 import subprocess
 import sys
@@ -47,13 +48,42 @@ def startable(reason: str | None) -> bool:
 PROC: subprocess.Popen | None = None   # our own `ollama serve`, stopped by stop() and when podcastifiator exits
 
 
+def models_dir() -> Path | None:
+    """A models folder that already holds contentorder.MODEL: OLLAMA_MODELS, the user's, or a system service's
+    (dnf: /var/lib/ollama, install.sh: /usr/share/ollama). None: the default ~/.ollama/models, where pull goes."""
+    name, _, tag = contentorder.MODEL.partition(":")
+    for d in (os.environ.get("OLLAMA_MODELS"), Path.home() / ".ollama/models", "/var/lib/ollama/.ollama/models",
+              "/usr/share/ollama/.ollama/models"):
+        try:
+            if d and (Path(d) / "manifests/registry.ollama.ai/library" / name / (tag or "latest")).is_file() \
+                    and os.access(Path(d) / "blobs", os.R_OK | os.X_OK):
+                return Path(d)
+        except OSError:   # a service's folder we may not read
+            pass
+    return None
+
+
 def _env() -> dict:
-    """Points `ollama` at our instance (contentorder.OLLAMA), not a systemd or hand-started one on 11434."""
-    return {**os.environ, "OLLAMA_HOST": contentorder.OLLAMA.split("://")[-1]}
+    """Points `ollama` at our instance (contentorder.OLLAMA), on the models already downloaded when there are some."""
+    env = {**os.environ, "OLLAMA_HOST": contentorder.OLLAMA.split("://")[-1]}
+    if d := models_dir():
+        env["OLLAMA_MODELS"] = str(d)
+        if not os.access(d, os.W_OK):
+            env["OLLAMA_NOPRUNE"] = "1"   # another user's folder: read it, never clean it up
+    return env
+
+
+def _free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
 
 
 def serve(log=print) -> None:
     global PROC
+    if not os.environ.get("PODCASTIFIATOR_OLLAMA"):
+        # shortcut: the port is free when picked but could be taken before ollama binds it; serve then fails once
+        contentorder.OLLAMA = f"http://127.0.0.1:{_free_port()}"
     log("Starting ollama serve...")
     PROC = subprocess.Popen(["ollama", "serve"], env=_env(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                             start_new_session=True)   # own session: Ctrl+C reaches podcastifiator, which then stops it
@@ -85,6 +115,8 @@ def stop() -> None:
         except subprocess.TimeoutExpired:
             PROC.kill()
             PROC.wait()
+    if not os.environ.get("PODCASTIFIATOR_OLLAMA"):
+        contentorder.OLLAMA = None   # the next ensure() starts a fresh one
 
 
 atexit.register(stop)

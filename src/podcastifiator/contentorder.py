@@ -2,8 +2,8 @@
 
 A heuristic (greetings first, goodbyes last, speakers alternating) always runs. When a local Ollama server
 (`sudo dnf install ollama`, `ollama pull llama3.2:3b`) has the model, it also proposes an order.
-The transcripts go only to that server: podcastifiator's own `ollama serve` on 127.0.0.1:11435 (see localai), or
-PODCASTIFIATOR_OLLAMA; PODCASTIFIATOR_LLM picks the model.
+The transcripts go only to that server: podcastifiator's own `ollama serve` on a free localhost port (see localai),
+or PODCASTIFIATOR_OLLAMA; PODCASTIFIATOR_LLM picks the model.
 Each Proposal says why a method could not run. Pure apart from the injectable `ask` seam.
 """
 
@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from .autocut import norm
 
 MODEL = os.environ.get("PODCASTIFIATOR_LLM", "llama3.2:3b")
-OLLAMA = os.environ.get("PODCASTIFIATOR_OLLAMA", "http://127.0.0.1:11435")   # not 11434: our own instance
+OLLAMA: str | None = os.environ.get("PODCASTIFIATOR_OLLAMA")   # None until localai.serve starts ours on a free port
 
 GREETING = [re.compile(p) for p in (r"\bbom dia\b", r"\bboa (tarde|noite)\b", r"\bola\b", r"\boi\b", r"\bbem[- ]vindo")]
 GOODBYE = [
@@ -88,6 +88,8 @@ def heuristic(items: list[Item], movable: set[str]) -> list[str]:
 
 
 def llm_unavailable() -> str | None:
+    if OLLAMA is None:
+        return "ollama not running (ollama serve)"
     try:
         with urllib.request.urlopen(f"{OLLAMA}/api/tags", timeout=3) as r:
             names = {m["name"] for m in json.load(r).get("models", [])}
