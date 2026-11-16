@@ -493,20 +493,24 @@ class Workspace:
             outdated = stage in ("edit", "done") and ep.outdated(self.transcriber)
         except (OSError, ValueError, KeyError) as e:
             return {"name": name, "title": name, "error": str(e) or type(e).__name__}
-        return {"name": name, "title": ep.title, "format": ep.fmt.name, "stage": stage, "outdated": outdated,
+        return {"name": name, "title": ep.title, "date": episode_date(ep), "format": ep.fmt.name, "stage": stage, "outdated": outdated,
                 "busy": self._lock(name).locked(), "job": job.dump() if job else None,
                 "clips": [{"id": c.id, "speaker": c.speaker, "file": c.src.name} for c in clips],
                 "renders": [{"name": f.name, "mtime": f.stat().st_mtime, "score": (read_score(f) or {}).get("overall")}
                             for f in renders(ep.out)]}
 
-    def create(self, title: str, fmt: str) -> dict:
-        """A new, empty project named after its title. Raises ValueError for a format not in formats/."""
+    def create(self, title: str, fmt: str, day: str = "") -> dict:
+        """A new, empty project named after its title and date (YYYY-MM-DD, default today), kept in episode.yaml.
+        Raises ValueError for a format not in formats/ or a bad date."""
         if not (FORMATS_DIR / f"{fmt}.yaml").is_file() or not NAME.fullmatch(fmt):
             raise ValueError(f"no format {fmt!r}")
+        d = date.fromisoformat(day) if day else date.today()
         base = re.sub(r"[^a-z0-9]+", "-", unicodedata.normalize("NFKD", title).encode("ascii", "ignore").decode().lower())
-        base = base.strip("-")[:60].strip("-") or f"{fmt}-{date.today()}"
+        base = f"{base.strip('-')[:60].strip('-') or fmt}-{d:%d-%m-%Y}"
         name = next(n for i in range(1, 1000) if not (self.root / (n := base if i == 1 else f"{base}-{i}")).exists())
-        Episode.create(self.root / name, fmt, [], title.strip() or None)
+        ep = Episode.create(self.root / name, fmt, [], title.strip() or None)
+        ep.meta["date"] = d.isoformat()
+        ep.save_meta()
         return self.summary(name)
 
     def upload(self, name: str, filename: str, body, length: int) -> dict:
@@ -572,6 +576,27 @@ class Workspace:
 
         threading.Thread(target=run, daemon=True).start()
         return job.dump()
+
+
+DMY = re.compile(r"(\d{1,2})[/-](\d{1,2})[/-](\d{4})")
+
+
+def episode_date(ep: Episode) -> str:
+    """YYYY-MM-DD the home page files a project under: episode.yaml's date, else a dd/mm/yyyy in its title or folder
+    name (projects made before the date field), else the day episode.yaml was last written."""
+    if d := ep.meta.get("date"):
+        return str(d)
+    for s in (ep.title, ep.root.name):
+        if (m := DMY.search(s)) and (d := _day(int(m[3]), int(m[2]), int(m[1]))):
+            return d
+    return date.fromtimestamp((ep.root / "episode.yaml").stat().st_mtime).isoformat()
+
+
+def _day(y: int, m: int, d: int) -> str | None:
+    try:
+        return date(y, m, d).isoformat()
+    except ValueError:
+        return None
 
 
 def _place(order: list[str], source: str, ids: list[str], fill: bool) -> list[str]:
@@ -719,7 +744,7 @@ def _handler(editor: Editor | None = None, ws: Workspace | None = None):
                     if path == "/api/local-ai":
                         return self._json(localai.start())
                     if path == "/api/projects":
-                        return self._json(ws.create(str(body.get("title") or ""), str(body.get("format") or "")))
+                        return self._json(ws.create(str(body.get("title") or ""), str(body.get("format") or ""), str(body.get("date") or "")))
                     if m := re.fullmatch(r"/api/projects/([^/]+)/(audio|prepare|export)", path):
                         name = unquote(m[1])
                         return self._json(ws.add_uploads(name) if m[2] == "audio" else ws.prepare(name)

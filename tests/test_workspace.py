@@ -57,10 +57,14 @@ def test_create_add_audio_prepare_edit_and_export(web):
     assert code == 200 and home["projects"] == [] and "bom-dia-cuite" in [f["name"] for f in home["formats"]]
     assert call("/api/projects", {"title": "x", "format": "../formats/bom-dia-cuite"})[0] == 400
 
-    code, p = call("/api/projects", {"title": "Bom dia Cuité, feira", "format": "bom-dia-cuite"})
-    assert code == 200 and p["name"] == "bom-dia-cuite-feira" and p["stage"] == "audio"
+    assert call("/api/projects", {"title": "x", "format": "bom-dia-cuite", "date": "2026-02-30"})[0] == 400
+
+    new = {"title": "Feira", "format": "bom-dia-cuite", "date": "2026-11-06"}
+    code, p = call("/api/projects", new)
+    assert code == 200 and p["name"] == "feira-06-11-2026" and p["stage"] == "audio"
+    assert p["title"] == "Feira" and p["date"] == "2026-11-06"
     name = p["name"]
-    assert call("/api/projects", {"title": "Bom dia Cuité, feira", "format": "bom-dia-cuite"})[1]["name"] == name + "-2"
+    assert call("/api/projects", new)[1]["name"] == name + "-2"
 
     for i, spk in ((1, "Host"), (2, "Guest")):
         tone(tmp / f"{i:03d}_{spk}.wav", 300 + 100 * i)
@@ -157,3 +161,14 @@ def test_local_ai_settings_api(web, monkeypatch):
             break
         time.sleep(0.02)
     assert started and localai.MARKER.read_text() == "yes\n"
+
+
+def test_date_falls_back_to_the_title_then_the_folder_name(web):
+    call, ws, tmp = web
+    from podcastifiator.episode import Episode
+    Episode.create(tmp / "episodes" / "a", "bom-dia-cuite", [], "Bom dia Cuité Consciência Negra 17/11/2026")
+    Episode.create(tmp / "episodes" / "bdc-dignidade-16-11-2026", "bom-dia-cuite", [], "Dignidade")
+    Episode.create(tmp / "episodes" / "c", "bom-dia-cuite", [], "Sem data 31/02/2026")
+    dates = {p["name"]: p["date"] for p in call("/api/projects")[1]["projects"]}
+    assert dates["a"] == "2026-11-17" and dates["bdc-dignidade-16-11-2026"] == "2026-11-16"
+    assert dates["c"] == time.strftime("%Y-%m-%d")   # an impossible date reads as the day it was made
