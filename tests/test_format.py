@@ -12,7 +12,7 @@ def write(tmp_path, text):
 def test_shipped_formats_load():
     for f in FORMATS_DIR.glob("*.yaml"):
         fmt = load_format(f)
-        assert fmt.output.codec_args and fmt.chain_for("Anyone") == fmt.chains["voice"]
+        assert fmt.output.codec_args and fmt.chain_for("Anyone", lambda: {"snr": 60, "clipped": 0})
 
 
 def test_defaults_fill_missing_keys_and_name_falls_back_to_file(tmp_path):
@@ -35,6 +35,10 @@ def test_defaults_fill_missing_keys_and_name_falls_back_to_file(tmp_path):
     ("speaker_rules: [{speaker: Host}]\n", "needs codec or handler"),
     ("speaker_rules: [{default: Guest}, {codec: aac, speaker: Host}]\n", "default must be the last rule"),
     ("speaker_rules: [{codc: aac, speaker: Host}]\n", "unknown key"),
+    ("chains: {voice: [{filter: x, when: hum}]}\n", "when 'hum' must be a property"),
+    ("chains: {voice: [{filter: x, when: snr ~ 3}]}\n", "must be a property"),
+    ("chains: {voice: [{filter: x}]}\n", "a step is a filter string"),
+    ("chains: {voice: []}\n", "chains.voice must be a list"),
 ])
 def test_bad_formats_fail_at_load(tmp_path, yaml_text, message):
     with pytest.raises(FormatError, match=message.replace("(", r"\(").replace(".", r"\.")):
@@ -44,6 +48,19 @@ def test_bad_formats_fail_at_load(tmp_path, yaml_text, message):
 def test_custom_chains_and_speakers_are_free_form(tmp_path):
     fmt = load_format(write(tmp_path, "chains: {radio: [volume=2]}\nspeakers: {Guest: {chain: radio}}\n"))
     assert fmt.chain_for("Guest") == ["volume=2"] and fmt.chain_for("Host") == fmt.chains["voice"]
+
+
+def test_conditional_steps_follow_the_raw_measurements(tmp_path):
+    fmt = load_format(write(tmp_path, "chains: {voice: [a, {filter: d, when: snr < 35}, {filter: c, when: clipped}]}\n"))
+    assert fmt.chain_for("Host", lambda: {"snr": 26.0, "clipped": 0}) == ["a", "d"]
+    assert fmt.chain_for("Host", lambda: {"snr": 35.0, "clipped": 3}) == ["a", "c"]
+
+
+def test_shipped_format_treats_only_noisy_or_clipped_clips():
+    fmt = load_format(FORMATS_DIR / "bom-dia-cuite.yaml")
+    clean, noisy = fmt.chain_for("Host", lambda: {"snr": 50, "clipped": 2}), fmt.chain_for("Guest", lambda: {"snr": 26, "clipped": 9})
+    assert not any(f.startswith(("afftdn", "adeclip")) for f in clean)
+    assert any(f.startswith("afftdn") for f in noisy) and "adeclip" in noisy
 
 
 def test_shipped_format_has_speaker_rules():

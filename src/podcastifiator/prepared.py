@@ -51,14 +51,17 @@ def _sha(*parts: str) -> str:
 class PreparedClips:
     def __init__(self, work: Path, chain_for, transcriber: Transcriber, vocabulary: str | None,
                  allow_stale: bool = False):
-        """chain_for(speaker) -> ffmpeg filter chain; vocabulary biases transcription."""
+        """chain_for(speaker, measure) -> ffmpeg filter chain, calling measure() -> raw clip properties only when
+        the chain has conditional steps; vocabulary biases transcription."""
         self.work, self.chain_for, self.transcriber, self.vocabulary = work, chain_for, transcriber, vocabulary
         self.allow_stale = allow_stale
 
     def get(self, clip: Clip, *, build: bool, rebuild: bool = False, log=print) -> PreparedClip:
         """The prepared clip, (re)building whatever is stale when `build`; otherwise StaleClip if stale."""
         src = file_sha(clip.src)
-        ekey = _sha(src, *self.chain_for(clip.speaker), str(audio.SR))
+        props = {}
+        chain = self.chain_for(clip.speaker, lambda: props.update(self._measure(clip, src)) or props)
+        ekey = _sha(src, *chain, str(audio.SR))
         tkey = _sha(ekey, self.transcriber.key, self.vocabulary or "")
         self._migrate(clip.label, ekey, src)
         wav, meta_path = self._paths(clip.label, ekey)
@@ -74,8 +77,11 @@ class PreparedClips:
             (wav, meta_path, meta), stale, need_enhance, need_transcribe = old, True, False, False
         if need_enhance:
             log(f"enhance    {clip.src.name}")
+            if props:
+                log(f"           raw snr {props['snr']:.0f} dB, {props['clipped']} clipping events -> "
+                    + ", ".join(f.split("=")[0] for f in chain))
             wav.parent.mkdir(parents=True, exist_ok=True)
-            audio.enhance(clip.src, wav, self.chain_for(clip.speaker))
+            audio.enhance(clip.src, wav, chain)
             meta = {"enhance_key": ekey, "src_sha": src, "duration": audio.duration(wav)}
             self._write(meta_path, meta)  # a crash before transcription still records the WAV
         if need_transcribe:
@@ -91,6 +97,17 @@ class PreparedClips:
             self._write(meta_path, meta)
         return PreparedClip(clip, wav, meta["duration"], [Word(**w) for w in meta["words"]], meta["lufs"],
                             meta["raw_notes"], meta["snr"], stale)
+
+    def _measure(self, clip: Clip, src: str) -> dict:
+        """Raw clip properties a chain step's `when` tests (config.MEASURES), cached by raw file hash."""
+        path = self.work / "raw" / f"{src}.json"
+        if (props := self._read(path)).get("checks") == CHECKS:
+            return props
+        x, sr = audio.decode(clip.src)
+        props = {"checks": CHECKS, "snr": check.snr(x, sr), "clipped": len(check.clipped(x, sr))}
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self._write(path, props)
+        return props
 
     def _paths(self, label: str, ekey: str) -> tuple[Path, Path]:
         return self.work / ekey / f"{label}.wav", self.work / ekey / f"{label}.words.json"
