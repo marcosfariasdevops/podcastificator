@@ -20,7 +20,6 @@ class FakeTranscriber:
 
 
 def make(tmp_path, monkeypatch, uncertain=True, auto=True):
-    monkeypatch.setattr(contentorder, "llm_unavailable", lambda: "ollama not running (ollama serve)")
     root = tmp_path / "ep"
     (root / "raw").mkdir(parents=True)
     pls = []
@@ -94,3 +93,34 @@ def test_episode_without_auto_order_writes_edit_md_as_before(tmp_path, monkeypat
     ep = make(tmp_path, monkeypatch, auto=False)
     ep.prepare(log=lambda m: None, transcriber=FakeTranscriber())
     assert "<!-- order:" not in ep.edit_md.read_text()
+
+
+def test_numbered_episode_is_checked_once_by_the_local_model(tmp_path, monkeypatch):
+    ep = make(tmp_path, monkeypatch, auto=False)
+    asked = []
+
+    def ask(prompt):
+        asked.append(prompt)
+        return '["001","004","003","002"]'
+
+    w = ep.prepare(log=lambda m: None, transcriber=FakeTranscriber(), ask=ask)
+    assert any("001 004 003 002 (2 of 4 moved)" in n for n in w)
+    assert meta(ep)["auto_order"]["orders"]["llm"] == ["001", "004", "003", "002"]
+    assert ids(ep) == ["001", "002", "003", "004"]   # the numbering stays; the suggestion is only offered
+    w = Episode.open(ep.root).prepare(log=lambda m: None, transcriber=FakeTranscriber(), ask=ask)
+    assert len(asked) == 1 and any("2 of 4 moved" in n for n in w)
+
+
+def test_numbered_order_the_model_agrees_with_gives_no_warning(tmp_path, monkeypatch):
+    ep = make(tmp_path, monkeypatch, auto=False)
+    w = ep.prepare(log=lambda m: None, transcriber=FakeTranscriber(), ask=lambda p: '["001","002","003","004"]')
+    assert not [n for n in w if "local model" in n]
+
+
+def test_same_speaker_twice_in_a_row_is_flagged():
+    from pathlib import Path
+    from podcastifiator.check import order_notes
+    from podcastifiator.clips import Clip
+    c = [Clip(i, s, Path(f"{i}_{s}.wav")) for i, s in
+         (("001", "Host"), ("002", "Guest"), ("002.1", "Guest"), ("003", "Guest"), ("004", "Host"))]
+    assert order_notes(c) == ["002.1_Guest and 003_Guest are both Guest: check the numbering"]

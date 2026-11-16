@@ -123,11 +123,13 @@ class Editor:
     def sorting(self) -> dict | None:
         """The Sorting selector: one option per method, greyed (order None) with a reason when it has no usable order."""
         ids = sorted(self.sources)
-        if self.auto is None:   # clips arrived numbered: offer their numbering and a content guess from the transcripts
-            num = sorted(ids, key=clip_key)
+        if self.auto is None or not self.auto.placements:   # clips arrived numbered: their numbering, a content
+            num = sorted(ids, key=clip_key)                    # guess, and the local model's check if prepare ran it
             items = [contentorder.Item(c, self.speakers[c], " ".join(w.text.strip() for w in self.sources[c].words))
                      for c in num]
-            orders, unavailable = {"received": num, "heuristic": contentorder.heuristic(items, set(num))}, {}
+            orders = {"received": num, "heuristic": contentorder.heuristic(items, set(num)),
+                      **(self.auto.orders if self.auto else {})}
+            unavailable = {}
         else:
             orders, unavailable = self.auto.orders, self.auto.unavailable
         options = []
