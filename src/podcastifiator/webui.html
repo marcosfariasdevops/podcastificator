@@ -61,6 +61,7 @@
   .wb-l .lbl { padding-left:8px; }
   .wb-l .sort { padding-left:8px; margin:0 0 10px; } .wb-l .sort select { flex:1; min-width:0; }
   .wb-l .ai { margin:-4px 0 10px 8px; }
+  .wb-l .ai-off { margin:-6px 0 10px 8px; font-size:12px; color:var(--mute); }
   .wb-r { border-left:1px solid var(--line); padding:20px 18px 40px; }
   .wb-c { padding:0 40px 120px; }
 
@@ -452,8 +453,9 @@ function sortSelect() {
   return `<label class="sort">Sorting <select id="sort">${active ? '' : '<option value="" selected disabled>Custom</option>'}${
     S.sorting.options.map(o => `<option value="${esc(o.method)}" ${o.order ? '' : 'disabled'} ${o.method === active ? 'selected' : ''}>${
       esc(o.order ? o.label : `${o.label} - ${o.reason}`)}</option>`).join('')}</select></label>${
-    S.canRun ? `<button class="quiet ai" data-ai-order ${running() ? 'disabled' : ''} title="Ask the local AI model for the order the clips were recorded in; its order is then offered under Sorting">${
-      running() && S.job.kind === 'order' ? 'Checking order…' : 'Check order with AI'}</button>` : ''}`;
+    S.canRun ? `<button class="quiet ai" data-ai-order ${running() || S.aiUnavailable ? 'disabled' : ''} title="Ask the local AI model for the order the clips were recorded in; its order is then offered under Sorting">${
+      running() && S.job.kind === 'order' ? 'Checking order…' : 'Check order with AI'}</button>${S.aiUnavailable ? `<p class="ai-off">Local AI not set up: ${esc(S.aiUnavailable)}. ${
+      location.pathname.startsWith('/p/') ? '<a href="/#settings">Open Settings</a> to download it.' : 'Run <code>podcastifiator web</code> and open Settings to download it.'}</p>` : ''}` : ''}`;
 }
 
 // ---- steps: prepare, edit, save, render, check, each with its state and buttons; the first one not done is Next ----
@@ -1092,7 +1094,7 @@ async function load() {   // the episode from the server, as saved; also after a
   const d = await (await fetch('api/state')).json();
   Object.assign(S, { title:d.title, max:d.maxDuration, maxSpeedup:d.maxSpeedup ?? 1, savedAt:d.savedAt, clips:d.clips, order:d.order, dropped:new Set(d.dropped),
                      version:d.version, respelled:d.respelled, renders:d.renders, sorting:d.sorting, provenance:d.provenance,
-                     canSplit:d.canSplit, canRun:d.canRun, outdated:d.outdated, vocabulary:d.vocabulary, fillers:new Set(d.fillers.map(norm)), cut:{}, undo:[], preview:null,
+                     canSplit:d.canSplit, canRun:d.canRun, aiUnavailable:d.aiUnavailable, outdated:d.outdated, vocabulary:d.vocabulary, fillers:new Set(d.fillers.map(norm)), cut:{}, undo:[], preview:null,
                      speakers:[...new Set(d.order.map(cid => d.clips[cid].speaker))] });
   for (const cid of Object.keys(d.clips)) S.cut[cid] = new Set(d.cut[cid] || []);
   S.saved = snapshot();

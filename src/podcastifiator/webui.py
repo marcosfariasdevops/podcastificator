@@ -169,6 +169,7 @@ class Editor:
             "title": self.title, "maxDuration": self.max_duration, "maxSpeedup": self.edit.max_speedup,
             "version": _version(text), "savedAt": self.saved_at(), "outdated": self.outdated,
             "canSplit": self.episode is not None, "canRun": self.episode is not None,
+            "aiUnavailable": contentorder.llm_unavailable() if self.episode else None,
             "vocabulary": (self.episode.meta.get("vocabulary") or "") if self.episode else "",
             "fillers": list(self.episode.fmt.check.fillers) if self.episode else [],
             "job": self.job.dump() if self.job else None,

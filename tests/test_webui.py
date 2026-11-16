@@ -522,6 +522,7 @@ def test_numbered_project_offers_the_local_models_check_under_sorting(editor):
 def test_order_check_job_offers_the_models_order_or_says_why_it_cannot(tmp_path):
     ep, ed = split_editor(tmp_path)
     j = finish(ed, ed.check_order())                 # conftest: no local model
+    assert ed.state()["aiUnavailable"] == "ollama not running (ollama serve)"   # the page greys the button
     assert "local AI not available" in j["error"]
     ids = sorted(ed.sources)
     j = finish(ed, ed.check_order(ask=lambda p: json.dumps(ids[::-1])))
