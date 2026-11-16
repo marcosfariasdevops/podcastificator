@@ -59,6 +59,7 @@
   .wb-l, .wb-c, .wb-r { overflow:auto; }
   .wb-l { border-right:1px solid var(--line); padding:16px 10px; }
   .wb-l .lbl { padding-left:8px; }
+  .wb-l .sort { padding-left:8px; margin:0 0 10px; } .wb-l .sort select { flex:1; min-width:0; }
   .wb-r { border-left:1px solid var(--line); padding:20px 18px 40px; }
   .wb-c { padding:0 40px 120px; }
 
@@ -509,10 +510,10 @@ function render() {
     <header class="wb-top">${location.pathname.startsWith("/p/") ? `<a class="quiet" href="/" title="Every project">← Projects</a>` : ""}<h1>${esc(S.title)}</h1>${S.outdated ? `
       <span class="stale" title="The format changed since some clips were prepared, so they play as prepared before. Prepare again to redo them.">Older prepare</span>` : ''}
       <span class="state ${dirty() ? 'dirty' : ''}">${running() ? `${VERB[S.job.kind]}…` : dirty() ? 'Unsaved changes' : 'Saved to edit.md'}</span><span class="sp"></span>
-      <div class="acts">${sortSelect()}
+      <div class="acts">
         <button id="undo" class="quiet" ${S.undo.length ? '' : 'disabled'} title="Ctrl+Z">Undo</button>
         <button id="mdb" class="quiet" title="Show the edit.md that Save writes">edit.md</button>${primary()}</div></header>
-    <nav class="wb-l" aria-label="Running order"><p class="lbl">Running order</p>${S.order.map(cid => { const c = S.clips[cid], drop = S.dropped.has(cid);
+    <nav class="wb-l" aria-label="Running order"><p class="lbl">Running order</p>${sortSelect()}${S.order.map(cid => { const c = S.clips[cid], drop = S.dropped.has(cid);
       return `<section class="row ${drop ? 'off' : ''} ${cid === cur ? 'cur' : ''}" data-cid="${cid}" data-goto="${cid}" style="--spk:${spkVar(c.speaker)}">
         <span class="grip" draggable="true" data-cid="${cid}" title="Drag to move this clip">⠿</span><span class="row-n"><b>${esc(cid)}</b><span>${esc(c.speaker)}</span></span>
         <span class="row-t">${drop ? 'dropped' : fmt(kept(cid))}${!drop && speedOf(cid) ? ` ${xs(speedOf(cid))}` : ''}</span><span class="row-bar"><i style="width:${drop ? 100 : 100 * kept(cid) / (c.duration || 1)}%"></i></span></section>`; }).join('')}</nav>
