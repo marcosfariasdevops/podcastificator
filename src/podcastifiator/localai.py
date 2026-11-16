@@ -35,6 +35,33 @@ def first_run(confirm, log=print, run=subprocess.run) -> None:
     log(f"Local AI ready: {contentorder.MODEL} via Ollama.")
 
 
+NOT_RUNNING = "ollama not running (ollama serve)"
+
+
+def startable(reason: str | None) -> bool:
+    """True when the only thing missing is a running Ollama, which ensure() can start."""
+    return reason == NOT_RUNNING and bool(shutil.which("ollama"))
+
+
+def serve(log=print) -> None:
+    log("Starting ollama serve...")
+    subprocess.Popen(["ollama", "serve"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    for _ in range(30):
+        time.sleep(1)
+        if contentorder.llm_unavailable() != NOT_RUNNING:
+            return
+    raise RuntimeError("ollama serve did not start")
+
+
+def ensure(log=print) -> str | None:
+    """Why the local AI cannot run, after starting Ollama when it is installed but not running; None when ready."""
+    reason = contentorder.llm_unavailable()
+    if startable(reason):
+        serve(log)
+        reason = contentorder.llm_unavailable()
+    return reason
+
+
 def install(log=print, run=subprocess.run) -> None:
     if not shutil.which("ollama"):
         log("Installing Ollama...")
@@ -42,15 +69,8 @@ def install(log=print, run=subprocess.run) -> None:
             run(["sudo", "dnf", "install", "-y", "ollama"], check=True)
         else:
             run(["sh", "-c", "curl -fsSL https://ollama.com/install.sh | sh"], check=True)
-    if contentorder.llm_unavailable() == "ollama not running (ollama serve)":
-        log("Starting ollama serve...")
-        subprocess.Popen(["ollama", "serve"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-        for _ in range(30):
-            time.sleep(1)
-            if contentorder.llm_unavailable() != "ollama not running (ollama serve)":
-                break
-        else:
-            raise RuntimeError("ollama serve did not start")
+    if contentorder.llm_unavailable() == NOT_RUNNING:
+        serve(log)
     if contentorder.llm_unavailable():
         log(f"Downloading {contentorder.MODEL}...")
         run(["ollama", "pull", contentorder.MODEL], check=True)

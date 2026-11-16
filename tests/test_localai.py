@@ -43,3 +43,14 @@ def test_start_reruns_setup_in_background(monkeypatch, tmp_path):
             break
         time.sleep(0.02)
     assert "installed" in localai.status()["log"] and localai.MARKER.read_text() == "yes\n"
+
+
+def test_ensure_starts_an_installed_but_stopped_ollama(monkeypatch):
+    state = {"reason": localai.NOT_RUNNING}
+    monkeypatch.setattr(localai.contentorder, "llm_unavailable", lambda: state["reason"])
+    monkeypatch.setattr(localai, "serve", lambda log: state.update(reason=None))
+    monkeypatch.setattr(localai.shutil, "which", lambda name: None)
+    assert localai.ensure(lambda m: None) == localai.NOT_RUNNING     # not installed: nothing to start
+    monkeypatch.setattr(localai.shutil, "which", lambda name: "/usr/bin/ollama")
+    assert localai.startable(localai.NOT_RUNNING) and not localai.startable("model not pulled")
+    assert localai.ensure(lambda m: None) is None
