@@ -5,6 +5,7 @@ The answer is kept in ~/.config/podcastifiator/local-ai. The web UI's Settings v
 
 from __future__ import annotations
 
+import atexit
 import os
 import shutil
 import subprocess
@@ -43,13 +44,26 @@ def startable(reason: str | None) -> bool:
     return reason == NOT_RUNNING and bool(shutil.which("ollama"))
 
 
+PROC: subprocess.Popen | None = None   # our own `ollama serve`, stopped by stop() and when podcastifiator exits
+
+
+def _env() -> dict:
+    """Points `ollama` at our instance (contentorder.OLLAMA), not a systemd or hand-started one on 11434."""
+    return {**os.environ, "OLLAMA_HOST": contentorder.OLLAMA.split("://")[-1]}
+
+
 def serve(log=print) -> None:
+    global PROC
     log("Starting ollama serve...")
-    subprocess.Popen(["ollama", "serve"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    PROC = subprocess.Popen(["ollama", "serve"], env=_env(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                            start_new_session=True)   # own session: Ctrl+C reaches podcastifiator, which then stops it
     for _ in range(30):
         time.sleep(1)
+        if PROC.poll() is not None:
+            raise RuntimeError(f"ollama serve exited with {PROC.returncode}")
         if contentorder.llm_unavailable() != NOT_RUNNING:
             return
+    stop()
     raise RuntimeError("ollama serve did not start")
 
 
@@ -63,11 +77,17 @@ def ensure(log=print) -> str | None:
 
 
 def stop() -> None:
-    """Stop an `ollama serve` started by hand or by serve(); a systemd-run /usr/bin/ollama is left alone."""
-    try:
-        subprocess.run(["pkill", "-f", "^ollama serve"], check=False)
-    except OSError:   # no pkill: nothing to stop with
-        pass
+    """Stop our `ollama serve`, if it runs; any other Ollama on the machine is left alone."""
+    if PROC is not None and PROC.poll() is None:
+        PROC.terminate()
+        try:
+            PROC.wait(10)
+        except subprocess.TimeoutExpired:
+            PROC.kill()
+            PROC.wait()
+
+
+atexit.register(stop)
 
 
 def install(log=print, run=subprocess.run) -> None:
@@ -81,7 +101,7 @@ def install(log=print, run=subprocess.run) -> None:
         serve(log)
     if contentorder.llm_unavailable():
         log(f"Downloading {contentorder.MODEL}...")
-        run(["ollama", "pull", contentorder.MODEL], check=True)
+        run(["ollama", "pull", contentorder.MODEL], check=True, env=_env())
 
 
 def _save(answer: str) -> None:

@@ -1,8 +1,9 @@
 """Propose a play order from the clips' transcripts.
 
 A heuristic (greetings first, goodbyes last, speakers alternating) always runs. When a local Ollama server
-(`sudo dnf install ollama`, `ollama serve`, `ollama pull llama3.2:3b`) has the model, it also proposes an order.
-The transcripts go only to that server (OLLAMA_HOST, default localhost); PODCASTIFIATOR_LLM picks the model.
+(`sudo dnf install ollama`, `ollama pull llama3.2:3b`) has the model, it also proposes an order.
+The transcripts go only to that server: podcastifiator's own `ollama serve` on 127.0.0.1:11435 (see localai), or
+PODCASTIFIATOR_OLLAMA; PODCASTIFIATOR_LLM picks the model.
 Each Proposal says why a method could not run. Pure apart from the injectable `ask` seam.
 """
 
@@ -18,7 +19,7 @@ from dataclasses import dataclass, field
 from .autocut import norm
 
 MODEL = os.environ.get("PODCASTIFIATOR_LLM", "llama3.2:3b")
-OLLAMA = os.environ.get("OLLAMA_HOST", "http://localhost:11434")
+OLLAMA = os.environ.get("PODCASTIFIATOR_OLLAMA", "http://127.0.0.1:11435")   # not 11434: our own instance
 
 GREETING = [re.compile(p) for p in (r"\bbom dia\b", r"\bboa (tarde|noite)\b", r"\bola\b", r"\boi\b", r"\bbem[- ]vindo")]
 GOODBYE = [
