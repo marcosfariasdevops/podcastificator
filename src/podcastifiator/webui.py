@@ -32,10 +32,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote, unquote
 
-from . import audio, autocut, autoorder, contentorder, editdoc, localai, split
+import yaml
+
+from . import audio, autocut, autoorder, config, contentorder, editdoc, localai, split
 from .clips import AUDIO_EXT, clip_key
 from .episode import Episode, cut_list, read_score, renders
-from .config import FORMATS_DIR, EditSettings, load_format
+from .config import EditSettings, Format, load_format
 from .cutlist import Source, plan, word_times
 from .editdoc import Selection
 from .prepared import StaleClip
@@ -44,6 +46,10 @@ PAGE = Path(__file__).with_name("webui.html")
 HOME = Path(__file__).with_name("projects.html")
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")   # a project folder or format name: no path, no dotfile
 UPLOADS = ".upload"
+# Format settings the home page's New project form sets, as "section.key": type. The rest come from the base format.
+FORMAT_FIELDS = {"language": str, "vocabulary": str, "max_duration": float, "edit.gap": float, "edit.max_pause": float,
+                 "edit.pad": float, "edit.max_speedup": float, "output.format": str, "output.bitrate": str,
+                 "output.loudness": float}
 OUT_TYPES = {".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".wav": "audio/wav", ".md": "text/plain; charset=utf-8"}
 
 
@@ -473,7 +479,8 @@ class Workspace:
     def projects(self) -> dict:
         dirs = [d for d in self.root.iterdir() if (d / "episode.yaml").is_file()] if self.root.is_dir() else []
         dirs.sort(key=lambda d: (d / "episode.yaml").stat().st_mtime, reverse=True)
-        return {"formats": [{"name": f.stem, "label": load_format(f).name} for f in sorted(FORMATS_DIR.glob("*.yaml"))],
+        fmts = [load_format(f) for f in sorted(config.FORMATS_DIR.glob("*.yaml"))]
+        return {"formats": [{"name": f.path.stem, "label": f.name, "settings": _settings(f)} for f in fmts],
                 "projects": [self.summary(d.name) for d in dirs]}
 
     def summary(self, name: str) -> dict:
@@ -502,16 +509,47 @@ class Workspace:
     def create(self, title: str, fmt: str, day: str = "") -> dict:
         """A new, empty project named after its title and date (YYYY-MM-DD, default today), kept in episode.yaml.
         Raises ValueError for a format not in formats/ or a bad date."""
-        if not (FORMATS_DIR / f"{fmt}.yaml").is_file() or not NAME.fullmatch(fmt):
+        if not NAME.fullmatch(fmt) or not (config.FORMATS_DIR / f"{fmt}.yaml").is_file():
             raise ValueError(f"no format {fmt!r}")
         d = date.fromisoformat(day) if day else date.today()
-        base = re.sub(r"[^a-z0-9]+", "-", unicodedata.normalize("NFKD", title).encode("ascii", "ignore").decode().lower())
-        base = f"{base.strip('-')[:60].strip('-') or fmt}-{d:%d-%m-%Y}"
+        base = f"{_slug(title) or fmt}-{d:%d-%m-%Y}"
         name = next(n for i in range(1, 1000) if not (self.root / (n := base if i == 1 else f"{base}-{i}")).exists())
         ep = Episode.create(self.root / name, fmt, [], title.strip() or None)
         ep.meta["date"] = d.isoformat()
         ep.save_meta()
         return self.summary(name)
+
+    def create_format(self, body: dict) -> dict:
+        """A new show format (what the page calls a project) in formats/: `base`'s YAML (another format, or none for
+        the defaults) with `name` and the FORMAT_FIELDS in body over it. An empty max_duration means no limit.
+        Raises ValueError for a taken name or a value the format would not load with; then nothing is written."""
+        label = str(body.get("name") or "").strip()
+        stem, base = _slug(label), str(body.get("base") or "")
+        if not stem:
+            raise ValueError("give the project a name")
+        dst = config.FORMATS_DIR / f"{stem}.yaml"
+        if dst.exists() or label in (load_format(f).name for f in config.FORMATS_DIR.glob("*.yaml")):
+            raise ValueError(f"there is already a project named {label!r}")
+        if base and (not NAME.fullmatch(base) or not (config.FORMATS_DIR / f"{base}.yaml").is_file()):
+            raise ValueError(f"no format {base!r}")
+        d = yaml.safe_load((config.FORMATS_DIR / f"{base}.yaml").read_text()) if base else {}
+        d["name"] = label
+        for key, typ in FORMAT_FIELDS.items():
+            if key not in body:
+                continue
+            v = str(body[key]).strip()
+            if not v and key not in ("vocabulary", "max_duration"):
+                raise ValueError(f"{key} cannot be empty")
+            v = None if key == "max_duration" and not v else typ(v)   # a bad number raises ValueError
+            *sect, k = key.split(".")
+            (d.setdefault(sect[0], {}) if sect else d)[k] = v
+        dst.write_text(yaml.safe_dump(d, allow_unicode=True, sort_keys=False))
+        try:
+            fmt = load_format(dst)
+        except Exception:
+            dst.unlink()
+            raise
+        return {"name": stem, "label": fmt.name, "settings": _settings(fmt)}
 
     def upload(self, name: str, filename: str, body, length: int) -> dict:
         """Keep one uploaded file in the project's .upload/ until add_uploads places the batch."""
@@ -576,6 +614,19 @@ class Workspace:
 
         threading.Thread(target=run, daemon=True).start()
         return job.dump()
+
+
+def _slug(text: str) -> str:
+    s = re.sub(r"[^a-z0-9]+", "-", unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode().lower())
+    return s.strip("-")[:60].strip("-")
+
+
+def _settings(f: Format) -> dict:
+    """The FORMAT_FIELDS of a format, to prefill the New project form."""
+    return {"language": f.language, "vocabulary": f.vocabulary, "max_duration": f.max_duration,
+            "edit.gap": f.edit.gap, "edit.max_pause": f.edit.max_pause, "edit.pad": f.edit.pad,
+            "edit.max_speedup": f.edit.max_speedup, "output.format": f.output.format,
+            "output.bitrate": f.output.bitrate, "output.loudness": f.output.loudness}
 
 
 DMY = re.compile(r"(\d{1,2})[/-](\d{1,2})[/-](\d{4})")
@@ -743,6 +794,8 @@ def _handler(editor: Editor | None = None, ws: Workspace | None = None):
                 if ws is not None:
                     if path == "/api/local-ai":
                         return self._json(localai.start())
+                    if path == "/api/formats":
+                        return self._json(ws.create_format(body))
                     if path == "/api/projects":
                         return self._json(ws.create(str(body.get("title") or ""), str(body.get("format") or ""), str(body.get("date") or "")))
                     if m := re.fullmatch(r"/api/projects/([^/]+)/(audio|prepare|export)", path):

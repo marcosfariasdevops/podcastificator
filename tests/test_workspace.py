@@ -172,3 +172,34 @@ def test_date_falls_back_to_the_title_then_the_folder_name(web):
     dates = {p["name"]: p["date"] for p in call("/api/projects")[1]["projects"]}
     assert dates["a"] == "2026-11-17" and dates["bdc-dignidade-16-11-2026"] == "2026-11-16"
     assert dates["c"] == time.strftime("%Y-%m-%d")   # an impossible date reads as the day it was made
+
+
+def test_new_project_writes_a_format_from_a_base_and_the_form(web, tmp_path, monkeypatch):
+    import shutil
+    from podcastifiator import config
+    fmts = tmp_path / "formats"
+    shutil.copytree(config.FORMATS_DIR, fmts)
+    monkeypatch.setattr(config, "FORMATS_DIR", fmts)
+    call, ws, tmp = web
+    base = next(f for f in call("/api/projects")[1]["formats"] if f["name"] == "bom-dia-cuite")
+    assert base["settings"]["max_duration"] == 720 and base["settings"]["output.format"] == "mp3"
+
+    form = {"name": "Entrevistas da Semana", "base": "bom-dia-cuite", "max_duration": "1800", "edit.gap": "0.5",
+            "output.format": "m4a", "vocabulary": "Cuité, rádio"}
+    code, f = call("/api/formats", form)
+    assert code == 200 and f["name"] == "entrevistas-da-semana" and f["label"] == "Entrevistas da Semana"
+    fmt = config.load_format("entrevistas-da-semana")
+    assert fmt.max_duration == 1800 and fmt.edit.gap == 0.5 and fmt.output.format == "m4a"
+    assert fmt.chains == config.load_format("bom-dia-cuite").chains   # the rest comes from the base
+    assert "Entrevistas da Semana" in [x["label"] for x in call("/api/projects")[1]["formats"]]
+    code, p = call("/api/projects", {"title": "Prefeito", "format": "entrevistas-da-semana", "date": "2026-11-20"})
+    assert code == 200 and p["format"] == "Entrevistas da Semana"
+
+    assert call("/api/formats", form)[0] == 400                                       # name taken
+    assert call("/api/formats", {"name": "X", "output.format": "ogg"})[0] == 400       # the format would not load
+    assert call("/api/formats", {"name": "Y", "edit.gap": "abc"})[0] == 400
+    assert call("/api/formats", {"name": "Z", "base": "../x"})[0] == 400
+    assert call("/api/formats", {"name": " "})[0] == 400
+    assert sorted(f.stem for f in fmts.glob("*.yaml")) == ["bom-dia-cuite", "entrevistas-da-semana"]
+    code, f = call("/api/formats", {"name": "Bare", "max_duration": ""})                # no base: the defaults
+    assert code == 200 and config.load_format("bare").max_duration is None
