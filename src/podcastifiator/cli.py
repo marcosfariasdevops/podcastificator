@@ -7,7 +7,7 @@ from rich.console import Console
 
 from .config import FORMATS_DIR, load_format
 from .editdoc import mmss
-from . import audio, autoorder
+from . import audio, autoorder, localai
 from .episode import Episode, expand_sources
 from .prepared import StaleClip
 from .split import free_numbers, gaps, pauses, piece_count, plan, seconds, sub_ids
@@ -212,6 +212,7 @@ def split(
 
 def main():
     """Expected failures (a stale clip, a broken edit.md or format, a file in the way) print one red line."""
+    localai.first_run(typer.confirm, con.print)
     try:
         app()
     except (ValueError, FileNotFoundError, FileExistsError, StaleClip) as e:

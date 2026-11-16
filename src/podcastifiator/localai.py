@@ -1,0 +1,89 @@
+"""First run: ask once whether to set up the local AI (Ollama + contentorder.MODEL) and install it on yes.
+
+The answer is kept in ~/.config/podcastifiator/local-ai. The web UI's Settings view runs the setup again (start()).
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+from . import contentorder
+
+MARKER = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "podcastifiator" / "local-ai"
+
+
+def first_run(confirm, log=print, run=subprocess.run) -> None:
+    """Ask on an interactive first run; on yes install Ollama, start it and pull the model."""
+    if MARKER.exists() or not sys.stdin.isatty():
+        return
+    if not confirm(f"Use the local AI features? This installs Ollama and the {contentorder.MODEL} model (~2 GB)."):
+        _save("no")
+        log("Skipped. Turn it on later in Settings (podcastifiator web).")
+        return
+    try:
+        install(log, run)
+    except (OSError, subprocess.CalledProcessError, RuntimeError) as e:
+        log(f"Local AI setup failed ({e}); you will be asked again next run.")
+        return
+    _save("yes")
+    log(f"Local AI ready: {contentorder.MODEL} via Ollama.")
+
+
+def install(log=print, run=subprocess.run) -> None:
+    if not shutil.which("ollama"):
+        log("Installing Ollama...")
+        if shutil.which("dnf"):
+            run(["sudo", "dnf", "install", "-y", "ollama"], check=True)
+        else:
+            run(["sh", "-c", "curl -fsSL https://ollama.com/install.sh | sh"], check=True)
+    if contentorder.llm_unavailable() == "ollama not running (ollama serve)":
+        log("Starting ollama serve...")
+        subprocess.Popen(["ollama", "serve"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        for _ in range(30):
+            time.sleep(1)
+            if contentorder.llm_unavailable() != "ollama not running (ollama serve)":
+                break
+        else:
+            raise RuntimeError("ollama serve did not start")
+    if contentorder.llm_unavailable():
+        log(f"Downloading {contentorder.MODEL}...")
+        run(["ollama", "pull", contentorder.MODEL], check=True)
+
+
+def _save(answer: str) -> None:
+    MARKER.parent.mkdir(parents=True, exist_ok=True)
+    MARKER.write_text(answer + "\n")
+
+
+JOB: dict = {"running": False, "log": [], "error": ""}   # the one web-started setup
+
+
+def status() -> dict:
+    reason = contentorder.llm_unavailable()
+    return {"model": contentorder.MODEL, "answer": MARKER.read_text().strip() if MARKER.exists() else None,
+            "ready": reason is None, "reason": reason, **JOB, "log": list(JOB["log"])}
+
+
+def start() -> dict:
+    """Run the setup in a thread; a second call while it runs does nothing."""
+    if not JOB["running"]:
+        JOB.update(running=True, log=["sudo may ask for your password in the terminal running podcastifiator web."], error="")
+
+        def run():
+            try:
+                install(JOB["log"].append)
+                _save("yes")
+                JOB["log"].append("Done.")
+            except (OSError, subprocess.CalledProcessError, RuntimeError) as e:
+                JOB["error"] = str(e)
+            finally:
+                JOB["running"] = False
+
+        threading.Thread(target=run, daemon=True).start()
+    return status()

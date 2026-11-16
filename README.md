@@ -15,6 +15,10 @@ uv sync            # Python deps + a bundled static ffmpeg (no system install ne
 sudo dnf install ollama && ollama serve & ollama pull llama3.2:3b   # optional: a local model that orders clips
 ```
 
+On the first interactive run, `podcastifiator` asks whether to use the local AI features and, on yes,
+installs Ollama (dnf, or the official script elsewhere), starts it and pulls `llama3.2:3b`. To run that setup again, open **Settings** in
+`podcastifiator web`.
+
 The first `prepare` downloads the Whisper model (~500 MB for `small`). Everything runs on CPU.
 
 ## Making an episode

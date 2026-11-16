@@ -32,7 +32,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote, unquote
 
-from . import audio, autocut, autoorder, contentorder, editdoc, split
+from . import audio, autocut, autoorder, contentorder, editdoc, localai, split
 from .clips import AUDIO_EXT, clip_key
 from .episode import Episode, cut_list, read_score, renders
 from .config import FORMATS_DIR, EditSettings, load_format
@@ -630,6 +630,8 @@ def _handler(editor: Editor | None = None, ws: Workspace | None = None):
                         return self._send(200, HOME.read_bytes(), "text/html; charset=utf-8")
                     if path == "/api/projects":
                         return self._json(ws.projects())
+                    if path == "/api/local-ai":
+                        return self._json(localai.status())
                     if m := re.fullmatch(r"/api/projects/([^/]+)", path):
                         return self._json(ws.summary(unquote(m[1])))
                     m = re.fullmatch(r"/p/([^/]+)(/.*)?", path)
@@ -696,6 +698,8 @@ def _handler(editor: Editor | None = None, ws: Workspace | None = None):
                     return self._json(ws.upload(unquote(m[1]), unquote(self.headers.get("X-Filename", "")), self.rfile, length))
                 body = json.loads(self.rfile.read(length) or "{}")
                 if ws is not None:
+                    if path == "/api/local-ai":
+                        return self._json(localai.start())
                     if path == "/api/projects":
                         return self._json(ws.create(str(body.get("title") or ""), str(body.get("format") or "")))
                     if m := re.fullmatch(r"/api/projects/([^/]+)/(audio|prepare|export)", path):

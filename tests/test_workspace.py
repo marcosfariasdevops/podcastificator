@@ -139,3 +139,21 @@ def test_a_render_maps_each_played_word_to_its_time(web):
     assert code == 200 and [w[2:] for w in tl] == [["001", 0], ["002", 0]]
     assert 0 <= tl[0][0] < tl[0][1] < tl[1][0] < tl[1][1]
     assert call(f"/p/{name}/api/timeline/nope.mp3")[0] == 404
+
+
+def test_local_ai_settings_api(web, monkeypatch):
+    from podcastifiator import localai
+    call, _, tmp_path = web
+    monkeypatch.setattr(localai, "MARKER", tmp_path / "local-ai")
+    monkeypatch.setattr(localai.contentorder, "llm_unavailable", lambda: "model not pulled")
+    started = []
+    monkeypatch.setattr(localai, "install", lambda log: started.append(1))
+    code, s = call("/api/local-ai")
+    assert code == 200 and s["reason"] == "model not pulled" and s["answer"] is None
+    code, s = call("/api/local-ai", {})
+    assert code == 200 and s["running"]
+    for _ in range(100):   # let the thread write MARKER before monkeypatch restores it
+        if not localai.JOB["running"]:
+            break
+        time.sleep(0.02)
+    assert started and localai.MARKER.read_text() == "yes\n"
