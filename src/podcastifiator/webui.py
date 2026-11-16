@@ -68,7 +68,7 @@ class Busy(RuntimeError):
 @dataclass
 class Job:
     id: int
-    kind: str                           # render | check | prepare | retakes
+    kind: str                           # render | check | prepare | retakes | fitcuts
     log: list[str] = field(default_factory=list)
     result: dict | None = None
     error: str | None = None
@@ -368,6 +368,23 @@ class Editor:
                     notes.append(f"{cid}: not checked ({e})")
             return {"proposals": [c.dump() for c in cuts], "notes": notes}
         return self._ai("retakes", work, ask)
+
+    def fit_cuts(self, sel: Selection, ask=None) -> dict:
+        """Start the local model's picks of whole lines to cut so the edit fits max_duration. Proposals only."""
+        if not self.max_duration:
+            raise ValueError("this format has no max_duration")
+        over = self.preview(sel)["duration"] - self.max_duration
+        if over <= 0:
+            raise ValueError("the edit already fits max_duration")
+
+        def work(log, ask):
+            log(f"asking {contentorder.MODEL} for {over:.0f}s of cuts")
+            clips = [(cid, self.sources[cid].words, set(range(len(self.sources[cid].words))) - sel.cut.get(cid, set()))
+                     for cid in sel.order if cid not in sel.dropped]
+            cuts, saved = aiassist.fit_cuts(clips, over, ask)
+            notes = [f"the AI's cuts save {saved:.0f}s of the {over:.0f}s over; Speed up to fit or cut more by hand"] if saved < over else []
+            return {"proposals": [c.dump() for c in cuts], "notes": notes, "over": over}
+        return self._ai("fitcuts", work, ask)
 
     def check_order(self, ask=None) -> dict:
         """Start the local model's order check (see Episode.check_order): notes when it disagrees with the
@@ -853,6 +870,8 @@ def _handler(editor: Editor | None = None, ws: Workspace | None = None):
                     return self._json(editor.prepare(str(body.get("version", "")), bool(body.get("rebuild")),
                                                      bool(body.get("resetEdit")), None if vocab is None else str(vocab)))
                 sel = _load(body, editor.sources)
+                if self.path == "/api/fit-cuts":
+                    return self._json(editor.fit_cuts(sel))
                 if self.path == "/api/retakes":
                     return self._json(editor.retakes(sel))
                 if self.path == "/api/preview":

@@ -132,6 +132,8 @@ outro and the gaps between clips stay as they are. A note lists each clip sped u
 `max_speedup` is not enough, the OVER note says so: then cut more. With the toggle on, the web editor's length, the running order (`×1.08` by
 each clip sped up) and `render --dry-run --speed-to-fit` show the fitted length, and `check` times its findings in the sped-up render.
 
+When over the limit the web editor also offers **Suggest cuts to fit**: the local model's whole-line cuts (least essential first, adding up to the overage) as proposals to accept. With both on, the cuts shorten the edit and the speed-up covers the rest.
+
 #### Score
 
 `render` and `check` also score the render 0–100, kept beside it as `out/<name>-vN.score.json` and shown on each
@@ -217,7 +219,7 @@ Files without numbers: see "Files without numbers".
 | `clips.py` | find raw files, parse `NNN[.n]_Speaker`, order, flag gaps and identical copies |
 | `autoorder.py` | order and name raw files with no number: clues, speaker_rules, alternation; the auto_order record |
 | `contentorder.py` | propose a play order from transcripts: heuristic, optional local model |
-| `aiassist.py` | the local model's suggestions on an edit: retakes to cut (more in later features) |
+| `aiassist.py` | the local model's suggestions on an edit: retakes to cut, cuts to fit max_duration (more in later features) |
 | `audio.py` | all ffmpeg calls: enhance chain, decode, loudness measurement, two-pass master |
 | `transcribe.py` | the transcriber interface and its faster-whisper adapter |
 | `prepared.py` | the `work/` cache: enhanced WAV, transcript and per-clip check results, rebuilt when its inputs change |

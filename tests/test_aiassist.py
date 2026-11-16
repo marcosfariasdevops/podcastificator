@@ -30,3 +30,13 @@ def test_retakes_without_kept_words_does_not_ask():
     def ask(p):
         raise AssertionError("asked")
     assert aiassist.retakes("001", words("a b"), set(), ask) == []
+
+
+def test_fit_cuts_takes_lines_in_the_models_order_until_the_overage_is_covered():
+    w, seen = words("a b c d e f", line_every=2), []
+    cuts, secs = aiassist.fit_cuts([("001", w, set(range(6)))], 1.0, ask=lambda p: seen.append(p) or "[3, 1, 2]")
+    assert cuts == [Cut("001", (4, 5), "1s"), Cut("001", (0, 1), "1s")] and secs == pytest.approx(1.8)
+    assert "1 seconds longer" in seen[0] and "3. (1s) e f" in seen[0]
+    assert aiassist.fit_cuts([("001", w, set(range(6)))], 1.0, ask=lambda p: "[99, true]") == ([], 0)
+    with pytest.raises(Unavailable):
+        aiassist.fit_cuts([("001", w, set(range(6)))], 1.0, ask=lambda p: "no")

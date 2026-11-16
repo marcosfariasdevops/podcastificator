@@ -556,3 +556,23 @@ def test_retakes_over_http_and_page(tmp_path):
         srv.shutdown()
     page = webui.PAGE.read_text()
     assert all(x in page for x in ("data-ai-retakes", "data-accept-all", "function propsPanel"))
+
+
+def test_fit_cuts_job_proposes_without_writing(tmp_path):
+    ep, ed = split_editor(tmp_path)
+    sel = ed._selection(ed._text())
+    ed.max_duration = None
+    with pytest.raises(ValueError):
+        ed.fit_cuts(sel)
+    ed.max_duration = 10_000
+    with pytest.raises(ValueError, match="already fits"):
+        ed.fit_cuts(sel)
+    ed.max_duration = 1
+    assert "local AI not available" in finish(ed, ed.fit_cuts(sel))["error"]
+    before = ep.edit_md.read_bytes()
+    j = finish(ed, ed.fit_cuts(sel, ask=lambda p: "[1]"))
+    r = j["result"]
+    assert j["error"] is None and len(r["proposals"]) == 1 and r["over"] > 0
+    assert ep.edit_md.read_bytes() == before
+    page = webui.PAGE.read_text()
+    assert "data-ai-fit" in page and "function fitCuts" in page

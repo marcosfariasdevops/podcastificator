@@ -459,7 +459,7 @@ function aiButton(attr, label, kind, busyLabel, title) {
   if (!S.canRun) return '';
   return `<button class="quiet ai" ${attr} ${running() || S.aiUnavailable ? 'disabled' : ''} title="${esc(title)}">${running() && S.job.kind === kind ? busyLabel : label}</button>`;
 }
-const PROPS_TITLE = { retakes:'Retakes and production talk the AI would cut' };
+const PROPS_TITLE = { retakes:'Retakes and production talk the AI would cut', fitcuts:'Cuts the AI would make to fit max duration' };
 function propsPanel() {
   const it = S.props?.items; if (!it?.length) return '';
   return `<div class="props job warn"><div class="job-top"><strong>${esc(PROPS_TITLE[S.props.kind])}</strong><button class="quiet" data-accept-all>Cut all ${it.length}</button><button class="quiet" data-props-x style="margin-left:0">Dismiss</button></div>
@@ -500,6 +500,11 @@ function editNotes(p) {   // what the edit itself still has: kept fillers, hand 
 }
 const canFit = () => S.max && S.maxSpeedup > 1 && (S.preview?.natural ?? 0) > S.max;   // over the limit as recorded: offer the toggle
 const speedOn = () => S.speed && canFit();
+const overRecorded = p => S.max && (p?.natural ?? 0) > S.max;
+function fitCuts(p) {
+  if (!overRecorded(p)) return '';
+  return `<div class="fitcuts">${aiButton('data-ai-fit', 'Suggest cuts to fit', 'fitcuts', 'Picking cuts…', `Ask the local AI for whole lines to cut, least essential first, adding up to the ${fmt(p.natural - S.max)} over. Nothing is cut until you accept; works with Speed up to fit`)}${S.canRun && S.aiUnavailable ? aiOff() : ''}</div>`;
+}
 function fitToggle(p) {   // speed to fit, off until the user turns it on
   if (!canFit()) return '';
   const n = Object.keys(p.speeds ?? {}).length;
@@ -510,7 +515,7 @@ function fitToggle(p) {   // speed to fit, off until the user turns it on
 function steps(p, d) {
   const r = S.renders[0], s = r?.score, notes = editNotes(p), over = S.max && d > S.max, f = findings(r), busy = running() ? 'disabled' : '';
   const toIss = n => n ? `<button class="quiet" data-rtab="iss">${n} to look at →</button>` : '';   // the lists live in the Issues tab
-  const sub = fitToggle(p);
+  const sub = fitToggle(p) + fitCuts(p);
   const list = [
     { t:'Prepare', st:'done', p:`${S.order.length} clips enhanced and transcribed`,
       go:S.canRun ? `<button id="ppb" ${busy} title="Enhance and transcribe clips that are out of date; set the vocabulary">Prepare again…</button>` : '' },
@@ -603,7 +608,7 @@ function goClip(cid) {   // scroll the transcript so the clip starts under the t
 
 // ---- jobs: render, check and prepare run on the server one at a time; the page polls until each ends ----
 const running = () => !!S.job && !S.job.done;
-const VERB = { render:'Rendering', fix:'Fixing', check:'Checking', prepare:'Preparing', order:'Checking the order with AI', retakes:'Finding retakes with AI' };
+const VERB = { render:'Rendering', fix:'Fixing', check:'Checking', prepare:'Preparing', order:'Checking the order with AI', retakes:'Finding retakes with AI', fitcuts:'Picking cuts to fit with AI' };
 function renderButton(id, cls = '') {
   const why = running() ? `${VERB[S.job.kind]}…` : dirty() ? 'Save first: render plays edit.md as saved' : 'Write the next version into out/';
   return `<button id="${id}" class="${cls}" data-render ${dirty() || running() ? 'disabled' : ''} title="${esc(why)}">${
@@ -611,7 +616,7 @@ function renderButton(id, cls = '') {
 }
 function jobBody(j) {
   const r = j.result;
-  if (j.error) return { cls:'err', head:`${{ render:'Render', fix:'Fix', check:'Check', prepare:'Prepare', order:'Order check', retakes:'Find retakes' }[j.kind]} failed`, msg:j.error, notes:[] };
+  if (j.error) return { cls:'err', head:`${{ render:'Render', fix:'Fix', check:'Check', prepare:'Prepare', order:'Order check', retakes:'Find retakes', fitcuts:'Suggest cuts to fit' }[j.kind]} failed`, msg:j.error, notes:[] };
   if (r?.proposals) return { cls:r.notes.length ? 'warn' : '', head:r.proposals.length ? `The AI suggests ${r.proposals.length} cut${r.proposals.length > 1 ? 's' : ''}: accept them below` : 'The AI found nothing to cut', msg:'', notes:r.notes };
   if (j.kind === 'order') return { cls:r.notes.length ? 'warn' : '', head:r.notes.length ? 'The AI suggests another order' : 'Order check: the AI agrees with the numbering',
     msg:'', notes:r.notes };
@@ -1083,6 +1088,7 @@ document.addEventListener('click', e => {
   if (t.dataset.check) checkNow(t.dataset.check);
   if (t.dataset.fix) fixNow(t.dataset.fix);
   if (t.dataset.aiOrder !== undefined) startJob('api/order', {});
+  if (t.dataset.aiFit !== undefined) startJob('api/fit-cuts', JSON.parse(body()));
   if (t.dataset.aiRetakes !== undefined) startJob('api/retakes', JSON.parse(body()));
   if (t.dataset.accept !== undefined) acceptProps([+t.dataset.accept]);
   if (t.dataset.acceptAll !== undefined) acceptProps(S.props.items.map((_, k) => k));

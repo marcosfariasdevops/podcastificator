@@ -77,3 +77,30 @@ def retakes(clip_id: str, words: list[Word], keep: set[int], ask) -> list[Cut]:
         seen.add(n)
         out.append(Cut(clip_id, tuple(ls[n - 1]), str(e.get("why") or "") if isinstance(e, dict) else ""))
     return out
+
+
+def fit_cuts(clips: list[tuple[str, list[Word], set[int]]], over: float, ask) -> tuple[list[Cut], float]:
+    """Whole lines to cut, least essential first, until their seconds reach `over`: (cuts, seconds taken)."""
+    # shortcut: one prompt for the whole episode, chunk it if long episodes give poor picks
+    flat = [(cid, idx, words[idx[-1]].end - words[idx[0]].start, " ".join(words[i].text.strip() for i in idx))
+            for cid, words, keep in clips for idx in lines(words, keep)]
+    text = "\n".join(f"{n}. ({s:.0f}s) {t}" for n, (_, _, s, t) in enumerate(flat, 1))
+    got = answer_json(ask(
+        f"This podcast episode is {over:.0f} seconds longer than allowed. Below is its transcript, one numbered "
+        "line per sentence with its length in seconds. Pick whole lines to cut, least essential to the conversation "
+        "first (asides, repetition, digressions); never the greetings at the start or the goodbye at the end. Their "
+        f"seconds must add up to at least {over:.0f}. Answer with a JSON array of line numbers, least essential "
+        f"first, and nothing else.\n\n{text}"))
+    if not isinstance(got, list):
+        raise Unavailable("llm: answer was not a list of lines")
+    out, seen, taken = [], set(), 0.0
+    for n in got:
+        if taken >= over:
+            break
+        if isinstance(n, bool) or not isinstance(n, int) or not 1 <= n <= len(flat) or n in seen:
+            continue
+        seen.add(n)
+        cid, idx, secs, _ = flat[n - 1]
+        out.append(Cut(cid, tuple(idx), f"{secs:.0f}s"))
+        taken += secs
+    return out, taken
