@@ -257,9 +257,12 @@ def test_state_offers_sorting_orders_and_greyed_reasons(editor):
     assert by["claude"]["reason"] == "no API key"
 
 
-def test_state_without_auto_order_has_no_sorting_and_no_badges(editor):
+def test_state_without_auto_order_offers_numbering_and_content_sorting_and_no_badges(editor):
     s = editor.state()
-    assert s["sorting"] is None and s["provenance"] == {}
+    by = {o["method"]: o["order"] for o in s["sorting"]["options"]}
+    ids = sorted(editor.sources)
+    assert list(by) == ["received", "heuristic"] and by["received"] == ids and sorted(by["heuristic"]) == ids
+    assert s["provenance"] == {}
 
 
 def test_an_order_that_no_longer_fits_the_clips_is_greyed(editor):
