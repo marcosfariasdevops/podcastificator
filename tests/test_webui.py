@@ -517,3 +517,14 @@ def test_numbered_project_offers_the_local_models_check_under_sorting(editor):
     editor.auto = ao.AutoOrder(orders={"llm": ids[::-1]})
     by = {o["method"]: o["order"] for o in editor.state()["sorting"]["options"]}
     assert list(by) == ["received", "heuristic", "llm"] and by["llm"] == ids[::-1]
+
+
+def test_order_check_job_offers_the_models_order_or_says_why_it_cannot(tmp_path):
+    ep, ed = split_editor(tmp_path)
+    j = finish(ed, ed.check_order())                 # conftest: no local model
+    assert "local AI not available" in j["error"]
+    ids = sorted(ed.sources)
+    j = finish(ed, ed.check_order(ask=lambda p: json.dumps(ids[::-1])))
+    assert j["error"] is None and any("moved" in n for n in j["result"]["notes"])
+    by = {o["method"]: o["order"] for o in j["result"]["sorting"]["options"]}
+    assert by["llm"] == ids[::-1] and ed.state()["sorting"] == j["result"]["sorting"]
