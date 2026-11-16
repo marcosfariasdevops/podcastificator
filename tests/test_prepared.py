@@ -75,3 +75,26 @@ def test_changed_input_rebuilds_only_what_it_invalidates(setup, change, expect):
     out, log = logs()
     store(tmp, chains, t, vocab).get(clip, build=True, log=log)
     assert [m.split()[0] for m in out] == expect
+
+
+def test_each_chain_keeps_its_own_cache_and_a_stale_clip_can_read_the_last_one(setup):
+    tmp, clip, chains = setup
+    t = FakeTranscriber()
+    store(tmp, chains, t).get(clip, build=True, log=lambda m: None)
+    louder = {"Host": ["volume=2"]}
+    old = PreparedClips(tmp / "work", lambda s: louder[s], t, None, allow_stale=True).get(clip, build=False)
+    assert old.stale and old.words[0].text == " olá"
+    store(tmp, louder, t).get(clip, build=True, log=lambda m: None)
+    out, log = logs()
+    assert not store(tmp, chains, t).get(clip, build=True, log=log).stale and out == []   # back to the first chain
+
+
+def test_a_cache_from_before_keyed_names_moves_to_its_keyed_name(setup):
+    tmp, clip, chains = setup
+    t = FakeTranscriber()
+    p = store(tmp, chains, t).get(clip, build=True, log=lambda m: None)
+    p.wav.replace(tmp / "work" / "001_Host.wav")
+    p.wav.with_suffix(".words.json").replace(tmp / "work" / "001_Host.words.json")
+    out, log = logs()
+    assert store(tmp, chains, t).get(clip, build=True, log=log).wav == p.wav and out == []
+    assert sorted(f.name for f in (tmp / "work").rglob("*")) == sorted([p.wav.parent.name, "001_Host.wav", "001_Host.words.json"])

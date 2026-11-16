@@ -35,6 +35,7 @@ class Episode:
     meta: dict
     fmt: Format
     auto: autoorder.AutoOrder | None = None
+    allow_stale: bool = False   # read a stale clip's older prepare instead of raising StaleClip (see prepared)
 
     raw = property(lambda s: s.root / "raw")
     work = property(lambda s: s.root / "work")
@@ -98,6 +99,10 @@ class Episode:
             return True
         return not self.edit_md.exists()
 
+    def outdated(self, transcriber: Transcriber | None = None) -> bool:
+        """True while some clip is read from an older prepare (allow_stale): `prepare` would bring it up to date."""
+        return any(p.stale for p in self._ready(transcriber))
+
     def save_meta(self) -> None:
         (self.root / "episode.yaml").write_text(yaml.safe_dump(self.meta, allow_unicode=True, sort_keys=False))
 
@@ -129,7 +134,8 @@ class Episode:
         vocab = ", ".join(v for v in (self.fmt.vocabulary, self.meta.get("vocabulary")) if v) or None
         t = self.fmt.transcription
         return PreparedClips(self.work, self.fmt.chain_for,
-                             transcriber or Whisper(self.fmt.language, t.model, t.compute_type), vocab)
+                             transcriber or Whisper(self.fmt.language, t.model, t.compute_type), vocab,
+                             self.allow_stale)
 
     def prepare(self, log=print, rebuild: bool = False, reset_edit: bool = False,
                 transcriber: Transcriber | None = None, ask=None) -> list[str]:

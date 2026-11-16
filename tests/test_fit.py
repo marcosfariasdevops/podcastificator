@@ -6,7 +6,8 @@ import numpy as np
 import pytest
 
 from podcastifiator import audio, check, fix
-from podcastifiator.cutlist import CutList, Piece, fit, syllables
+from podcastifiator.cutlist import CutList, Piece, Source, fit, syllables, word_times
+from podcastifiator.transcribe import Word
 
 SLOW, BRISK, MUSIC = Path("001_Host.wav"), Path("002_Guest.wav"), Path("intro.mp3")
 
@@ -75,3 +76,11 @@ def test_tempo_shortens_audio_by_the_speed():
     x = np.sin(np.arange(audio.SR * 2) / 20).astype(np.float32)
     assert len(audio.tempo(x, 1.25)) / audio.SR == pytest.approx(1.6, abs=0.05)
     assert audio.tempo(x, 1.0) is x
+
+
+def test_word_times_follow_spans_gaps_and_speed():
+    words = [Word(0.0, 1.0, "a", 0), Word(2.0, 3.0, "b", 0), Word(5.0, 6.0, "c", 0)]
+    clips = {"001": Source(Path("1.wav"), 6, words), "002": Source(Path("2.wav"), 6, words)}
+    cut = CutList((Piece(Path("intro.wav"), ((0, 4),)), Piece(Path("1.wav"), ((0, 1.5), (5, 6))),
+                   Piece(Path("2.wav"), ((2, 3),), speed=2.0)), gap=0.5, notes=())
+    assert word_times(cut, clips) == [(4.5, 5.5, "001", 0), (6.0, 7.0, "001", 2), (7.5, 8.0, "002", 1)]
