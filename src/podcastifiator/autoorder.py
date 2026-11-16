@@ -27,9 +27,9 @@ WHATSAPP_RE = re.compile(r"(?:PTT|AUD)-(\d{8})-WA(\d+)", re.I)
 NUMBERED, TIMESTAMP, ALTERNATION, RECEIVED, CONTENT = "numbered", "timestamp", "alternation", "received", "content"
 SPLIT = "split"  # a piece cut from a long clip by `podcastifiator split`
 # order methods: keys of AutoOrder.orders, in the order the UI lists them
-ORDER_METHODS = ("received", "timestamp", "alternation", "heuristic", "claude")
+ORDER_METHODS = ("received", "timestamp", "alternation", "heuristic", "llm")
 METHOD_LABELS = {"received": "Off (as received)", "timestamp": "Timestamps", "alternation": "Alternation",
-                 "heuristic": "Content (heuristic)", "claude": "Content (Claude)"}
+                 "heuristic": "Content (heuristic)", "llm": "Content (local model)"}
 _GUESS_METHODS = {ALTERNATION, RECEIVED, CONTENT}
 
 
@@ -229,5 +229,5 @@ def plan(files: list[Path], fmt: Format, probe=audio.probe) -> AutoOrder:
         orders[method_order] = [p.clip_id for p in placements]
     if items:
         why = "runs in prepare" if uncertain else "not needed: the order was certain"
-        unavailable["heuristic"] = unavailable["claude"] = why
+        unavailable["heuristic"] = unavailable["llm"] = why
     return AutoOrder(placements, orders, unavailable, uncertain, warnings)

@@ -243,18 +243,18 @@ def auto3():
           ao.Placement("a.opus", "002", "Host", ao.NUMBERED, False),
           ao.Placement("c.opus", "003", "Host", ao.TIMESTAMP, False, "creation_time 2026-11-06")]
     return ao.AutoOrder(pl, {"received": ["002", "001", "003"], "alternation": ["001", "002", "003"]},
-                        {"timestamp": "1 file(s) have no clue: g.mp3", "claude": "no API key", "heuristic": "runs in prepare"})
+                        {"timestamp": "1 file(s) have no clue: g.mp3", "llm": "ollama not running", "heuristic": "runs in prepare"})
 
 
 def test_state_offers_sorting_orders_and_greyed_reasons(editor):
     editor.auto = auto3()
     opts = editor.state()["sorting"]["options"]
-    assert [o["method"] for o in opts] == ["received", "timestamp", "alternation", "heuristic", "claude"]
+    assert [o["method"] for o in opts] == ["received", "timestamp", "alternation", "heuristic", "llm"]
     by = {o["method"]: o for o in opts}
     assert by["received"]["order"] == ["002", "001", "003"] and by["alternation"]["order"] == ["001", "002", "003"]
-    for m in ("timestamp", "heuristic", "claude"):
+    for m in ("timestamp", "heuristic", "llm"):
         assert by[m]["order"] is None and by[m]["reason"]
-    assert by["claude"]["reason"] == "no API key"
+    assert by["llm"]["reason"] == "ollama not running"
 
 
 def test_state_without_auto_order_offers_numbering_and_content_sorting_and_no_badges(editor):
