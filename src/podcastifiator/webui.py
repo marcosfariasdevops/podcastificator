@@ -32,7 +32,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote, unquote
 
-from . import audio, autocut, autoorder, editdoc, split
+from . import audio, autocut, autoorder, contentorder, editdoc, split
 from .clips import AUDIO_EXT, clip_key
 from .episode import Episode, cut_list, read_score, renders
 from .config import FORMATS_DIR, EditSettings, load_format
@@ -122,13 +122,18 @@ class Editor:
 
     def sorting(self) -> dict | None:
         """The Sorting selector: one option per method, greyed (order None) with a reason when it has no usable order."""
-        if self.auto is None:
-            return None
         ids = sorted(self.sources)
+        if self.auto is None:   # clips arrived numbered: offer their numbering and a content guess from the transcripts
+            num = sorted(ids, key=clip_key)
+            items = [contentorder.Item(c, self.speakers[c], " ".join(w.text.strip() for w in self.sources[c].words))
+                     for c in num]
+            orders, unavailable = {"received": num, "heuristic": contentorder.heuristic(items, set(num))}, {}
+        else:
+            orders, unavailable = self.auto.orders, self.auto.unavailable
         options = []
         for m in autoorder.ORDER_METHODS:
-            order = self.auto.orders.get(m)
-            reason = self.auto.unavailable.get(m)
+            order = orders.get(m)
+            reason = unavailable.get(m)
             if order is not None and sorted(order) != ids:
                 order, reason = None, "clips changed since this order was made"
             if order is None and reason is None:
