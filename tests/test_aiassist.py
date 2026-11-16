@@ -55,3 +55,12 @@ def test_kept_text_and_episode_text():
     for bad in ('{"title": ""}', "[]"):
         with pytest.raises(Unavailable):
             aiassist.episode_text("T", "x", lambda p: bad)
+
+
+def test_names_cleans_the_answer_and_new_names_skips_known_ones():
+    got = aiassist.names("x", ask=lambda p: '["Xique-Xique", "  Zé da Silva ", "Palmas,PB", 3, "a", ""]')
+    assert got == ["Xique-Xique", "Zé da Silva", "Palmas PB"]
+    assert aiassist.names("  ", ask=lambda p: pytest.fail("asked")) == []
+    with pytest.raises(Unavailable):
+        aiassist.names("x", ask=lambda p: '"nope"')
+    assert aiassist.new_names(["Cuité", "palmas", "Palmas", "João"], "Cuité, Recife") == ["palmas", "João"]

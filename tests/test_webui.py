@@ -596,3 +596,23 @@ def test_episode_text_job_writes_notes_and_keeps_a_bak(tmp_path):
         ed.episode_text(Selection(sel.order, set(sel.order), sel.cut))
     page = webui.PAGE.read_text()
     assert "data-ai-text" in page and "data-copy-text" in page
+
+
+def test_suggest_names_and_add_vocabulary(tmp_path):
+    import yaml
+    ep, ed = split_editor(tmp_path)
+    assert "local AI not available" in finish(ed, ed.suggest_names())["error"]
+    calls = len(ed.transcriber.calls)
+    j = finish(ed, ed.suggest_names(ask=lambda p: '["Cuité", "Xique-Xique"]'))
+    assert j["error"] is None and j["result"]["names"] == ["Xique-Xique"]
+    assert len(ed.transcriber.calls) == calls
+    assert ed.add_vocabulary(["Xique-Xique"])["added"] == ["Xique-Xique"]
+    assert "Xique-Xique" in yaml.safe_load((ep.root / "episode.yaml").read_text())["vocabulary"]
+    assert "Xique-Xique" in ed.state()["vocabulary"]
+    assert ed.add_vocabulary(["Xique-Xique"])["added"] == []
+    with pytest.raises(TypeError):
+        ed.add_vocabulary("x")
+    with ed._busy, pytest.raises(webui.Busy):
+        ed.add_vocabulary(["Y"])
+    page = webui.PAGE.read_text()
+    assert "data-ai-names" in page and "data-names-add" in page

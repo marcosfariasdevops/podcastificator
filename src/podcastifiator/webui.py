@@ -371,6 +371,40 @@ class Editor:
             return {"proposals": [c.dump() for c in cuts], "notes": notes}
         return self._ai("retakes", work, ask)
 
+    def _vocabulary(self) -> str:
+        return ", ".join(v for v in (self.episode.fmt.vocabulary, self.episode.meta.get("vocabulary")) if v)
+
+    def suggest_names(self, ask=None) -> dict:
+        """Start the local model's search for proper names in the transcripts that the vocabulary lacks. Proposals only."""
+        def work(log, ask):
+            found, notes = [], []
+            for cid, src in self.sources.items():
+                log(f"{cid}: asking {contentorder.MODEL}")
+                try:
+                    found += aiassist.names(" ".join(w.text.strip() for w in src.words), ask)
+                except contentorder.Unavailable as e:
+                    notes.append(f"{cid}: not read ({e})")
+            return {"names": aiassist.new_names(found, self._vocabulary()), "notes": notes}
+        return self._ai("names", work, ask)
+
+    def add_vocabulary(self, names: list) -> dict:
+        """Append the names not yet there to `vocabulary` in episode.yaml. Busy while a job runs (prepare writes it too)."""
+        if not self.episode:
+            raise ValueError("no episode open")
+        if not isinstance(names, list) or not all(isinstance(n, str) for n in names):
+            raise TypeError("names must be a list of strings")
+        if not self._busy.acquire(blocking=False):
+            raise Busy("a job is running; wait for it")
+        try:
+            meta = self.episode.meta
+            added = aiassist.new_names([n.replace(",", " ").strip() for n in names if n.strip()], self._vocabulary())
+            if added:
+                meta["vocabulary"] = ", ".join(v for v in ((meta.get("vocabulary") or "").strip(), *added) if v)
+                self.episode.save_meta()
+            return {"vocabulary": meta.get("vocabulary") or "", "added": added}
+        finally:
+            self._busy.release()
+
     def fit_cuts(self, sel: Selection, ask=None) -> dict:
         """Start the local model's picks of whole lines to cut so the edit fits max_duration. Proposals only."""
         if not self.max_duration:
@@ -896,6 +930,10 @@ def _handler(editor: Editor | None = None, ws: Workspace | None = None):
                     vocab = body.get("vocabulary")
                     return self._json(editor.prepare(str(body.get("version", "")), bool(body.get("rebuild")),
                                                      bool(body.get("resetEdit")), None if vocab is None else str(vocab)))
+                if self.path == "/api/names":
+                    return self._json(editor.suggest_names())
+                if self.path == "/api/vocabulary":
+                    return self._json(editor.add_vocabulary(body.get("names")))
                 sel = _load(body, editor.sources)
                 if self.path == "/api/fit-cuts":
                     return self._json(editor.fit_cuts(sel))
