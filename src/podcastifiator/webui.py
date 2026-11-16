@@ -36,7 +36,7 @@ from . import audio, autocut, autoorder, editdoc, split
 from .clips import AUDIO_EXT, clip_key
 from .episode import Episode, cut_list, read_score, renders
 from .config import FORMATS_DIR, EditSettings, load_format
-from .cutlist import Source, plan
+from .cutlist import Source, plan, word_times
 from .editdoc import Selection
 from .prepared import StaleClip
 
@@ -93,7 +93,9 @@ class Editor:
     transcriber: object | None = None   # for preparing split pieces; None -> the format's Whisper
     _lengths: dict = field(default_factory=dict, repr=False)   # (name, mtime) -> seconds, so ffprobe runs once per file
     _pauses: dict = field(default_factory=dict, repr=False)    # (path, mtime) -> pauses, decoded once per file
+    _timelines: dict = field(default_factory=dict, repr=False)  # (render name, mtime) -> its word times (auto fix decodes)
     job: Job | None = None              # the latest render, check or prepare, running or finished
+    outdated: bool = False              # some clip is read from an older prepare (Episode.allow_stale)
     _busy: threading.Lock = field(default_factory=threading.Lock, repr=False)   # held by a split or a job
 
     @classmethod
@@ -110,6 +112,7 @@ class Editor:
         self.speakers = {cid: spk for cid, (spk, _) in clips.items()}
         self.sources = {cid: s for cid, (_, s) in clips.items()}
         self.auto = ep.auto_order
+        self.outdated = ep.outdated(self.transcriber)
 
     def _text(self) -> str:
         return self.edit_md.read_text() if self.edit_md.exists() else ""
@@ -157,7 +160,7 @@ class Editor:
         respelled = [e.clip_id for e in editdoc.read(text, self._words())[0] if e.respelled] if text else []
         return {
             "title": self.title, "maxDuration": self.max_duration, "maxSpeedup": self.edit.max_speedup,
-            "version": _version(text), "savedAt": self.saved_at(),
+            "version": _version(text), "savedAt": self.saved_at(), "outdated": self.outdated,
             "canSplit": self.episode is not None, "canRun": self.episode is not None,
             "vocabulary": (self.episode.meta.get("vocabulary") or "") if self.episode else "",
             "fillers": list(self.episode.fmt.check.fillers) if self.episode else [],
@@ -365,9 +368,7 @@ class Editor:
     def cuts_of(self, name: str) -> dict:
         """The selection a render was made from, to load into the page. Raises LookupError if `name` is not a
         render with a cut list, ValueError if that cut list no longer fits the clips."""
-        f = next((f for f in renders(self.out_dir) if f.name == name) if self.out_dir else (), None)
-        if not f or not cut_list(f).exists():
-            raise LookupError(f"{name} is not a render with a cut list")
+        f = self._render(name)
         text = cut_list(f).read_text()
         try:
             sel = editdoc.selection(text, self._words())
@@ -379,6 +380,28 @@ class Editor:
             stamped = {kv.split("=", 1)[0] for kv in m[1].split()}
             notes += [f"clip {cid} is newer than {name}, so it loads as dropped" for cid in self.sources if cid not in stamped]
         return {**_dump(sel), "notes": notes, "respelled": [e.clip_id for e in edits if e.respelled]}
+
+    def _render(self, name: str) -> Path:
+        """Render `name` in out/. Raises LookupError unless it is one with a cut list."""
+        f = next((f for f in renders(self.out_dir) if f.name == name) if self.out_dir else (), None)
+        if not f or not cut_list(f).exists():
+            raise LookupError(f"{name} is not a render with a cut list")
+        return f
+
+    def timeline(self, name: str) -> list:
+        """[start, end, clip id, word index] of each word render `name` plays, in its seconds, for the page to follow
+        it in the transcript. The cut is rebuilt as render played it (Episode.played). Raises LookupError as _render,
+        ValueError if its cut list no longer fits the clips."""
+        f = self._render(name)
+        if self.episode is None:
+            raise LookupError("no episode to rebuild the cut from")
+        key = (name, f.stat().st_mtime)
+        if key not in self._timelines:
+            kept = read_score(f) or {}
+            cut = self.episode.played(cut_list(f).read_text(), kept.get("fixed", False), kept.get("max_speedup", 1.0),
+                                      self.transcriber)
+            self._timelines[key] = [[round(a, 3), round(b, 3), cid, i] for a, b, cid, i in word_times(cut, self.sources)]
+        return self._timelines[key]
 
     def output_file(self, name: str) -> Path | None:
         return output_file(self.out_dir, name) if self.out_dir else None
@@ -405,10 +428,13 @@ class Workspace:
         self._locks: dict[str, threading.Lock] = {}
 
     def episode(self, name: str) -> Episode:
-        """Raises LookupError unless `name` is a project folder in root."""
+        """Raises LookupError unless `name` is a project folder in root. Its stale clips read as their last prepare,
+        so a changed format does not lock the editor until the next prepare."""
         if not NAME.fullmatch(name) or not (self.root / name / "episode.yaml").is_file():
             raise LookupError(f"no project {name!r}")
-        return Episode.open(self.root / name)
+        ep = Episode.open(self.root / name)
+        ep.allow_stale = True
+        return ep
 
     def _lock(self, name: str) -> threading.Lock:
         return self._locks.setdefault(name, threading.Lock())
@@ -429,7 +455,8 @@ class Workspace:
 
     def summary(self, name: str) -> dict:
         """One project as the home page shows it. stage: audio (no clips), prepare, edit (nothing exported), done.
-        A project that cannot be read comes with its error instead."""
+        outdated: it can be edited, but some clip is read from an older prepare. A project that cannot be read comes
+        with its error instead."""
         ep = self.episode(name)
         job = self._jobs.get(name)
         try:
@@ -440,9 +467,10 @@ class Workspace:
                 stage = "prepare"
             else:
                 stage = "prepare" if ep.needs_prepare(self.transcriber) else "edit" if not renders(ep.out) else "done"
+            outdated = stage in ("edit", "done") and ep.outdated(self.transcriber)
         except (OSError, ValueError, KeyError) as e:
             return {"name": name, "title": name, "error": str(e) or type(e).__name__}
-        return {"name": name, "title": ep.title, "format": ep.fmt.name, "stage": stage,
+        return {"name": name, "title": ep.title, "format": ep.fmt.name, "stage": stage, "outdated": outdated,
                 "busy": self._lock(name).locked(), "job": job.dump() if job else None,
                 "clips": [{"id": c.id, "speaker": c.speaker, "file": c.src.name} for c in clips],
                 "renders": [{"name": f.name, "mtime": f.stat().st_mtime, "score": (read_score(f) or {}).get("overall")}
@@ -624,9 +652,10 @@ def _handler(editor: Editor | None = None, ws: Workspace | None = None):
                 return self._json(editor.job.dump() if editor.job else None)
             if path.startswith("/audio/") and (src := editor.sources.get(path[len("/audio/"):])):
                 return self._file(src.path, "audio/wav")
-            if path.startswith("/api/cuts/"):
+            if m := re.fullmatch(r"/api/(cuts|timeline)/(.+)", path):
                 try:
-                    return self._json(editor.cuts_of(unquote(path[len("/api/cuts/"):])))
+                    name = unquote(m[2])
+                    return self._json(editor.cuts_of(name) if m[1] == "cuts" else editor.timeline(name))
                 except LookupError as e:
                     return self._json({"error": str(e)}, 404)
                 except ValueError as e:

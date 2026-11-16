@@ -8,6 +8,7 @@ import urllib.request
 
 import pytest
 
+from podcastifiator.config import Format
 from podcastifiator.webui import Workspace, server
 
 from test_prepared import FakeTranscriber, tone
@@ -101,3 +102,40 @@ def test_unknown_or_escaping_names_are_not_found(web):
     for path in ("/api/projects/nope", "/api/projects/..", "/p/..%2Fsecret/api/state", "/p/nope/out/x.mp3"):
         assert call(path)[0] == 404, path
     assert call("/api/projects/nope/prepare", {})[0] == 404
+
+
+def ready_project(call, tmp):
+    name = call("/api/projects", {"title": "Feira", "format": "bom-dia-cuite"})[1]["name"]
+    for i, spk in ((1, "Host"), (2, "Guest")):
+        tone(tmp / f"{i:03d}_{spk}.wav", 300 + 100 * i)
+        call(f"/api/projects/{name}/upload", (tmp / f"{i:03d}_{spk}.wav").read_bytes(), {"X-Filename": f"{i:03d}_{spk}.wav"})
+    call(f"/api/projects/{name}/audio", {})
+    call(f"/api/projects/{name}/prepare", {})
+    assert done(call, name)["stage"] == "edit"
+    return name
+
+
+def test_a_changed_format_still_opens_the_editor_on_the_last_prepare(web, monkeypatch):
+    call, ws, tmp = web
+    name = ready_project(call, tmp)
+    real = Format.chain_for
+    monkeypatch.setattr(Format, "chain_for", lambda self, spk: [*real(self, spk), "volume=0.9"])
+    p = call(f"/api/projects/{name}")[1]
+    assert p["stage"] == "edit" and p["outdated"]
+    assert call(f"/p/{name}/")[0] == 200 and call(f"/p/{name}/api/state")[1]["outdated"]
+
+    call(f"/api/projects/{name}/prepare", {})
+    assert not done(call, name)["outdated"]
+    monkeypatch.setattr(Format, "chain_for", real)
+    assert not call(f"/api/projects/{name}")[1]["outdated"]      # the first prepare is still there to go back to
+
+
+def test_a_render_maps_each_played_word_to_its_time(web):
+    call, ws, tmp = web
+    name = ready_project(call, tmp)
+    call(f"/api/projects/{name}/export", {})
+    out = done(call, name)["renders"][0]["name"]
+    code, tl = call(f"/p/{name}/api/timeline/{out}")
+    assert code == 200 and [w[2:] for w in tl] == [["001", 0], ["002", 0]]
+    assert 0 <= tl[0][0] < tl[0][1] < tl[1][0] < tl[1][1]
+    assert call(f"/p/{name}/api/timeline/nope.mp3")[0] == 404

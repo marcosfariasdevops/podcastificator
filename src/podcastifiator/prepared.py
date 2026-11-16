@@ -1,11 +1,13 @@
 """Prepared clips: the enhanced WAV and word transcript of each raw clip, cached in work/.
 
 Each clip's cache records what it was built from, so a changed raw file, speaker chain, vocabulary or
-transcription model rebuilds just that clip on the next `prepare`, and `render` refuses stale ones.
+transcription model rebuilds just that clip on the next `prepare`, and `render` refuses stale ones. A clip keeps
+one cache per enhance key, so going back to an earlier speaker chain reuses what was built with it. With
+allow_stale (the web page), a stale clip falls back to its newest cache of the same raw file, marked stale.
 
-    work/<label>.wav          enhanced mono float WAV
-    work/<label>.words.json   {"enhance_key", "duration", "transcript_key", "words": [...],
-                               "checks_key", "lufs", "snr", "raw_notes": [...]}
+    work/<enhance_key>/<label>.wav          enhanced mono float WAV, named by label as notes name a clip by its stem
+    work/<enhance_key>/<label>.words.json   {"enhance_key", "src_sha", "duration", "transcript_key", "words": [...],
+                                             "checks_key", "lufs", "snr", "raw_notes": [...]}
 
 The quality checks that read one clip (raw clipping and dropouts, prepared loudness) are cached the same way,
 so a `prepare` with nothing to redo does not decode every file again.
@@ -36,6 +38,7 @@ class PreparedClip:
     lufs: float              # integrated loudness of the enhanced WAV
     raw_notes: list[str]     # problems heard in the raw recording (check.raw_notes)
     snr: float = check.SNR_CAP   # estimated speech-to-noise ratio of the enhanced WAV, dB (check.snr)
+    stale: bool = False          # an older cache of this raw file, given in place of a current one (allow_stale)
 
 
 CHECKS = "3"   # bump when the cached checks change, so every clip measures again once
@@ -46,33 +49,40 @@ def _sha(*parts: str) -> str:
 
 
 class PreparedClips:
-    def __init__(self, work: Path, chain_for, transcriber: Transcriber, vocabulary: str | None):
+    def __init__(self, work: Path, chain_for, transcriber: Transcriber, vocabulary: str | None,
+                 allow_stale: bool = False):
         """chain_for(speaker) -> ffmpeg filter chain; vocabulary biases transcription."""
         self.work, self.chain_for, self.transcriber, self.vocabulary = work, chain_for, transcriber, vocabulary
+        self.allow_stale = allow_stale
 
     def get(self, clip: Clip, *, build: bool, rebuild: bool = False, log=print) -> PreparedClip:
         """The prepared clip, (re)building whatever is stale when `build`; otherwise StaleClip if stale."""
-        wav, meta_path = self.work / f"{clip.label}.wav", self.work / f"{clip.label}.words.json"
-        ekey = _sha(file_sha(clip.src), *self.chain_for(clip.speaker), str(audio.SR))
+        src = file_sha(clip.src)
+        ekey = _sha(src, *self.chain_for(clip.speaker), str(audio.SR))
         tkey = _sha(ekey, self.transcriber.key, self.vocabulary or "")
+        self._migrate(clip.label, ekey, src)
+        wav, meta_path = self._paths(clip.label, ekey)
         meta = self._read(meta_path)
         need_enhance = rebuild or not wav.exists() or meta.get("enhance_key") != ekey
         need_transcribe = need_enhance or meta.get("transcript_key") != tkey
+        stale = False
 
         if (need_enhance or need_transcribe) and not build:
-            what = "audio" if need_enhance else "transcript"
-            raise StaleClip(f"clip {clip.label}: {what} is out of date with its inputs; run `prepare` first")
+            if not (self.allow_stale and (old := self._latest(clip.label, src))):
+                what = "audio" if need_enhance else "transcript"
+                raise StaleClip(f"clip {clip.label}: {what} is out of date with its inputs; run `prepare` first")
+            (wav, meta_path, meta), stale, need_enhance, need_transcribe = old, True, False, False
         if need_enhance:
             log(f"enhance    {clip.src.name}")
-            self.work.mkdir(parents=True, exist_ok=True)
+            wav.parent.mkdir(parents=True, exist_ok=True)
             audio.enhance(clip.src, wav, self.chain_for(clip.speaker))
-            meta = {"enhance_key": ekey, "duration": audio.duration(wav)}
+            meta = {"enhance_key": ekey, "src_sha": src, "duration": audio.duration(wav)}
             self._write(meta_path, meta)  # a crash before transcription still records the WAV
         if need_transcribe:
             log(f"transcribe {clip.label}")
             meta |= {"transcript_key": tkey, "words": [asdict(w) for w in self.transcriber(wav, self.vocabulary)]}
             self._write(meta_path, meta)
-        ckey = _sha(ekey, CHECKS)
+        ckey = _sha(meta["enhance_key"], CHECKS)
         if meta.get("checks_key") != ckey:
             if build:
                 log(f"check      {clip.label}")
@@ -80,7 +90,37 @@ class PreparedClips:
                      "snr": check.snr(audio.load(wav), audio.SR), "raw_notes": check.raw_notes([clip])}
             self._write(meta_path, meta)
         return PreparedClip(clip, wav, meta["duration"], [Word(**w) for w in meta["words"]], meta["lufs"],
-                            meta["raw_notes"], meta["snr"])
+                            meta["raw_notes"], meta["snr"], stale)
+
+    def _paths(self, label: str, ekey: str) -> tuple[Path, Path]:
+        return self.work / ekey / f"{label}.wav", self.work / ekey / f"{label}.words.json"
+
+    def _latest(self, label: str, src: str) -> tuple[Path, Path, dict] | None:
+        """The newest complete cache of this raw file under any enhance key, or None."""
+        found = []
+        for ekey in {p.parent.name for p in self.work.glob(f"*/{label}.words.json")}:
+            wav, meta_path = self._paths(label, ekey)
+            meta = self._read(meta_path)
+            if meta.get("enhance_key") == ekey and meta.get("src_sha") == src and "words" in meta and wav.exists():
+                found.append((meta_path.stat().st_mtime, (wav, meta_path, meta)))
+        return max(found, key=lambda f: f[0])[1] if found else None
+
+    def _migrate(self, label: str, ekey: str, src: str) -> None:
+        """Move a cache from before enhance keys were in file names to its keyed name. Only a current one can be
+        tied to its raw file, so an outdated one is kept for `prepare` to return to but is no stale fallback."""
+        old_meta = self.work / f"{label}.words.json"
+        if not old_meta.exists():
+            return
+        meta, old_wav = self._read(old_meta), self.work / f"{label}.wav"
+        if k := meta.get("enhance_key"):
+            if k == ekey:
+                meta["src_sha"] = src
+            wav, meta_path = self._paths(label, k)
+            wav.parent.mkdir(exist_ok=True)
+            if old_wav.exists():
+                old_wav.replace(wav)
+            self._write(meta_path, meta)
+        old_meta.unlink(missing_ok=True)   # a page poll may migrate it at the same time as a prepare job
 
     @staticmethod
     def _read(path: Path) -> dict:

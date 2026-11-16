@@ -36,7 +36,7 @@
   .lbl { font:600 11px/1 var(--ui); text-transform:uppercase; letter-spacing:.08em; color:var(--mute); margin:0 0 10px; padding-left:10px; }
   .mute { color:var(--mute); font-size:13px; }
   .badge { display:inline-block; font-size:11px; font-weight:600; padding:2px 8px; border-radius:999px; border:1px solid currentColor; }
-  .st-audio { color:var(--mute); } .st-prepare { color:var(--warn); } .st-edit { color:var(--s0); } .st-done { color:var(--ok); } .st-error { color:var(--cut); }
+  .st-audio { color:var(--mute); } .st-prepare { color:var(--warn); } .st-edit { color:var(--s0); } .st-done { color:var(--ok); } .warn-note { color:var(--warn); margin:8px 0 0; } .st-error { color:var(--cut); }
 
   .wb { display:grid; grid-template:52px minmax(0,1fr) / 260px minmax(0,1fr); height:100vh; }
   .top { grid-column:1 / -1; display:flex; align-items:center; gap:10px; padding:0 18px; border-bottom:1px solid var(--line); }
@@ -147,7 +147,8 @@ function view(p) {
       ${p.clips.length ? `<ul class="files">${p.clips.map(c => `<li><b>${esc(c.id)}</b>${esc(c.speaker)}<span>${esc(c.file)}</span></li>`).join("")}</ul>` : ""}
       ${warnings.length ? `<ul class="warn">${warnings.map(w => `<li>${esc(w)}</li>`).join("")}</ul>` : ""}${error ? `<p class="err">${esc(error)}</p>` : ""}`)}
     ${step(1, "Prepare", `<p class="mute">Clean up the audio, transcribe it and suggest cuts. Only new or changed clips are redone.</p>
-      <button class="primary" data-run="prepare" ${!p.clips.length || running ? "disabled" : ""}>${at > 1 ? "Prepare again" : "Prepare"}</button>${jobOut("prepare")}`)}
+      <button class="primary" data-run="prepare" ${!p.clips.length || running ? "disabled" : ""}>${at > 1 ? "Prepare again" : "Prepare"}</button>
+      ${p.outdated ? `<p class="warn-note">The format changed since some clips were prepared. You can edit them as they are, or prepare again to redo them.</p>` : ""}${jobOut("prepare")}`)}
     ${step(2, "Edit", `<p class="mute">Strike words, drop and reorder clips, split a long one.</p>
       <a class="btn ${at < 2 ? "off" : ""}" href="/p/${enc(p.name)}/">Open editor</a>`)}
     ${step(3, "Export", `<p class="mute">Render edit.md as saved, then check and score it.</p>

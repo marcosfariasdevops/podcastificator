@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import math
 import re
+from bisect import bisect_left
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -129,6 +130,23 @@ def fit(cut: CutList, max_duration: float | None, max_speedup: float = 1.0) -> C
         notes.append(f"OVER max duration by {d - max_duration:.0f}s{even} "
                      f"({d / 60:.1f} min > {max_duration / 60:.0f} min)")
     return CutList(tuple(pieces), cut.gap, tuple(notes))
+
+
+def word_times(cut: CutList, clips: dict[str, Source]) -> list[tuple[float, float, str, int]]:
+    """Where each played word lands in the episode `cut` renders (render.realise): (start, end, clip id, word index)
+    in episode seconds, in play order. A word plays when its start falls in a kept span."""
+    by_path = {s.path: cid for cid, s in clips.items()}
+    out, at = [], 0.0
+    for p in cut.pieces:
+        if cid := by_path.get(p.source):
+            words = clips[cid].words
+            starts, done = [w.start for w in words], 0.0
+            for a, b in p.spans:
+                for i in range(bisect_left(starts, a), bisect_left(starts, b)):
+                    out.append((at + (done + starts[i] - a) / p.speed, at + (done + min(words[i].end, b) - a) / p.speed, cid, i))
+                done += b - a
+        at += p.duration + cut.gap
+    return out
 
 
 def _spans(words: list[Word], keep: list[int], pad: float, max_pause: float, clip_len: float) -> list[tuple[float, float]]:
