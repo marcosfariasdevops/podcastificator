@@ -570,7 +570,7 @@ function render() {
       <span class="state ${dirty() ? 'dirty' : ''}">${running() ? `${VERB[S.job.kind]}…` : dirty() ? 'Unsaved changes' : 'Saved to edit.md'}</span><span class="sp"></span>
       <div class="acts">
         <button id="undo" class="quiet" ${S.undo.length ? '' : 'disabled'} title="Ctrl+Z">Undo</button>
-        <button id="mdb" class="quiet" title="Show the edit.md that Save writes">edit.md</button>${primary()}</div></header>
+        <button id="mdb" class="quiet" title="Show the edit.md that Save writes">edit.md</button>${primary()}<button id="quit" class="quiet" title="Stop Ollama and podcastifiator">Quit</button></div></header>
     <nav class="wb-l" aria-label="Running order"><p class="lbl">Running order</p>${sortSelect()}${S.order.map(cid => { const c = S.clips[cid], drop = S.dropped.has(cid);
       return `<section class="row ${drop ? 'off' : ''} ${cid === cur ? 'cur' : ''}" data-cid="${cid}" data-goto="${cid}" style="--spk:${spkVar(c.speaker)}">
         <span class="grip" draggable="true" data-cid="${cid}" title="Drag to move this clip">⠿</span><span class="row-n"><b>${esc(cid)}</b><span>${esc(c.speaker)}</span></span>
@@ -1084,6 +1084,15 @@ document.addEventListener('mouseup', () => {
   const p = paint; paint = null; setCut(p.cid, range(p.from, p.to), p.val);
 });
 document.addEventListener('input', e => { if (e.target.id === 'ep-text') S.episodeText = e.target.value; });
+async function quit() {   // stops Ollama and podcastifiator; asks first while a job still runs
+  const go = force => fetch('/api/quit', { method:'POST', body:JSON.stringify({ force }) });
+  let r = await go(false);
+  if (r.status === 409) {
+    if (!confirm(`Still running: ${(await r.json()).running.join(', ')}. Quitting stops it. Quit anyway?`)) return;
+    r = await go(true);
+  }
+  if (r.ok) document.body.innerHTML = '<p style="padding:2em">Podcastifiator stopped. You can close this tab.</p>';
+}
 document.addEventListener('click', e => {
   const g = e.target.closest('[data-goto]');
   if (g && !e.target.closest('.row .grip')) { goClip(g.dataset.goto); return; }
@@ -1091,6 +1100,7 @@ document.addEventListener('click', e => {
   const t = e.target.closest('button,.ts,a.spot'); if (!t) return;
   if (t.id === 'save') save();
   if (t.id === 'undo') undo();
+  if (t.id === 'quit' && (!dirty() || confirm('Unsaved changes are lost on quit. Quit anyway?'))) quit();
   if (t.id === 'mdb') drawer('md');
   if (t.id === 'rdb') drawer('rd');
   if (t.id === 'rdx') drawer(null);

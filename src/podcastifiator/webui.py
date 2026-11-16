@@ -858,6 +858,12 @@ def _handler(editor: Editor | None = None, ws: Workspace | None = None):
                 if ws is not None and (m := re.fullmatch(r"/api/projects/([^/]+)/upload", path)):
                     return self._json(ws.upload(unquote(m[1]), unquote(self.headers.get("X-Filename", "")), self.rfile, length))
                 body = json.loads(self.rfile.read(length) or "{}")
+                if path == "/api/quit":   # stops Ollama and the server; asks first (409) while jobs run
+                    if (busy := running(self._editor, ws)) and not body.get("force"):
+                        return self._json({"error": "still running: " + ", ".join(busy), "running": busy}, 409)
+                    localai.stop()
+                    self._json({"stopped": True})
+                    return threading.Thread(target=self.server.shutdown, daemon=True).start()
                 if ws is not None:
                     if path == "/api/local-ai":
                         return self._json(localai.start())
@@ -912,6 +918,14 @@ def _handler(editor: Editor | None = None, ws: Workspace | None = None):
                 self._json({"error": str(e)}, 404)
 
     return H
+
+
+def running(editor: Editor | None, ws: Workspace | None) -> list[str]:
+    """What a quit would cut short: each project with a job (render, AI, prepare...) and the local AI setup."""
+    busy = [n for n, lock in ws._locks.items() if lock.locked()] if ws else []
+    if editor is not None and editor._busy.locked():
+        busy.append(editor.title)
+    return busy + (["local AI setup"] if localai.JOB["running"] else [])
 
 
 def server(editor: Editor | None = None, port: int = 8765, ws: Workspace | None = None) -> ThreadingHTTPServer:
