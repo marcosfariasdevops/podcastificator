@@ -11,6 +11,8 @@
 
 from __future__ import annotations
 
+import hashlib
+
 import json
 import re
 import shutil
@@ -148,6 +150,9 @@ class Episode:
         store = self.prepared(transcriber)
         ready = [store.get(c, build=True, rebuild=rebuild, log=log) for c in clips]
         warnings += [n for p in ready for n in p.raw_notes] + check.clip_notes(ready, self.fmt.check)
+        warnings += check.order_notes(clips)
+        if not (self.auto_order and self.auto_order.uncertain):   # uncertain orders are content-ordered below
+            warnings += self.check_order(ready, ask)
         if self.edit_md.exists() and not reset_edit:
             warnings.append("edit.md already exists, left untouched (use --reset-edit to regenerate)")
         else:
@@ -186,6 +191,30 @@ class Episode:
             provenance = auto.comments() if auto else None
             self.edit_md.write_text(editdoc.write(self.title, rows, provenance=provenance, note=note))
         return warnings
+
+    def check_order(self, ready: list, ask=None) -> list[str]:
+        """Ask the local model to order the numbered clips; warn when it disagrees with the numbering. Its answer
+        is kept in auto_order (offered under Sorting) and asked again only when a clip or transcript changes."""
+        items = [contentorder.Item(p.clip.id, p.clip.speaker, " ".join(w.text.strip() for w in p.words)) for p in ready]
+        ids = [i.clip_id for i in items]
+        key = hashlib.sha256(repr(items).encode()).hexdigest()[:16]
+        auto = self.auto_order or autoorder.AutoOrder()
+        got = auto.orders.get("llm")
+        if self.meta.get("order_check") != key or got is None:
+            if ask is None and contentorder.llm_unavailable():
+                return []
+            try:
+                got = contentorder.llm(items, set(ids), ask or contentorder._ollama_ask)
+            except contentorder.Unavailable as e:
+                return [f"numbering not checked by the local model: {e}"]
+            auto.orders["llm"] = got
+            self.meta["auto_order"], self.meta["order_check"] = auto.to_yaml(), key
+            self.save_meta()
+        if got == ids:
+            return []
+        moved = [c for c, g in zip(ids, got) if c != g]
+        return [f"the local model would order the clips {' '.join(got)} ({len(moved)} of {len(ids)} moved): check the "
+                "numbering, or pick 'Content (local model)' under Sorting"]
 
     def sources(self, transcriber: Transcriber | None = None
                 ) -> tuple[dict[str, tuple[str, Source]], Source | None, Source | None]:

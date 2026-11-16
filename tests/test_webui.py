@@ -509,3 +509,11 @@ def test_jobs_over_http(tmp_path):
         assert code == 200 and finish(ed, j)["error"] is None
     finally:
         srv.shutdown()
+
+
+def test_numbered_project_offers_the_local_models_check_under_sorting(editor):
+    from podcastifiator import autoorder as ao
+    ids = sorted(editor.sources)
+    editor.auto = ao.AutoOrder(orders={"llm": ids[::-1]})
+    by = {o["method"]: o["order"] for o in editor.state()["sorting"]["options"]}
+    assert list(by) == ["received", "heuristic", "llm"] and by["llm"] == ids[::-1]

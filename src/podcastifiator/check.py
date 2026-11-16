@@ -203,6 +203,12 @@ def raw_notes(clips: list[Clip]) -> list[str]:
     return notes
 
 
+def order_notes(clips: list[Clip]) -> list[str]:
+    """Numbering slips: one speaker twice in a row (pieces split from one clip excepted)."""
+    return [f"{a.label} and {b.label} are both {b.speaker}: check the numbering"
+            for a, b in zip(clips, clips[1:]) if a.speaker == b.speaker and a.key[0] != b.key[0]]
+
+
 def _spread(heard: dict[str, float]) -> dict[str, float]:
     """Signed LU from the median clip, for clips that are not silent."""
     if len(heard) < 2:

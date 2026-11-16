@@ -3,6 +3,8 @@ import json
 from podcastifiator import contentorder
 from podcastifiator.contentorder import Item, propose, heuristic
 
+REAL_UNAVAILABLE = contentorder.llm_unavailable   # conftest swaps it out per test
+
 
 def test_heuristic_puts_greeting_first_and_goodbye_last():
     items = [
@@ -58,6 +60,7 @@ class Tags:
 
 
 def test_llm_without_ollama_is_unavailable_and_never_asked(monkeypatch):
+    monkeypatch.setattr(contentorder, "llm_unavailable", REAL_UNAVAILABLE)
     def down(*a, **k):
         raise OSError("refused")
 
@@ -69,6 +72,7 @@ def test_llm_without_ollama_is_unavailable_and_never_asked(monkeypatch):
 
 
 def test_llm_model_not_pulled_is_unavailable(monkeypatch):
+    monkeypatch.setattr(contentorder, "llm_unavailable", REAL_UNAVAILABLE)
     monkeypatch.setattr(contentorder.urllib.request, "urlopen", lambda *a, **k: Tags(["qwen3:4b"]))
     assert propose(ITEMS, {"001"}).unavailable["llm"] == f"model not pulled (ollama pull {contentorder.MODEL})"
     monkeypatch.setattr(contentorder.urllib.request, "urlopen", lambda *a, **k: Tags([contentorder.MODEL]))
