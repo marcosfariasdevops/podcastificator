@@ -13,5 +13,9 @@
       "status": "planned"
     }
   },
-  "waves": {}
+  "waves": {
+    "001": {
+      "status": "merged"
+    }
+  }
 }
