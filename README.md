@@ -12,7 +12,7 @@ raw/004_Guest.mp3 ─┘   suggest cuts ("vou começar o primeiro áudio agora")
 
 ```bash
 uv sync            # Python deps + a bundled static ffmpeg (no system install needed)
-sudo dnf install ollama && ollama pull llama3.2:3b   # optional: a local model; podcastifiator runs its own ollama serve (port 11435) and stops it on exit
+sudo dnf install ollama   # optional local AI; the first run (or Settings in podcastifiator web) pulls the model into its own ollama serve on port 11435, stopped on exit
 ```
 
 On the first interactive run, `podcastifiator` asks whether to use the local AI features and, on yes,
