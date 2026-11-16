@@ -34,7 +34,7 @@ from urllib.parse import quote, unquote
 
 import yaml
 
-from . import audio, autocut, autoorder, config, contentorder, editdoc, localai, split
+from . import aiassist, audio, autocut, autoorder, config, contentorder, editdoc, localai, split
 from .clips import AUDIO_EXT, clip_key
 from .episode import Episode, cut_list, read_score, renders
 from .config import EditSettings, Format, load_format
@@ -68,7 +68,7 @@ class Busy(RuntimeError):
 @dataclass
 class Job:
     id: int
-    kind: str                           # render | check | prepare
+    kind: str                           # render | check | prepare | retakes
     log: list[str] = field(default_factory=list)
     result: dict | None = None
     error: str | None = None
@@ -341,6 +341,33 @@ class Editor:
             notes, sc = self.episode.check(target, self.transcriber)
             return {"name": target.name if target else None, "notes": notes, "score": sc}
         return self._start("check", work)
+
+    def _ai(self, kind, work, ask=None) -> dict:
+        """Start work(log, ask) as the one job, on the local model unless `ask` is given; the job fails with how
+        to set it up when the local AI is not available."""
+        def run(log):
+            if ask is None and (reason := contentorder.llm_unavailable()):
+                raise ValueError(f"local AI not available: {reason}. Set it up under Settings on the projects page")
+            return work(log, ask or contentorder._ollama_ask)
+        return self._start(kind, run)
+
+    def retakes(self, sel: Selection, ask=None) -> dict:
+        """Start the local model's search for retakes and production talk in each kept clip. Proposals only:
+        it never writes edit.md."""
+        def work(log, ask):
+            cuts, notes = [], []
+            for cid in sel.order:
+                if cid in sel.dropped:
+                    continue
+                words = self.sources[cid].words
+                keep = set(range(len(words))) - sel.cut.get(cid, set())
+                log(f"{cid}: asking {contentorder.MODEL}")
+                try:
+                    cuts += aiassist.retakes(cid, words, keep, ask)
+                except contentorder.Unavailable as e:
+                    notes.append(f"{cid}: not checked ({e})")
+            return {"proposals": [c.dump() for c in cuts], "notes": notes}
+        return self._ai("retakes", work, ask)
 
     def check_order(self, ask=None) -> dict:
         """Start the local model's order check (see Episode.check_order): notes when it disagrees with the
@@ -826,6 +853,8 @@ def _handler(editor: Editor | None = None, ws: Workspace | None = None):
                     return self._json(editor.prepare(str(body.get("version", "")), bool(body.get("rebuild")),
                                                      bool(body.get("resetEdit")), None if vocab is None else str(vocab)))
                 sel = _load(body, editor.sources)
+                if self.path == "/api/retakes":
+                    return self._json(editor.retakes(sel))
                 if self.path == "/api/preview":
                     return self._json(editor.preview(sel, bool(body.get("speed"))))
                 if self.path == "/api/save":

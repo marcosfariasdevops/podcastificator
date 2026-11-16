@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from podcastifiator import editdoc
+from podcastifiator import editdoc, webui
 from podcastifiator.cutlist import Source, plan
 from podcastifiator.editdoc import Selection
 from podcastifiator.webui import Conflict, Editor, _handler, server
@@ -529,3 +529,30 @@ def test_order_check_job_offers_the_models_order_or_says_why_it_cannot(tmp_path)
     assert j["error"] is None and any("moved" in n for n in j["result"]["notes"])
     by = {o["method"]: o["order"] for o in j["result"]["sorting"]["options"]}
     assert by["llm"] == ids[::-1] and ed.state()["sorting"] == j["result"]["sorting"]
+
+
+def test_retakes_job_proposes_without_writing_and_needs_the_local_ai(tmp_path):
+    ep, ed = split_editor(tmp_path)
+    sel = ed._selection(ed._text())
+    assert "local AI not available" in finish(ed, ed.retakes(sel))["error"]
+    before = ep.edit_md.read_bytes()
+    j = finish(ed, ed.retakes(sel, ask=lambda p: '[{"line": 1, "why": "retake"}]'))
+    props = j["result"]["proposals"]
+    assert j["error"] is None and props and all(set(p) == {"clip", "words", "why"} and p["why"] == "retake" for p in props)
+    assert ep.edit_md.read_bytes() == before
+
+
+def test_retakes_over_http_and_page(tmp_path):
+    ep, ed = split_editor(tmp_path)
+    srv = server(ed, 0)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        body = webui._dump(ed._selection(ed._text()))
+        req = urllib.request.Request(f"http://127.0.0.1:{srv.server_address[1]}/api/retakes", json.dumps(body).encode(), method="POST")
+        with urllib.request.urlopen(req) as r:
+            assert r.status == 200 and json.load(r)["kind"] == "retakes"
+        finish(ed, ed.job.dump())
+    finally:
+        srv.shutdown()
+    page = webui.PAGE.read_text()
+    assert all(x in page for x in ("data-ai-retakes", "data-accept-all", "function propsPanel"))
