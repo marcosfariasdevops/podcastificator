@@ -7,8 +7,7 @@
       "status": "merged"
     },
     "003.1": {
-      "reason": "merge conflict in src/podcastifiator/webui.html",
-      "status": "blocked"
+      "status": "done"
     },
     "004.1": {
       "status": "planned"
