@@ -175,7 +175,8 @@ class Editor:
             "title": self.title, "maxDuration": self.max_duration, "maxSpeedup": self.edit.max_speedup,
             "version": _version(text), "savedAt": self.saved_at(), "outdated": self.outdated,
             "canSplit": self.episode is not None, "canRun": self.episode is not None,
-            "aiUnavailable": contentorder.llm_unavailable() if self.episode else None,
+            "aiUnavailable": (reason := contentorder.llm_unavailable() if self.episode else None),
+            "aiStartable": localai.startable(reason),
             "vocabulary": (self.episode.meta.get("vocabulary") or "") if self.episode else "",
             "fillers": list(self.episode.fmt.check.fillers) if self.episode else [],
             "job": self.job.dump() if self.job else None,
@@ -346,7 +347,7 @@ class Editor:
         """Start work(log, ask) as the one job, on the local model unless `ask` is given; the job fails with how
         to set it up when the local AI is not available."""
         def run(log):
-            if ask is None and (reason := contentorder.llm_unavailable()):
+            if ask is None and (reason := localai.ensure(log)):
                 raise ValueError(f"local AI not available: {reason}. Set it up under Settings on the projects page")
             return work(log, ask or contentorder._ollama_ask)
         return self._start(kind, run)
@@ -392,7 +393,7 @@ class Editor:
         ep = self.episode
 
         def work(log):
-            if ask is None and (reason := contentorder.llm_unavailable()):
+            if ask is None and (reason := localai.ensure(log)):
                 raise ValueError(f"local AI not available: {reason}. Set it up under Settings on the projects page")
             log(f"asking {contentorder.MODEL} for the order")
             store = ep.prepared(self.transcriber)
