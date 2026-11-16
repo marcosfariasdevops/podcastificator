@@ -170,6 +170,10 @@ Pauses longer than `edit.max_pause` are shortened automatically, and every clip 
 uv run podcastifiator edit episodes/bdc-2026-11-06       # opens http://localhost:8765/
 ```
 
+**Find retakes** (Edit step) asks the local model for false starts and production talk inside clips, shown underlined
+and listed with **Cut** / **Cut all**; nothing is cut until you accept, and the button is greyed with the reason when
+the local AI is not set up.
+
 The same `edit.md`, as a page: click a word or drag across words to cut them (click again to restore), **Cut line**
 on hover, **Drop clip** per clip, drag ⠿ to reorder, and **Listen as edited** or click a timestamp to hear a clip
 with its cuts skipped. The header shows the episode length against the format's max as you go. **Save** (Ctrl+S)
@@ -213,6 +217,7 @@ Files without numbers: see "Files without numbers".
 | `clips.py` | find raw files, parse `NNN[.n]_Speaker`, order, flag gaps and identical copies |
 | `autoorder.py` | order and name raw files with no number: clues, speaker_rules, alternation; the auto_order record |
 | `contentorder.py` | propose a play order from transcripts: heuristic, optional local model |
+| `aiassist.py` | the local model's suggestions on an edit: retakes to cut (more in later features) |
 | `audio.py` | all ffmpeg calls: enhance chain, decode, loudness measurement, two-pass master |
 | `transcribe.py` | the transcriber interface and its faster-whisper adapter |
 | `prepared.py` | the `work/` cache: enhanced WAV, transcript and per-clip check results, rebuilt when its inputs change |
