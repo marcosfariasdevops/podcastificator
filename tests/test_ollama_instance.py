@@ -5,7 +5,6 @@ import json
 import os
 import shutil
 import signal
-import socket
 import subprocess
 import sys
 import threading
@@ -39,12 +38,6 @@ if sys.argv[1] == "wait": time.sleep(60)
 """
 
 
-def _port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
-
-
 def _gone(pid: int) -> bool:
     for _ in range(50):
         try:
@@ -57,7 +50,8 @@ def _gone(pid: int) -> bool:
 
 @pytest.fixture(params=["fake", "real"])
 def env(request, tmp_path):
-    e = {**os.environ, "PODCASTIFIATOR_OLLAMA": f"http://127.0.0.1:{_port()}", "HOME": str(tmp_path)}
+    e = {k: v for k, v in os.environ.items() if k not in ("PODCASTIFIATOR_OLLAMA", "OLLAMA_MODELS")}
+    e["HOME"] = str(tmp_path)   # ours picks a free port itself
     if request.param == "fake":
         (tmp_path / "ollama").write_text(FAKE)
         (tmp_path / "ollama").chmod(0o755)
@@ -80,14 +74,50 @@ def test_own_ollama_stops_when_podcastifiator_ends(env, how):
 
 def test_quit_stops_our_ollama(monkeypatch, env):
     monkeypatch.setattr(os, "environ", env)
-    monkeypatch.setattr(contentorder, "OLLAMA", env["PODCASTIFIATOR_OLLAMA"])
+    monkeypatch.setattr(contentorder, "OLLAMA", None)
     monkeypatch.setattr(contentorder, "llm_unavailable", REAL_UNAVAILABLE)
     monkeypatch.setattr(localai, "serve", REAL_SERVE)
     assert localai.ensure(lambda m: None) != localai.NOT_RUNNING
-    pid = localai.PROC.pid
+    pid, first = localai.PROC.pid, contentorder.OLLAMA
     srv = server(port=0, ws=Workspace(Path(env["HOME"])))
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     req = urllib.request.Request(f"http://127.0.0.1:{srv.server_address[1]}/api/quit", json.dumps({}).encode(), method="POST")
     with urllib.request.urlopen(req) as r:
         assert json.load(r) == {"stopped": True}
-    assert _gone(pid)
+    assert _gone(pid) and contentorder.OLLAMA is None
+    assert first != "http://127.0.0.1:11434"
+
+
+def test_busy_port_never_blocks_ours(monkeypatch, env):
+    """Whatever holds a port (another Ollama on 11434, an earlier instance), ours binds a free one."""
+    import socket
+    monkeypatch.setattr(os, "environ", env)
+    monkeypatch.setattr(contentorder, "OLLAMA", None)
+    monkeypatch.setattr(contentorder, "llm_unavailable", REAL_UNAVAILABLE)
+    monkeypatch.setattr(localai, "serve", REAL_SERVE)
+    with socket.socket() as held:
+        held.bind(("127.0.0.1", 0)); held.listen()
+        taken = held.getsockname()[1]
+        assert localai.ensure(lambda m: None) != localai.NOT_RUNNING
+        assert not contentorder.OLLAMA.endswith(f":{taken}")
+    localai.stop()
+
+
+def test_models_already_downloaded_are_reused(monkeypatch, tmp_path):
+    name, _, tag = contentorder.MODEL.partition(":")
+    have = tmp_path / "service-models"
+    (have / "manifests/registry.ollama.ai/library" / name).mkdir(parents=True)
+    (have / "manifests/registry.ollama.ai/library" / name / tag).write_text("{}")
+    (have / "blobs").mkdir()
+    monkeypatch.setattr(localai.Path, "home", lambda: tmp_path / "nobody")
+    monkeypatch.setenv("OLLAMA_MODELS", str(tmp_path / "empty"))
+    assert localai.models_dir() in (None, localai.Path("/var/lib/ollama/.ollama/models"),
+                                    localai.Path("/usr/share/ollama/.ollama/models"))   # this machine's service, if any
+    monkeypatch.setenv("OLLAMA_MODELS", str(have))
+    monkeypatch.setattr(contentorder, "OLLAMA", "http://127.0.0.1:1")
+    assert localai.models_dir() == have and localai._env()["OLLAMA_MODELS"] == str(have)
+    have.chmod(0o555)
+    try:
+        assert localai._env()["OLLAMA_NOPRUNE"] == "1"   # read-only: another user's folder
+    finally:
+        have.chmod(0o755)
