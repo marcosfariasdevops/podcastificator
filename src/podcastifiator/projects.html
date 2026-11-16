@@ -59,9 +59,15 @@
   .row .day small { display:block; font:500 10px var(--ui); color:var(--mute); text-transform:uppercase; letter-spacing:.06em; margin-top:3px; }
   .row .mute { overflow:hidden; text-overflow:ellipsis; display:block; }
   dialog { border:1px solid var(--line); border-radius:14px; background:var(--sheet); color:var(--ink); padding:22px 24px; width:min(440px,92vw); }
+  dialog { max-height:92vh; }
+  fieldset { border:1px solid var(--line); border-radius:10px; margin:16px 0 0; padding:0 12px 12px; }
+  legend { font:600 12px var(--ui); color:var(--mute); padding:0 4px; }
+  .two { display:grid; grid-template-columns:1fr 1fr; gap:0 12px; }
   dialog::backdrop { background:#0006; }
   .hint { font-size:12px; color:var(--mute); margin:6px 0 0; }
-  @media (max-width:600px) { .main { padding:20px 18px 80px; } }
+  .top button, .top a.btn { white-space:nowrap; }
+  @media (max-width:600px) { .main { padding:20px 18px 80px; } .top { gap:6px; padding:0 12px; } }
+  @media (max-width:440px) { .top h1 { display:none; } }   /* the breadcrumb's Projects link leads home */
   .form { max-width:420px; }
   .step { display:grid; grid-template-columns:34px 1fr; gap:0 14px; margin-top:22px; }
   .step .n { width:28px; height:28px; border-radius:50%; border:1.5px solid var(--line); display:grid; place-items:center; font-weight:600; font-size:13px; color:var(--mute); }
@@ -86,7 +92,7 @@
 </head>
 <body>
 <div class="wb">
-  <header class="top"><h1><a href="#" style="color:inherit;text-decoration:none">Podcastifiator</a></h1><span class="sp"></span><a class="btn" href="#settings">Settings</a><button class="primary" id="add">New episode</button></header>
+  <header class="top"><h1><a href="#" style="color:inherit;text-decoration:none">Podcastifiator</a></h1><span class="sp"></span><a class="btn" href="#settings">Settings</a><button id="addp">New project</button><button class="primary" id="add">New episode</button></header>
   <main class="main" id="main"></main>
 </div>
 <dialog id="dlg" aria-labelledby="new-h"></dialog>
@@ -159,17 +165,18 @@ function browse(path) {   // one folder level: formats, years, months, then the 
   const inside = ok.filter(p => folderOf(p).slice(0, path.length).every((x, i) => x === path[i])).sort((a, b) => day(b) - day(a));
   const head = (title, n) => `${path.length ? crumbs(path.slice(0, -1)) : ""}<h2><span class="${path.length === 3 ? "cap" : ""}">${esc(title)}</span>
     <small>${n} episode${n === 1 ? "" : "s"}</small></h2>`;
-  if (!D.projects.length) return `<h2>Projects</h2><p class="mute">No episodes yet. <button class="primary" onclick="openNew()">New episode</button></p>`;
+  if (path.length === 1 && !inside.length) return head(fmt, 0) + `<p class="mute">No episodes yet.</p><button class="primary" onclick="openNew()">New episode</button>`;
   if (month) return head(`${MON(+month)} ${year}`, inside.length) + `<div class="rows">${inside.map(p => `<a class="row" href="#${enc(p.name)}">
       <span class="day">${day(p).getDate()}<small>${day(p).toLocaleString("pt-BR", { weekday: "short" })}</small></span>
       <span><b>${esc(short(p))}</b><span class="mute">${esc(p.name)}</span></span>${badge(p)}</a>`).join("")}</div>`;
   const groups = new Map();   // newest first, so years and months list newest first; formats are sorted by name
   for (const p of inside) { const k = folderOf(p)[path.length]; groups.set(k, [...(groups.get(k) || []), p]); }
+  if (!path.length) D.formats.forEach(f => groups.has(f.label) || groups.set(f.label, []));   // a project with no episodes yet
   const keys = [...groups.keys()]; if (!path.length) keys.sort((a, b) => a.localeCompare(b));
   const bad = path.length ? [] : D.projects.filter(p => p.error);
   return head(path.length ? label(path.length - 1, path.at(-1)) : "Projects", inside.length) + `<div class="tiles">${keys.map(k => { const ps = groups.get(k);
     return `<a class="tile" href="${fhref([...path, k])}"><div class="ic"></div><b class="${path.length === 2 ? "cap" : ""}">${esc(label(path.length, k))}</b>
-      <span class="mute">${ps.length} episode${ps.length === 1 ? "" : "s"} · latest ${day(ps[0]).toLocaleDateString("pt-BR")}</span></a>`; }).join("")}
+      <span class="mute">${ps.length ? `${ps.length} episode${ps.length === 1 ? "" : "s"} · latest ${day(ps[0]).toLocaleDateString("pt-BR")}` : "No episodes yet"}</span></a>`; }).join("")}
     ${bad.map(p => `<a class="tile" href="#${enc(p.name)}"><b>${esc(p.name)}</b>${badge(p)}</a>`).join("")}</div>`;
 }
 
@@ -187,6 +194,38 @@ function openNew() {   // inside a folder, the format and month are filled in fr
     <p class="hint">Filed under the format, then the year and month of this date.</p>
     <p><button class="primary">Create</button> <button type="button" onclick="this.closest('dialog').close()">Cancel</button></p>
     <p class="err" id="create-err"></p></form>`;
+  dlg.showModal();
+}
+
+// New project = a new show format in formats/: the main settings here, the rest (filter chains, speaker rules,
+// cut phrases) copied from the format it is based on.
+const FIELDS = [["max_duration", "Max duration (min)", "number", "Empty: no limit"], ["language", "Language", "text", "Whisper code: pt, en, es…"],
+  ["edit.gap", "Gap between clips (s)", "number"], ["edit.max_pause", "Longest pause kept (s)", "number"],
+  ["edit.pad", "Room around cuts (s)", "number"], ["edit.max_speedup", "Max speed-up to fit (×)", "number", "1 = off, up to 2"],
+  ["output.bitrate", "Bitrate", "text"], ["output.loudness", "Loudness (LUFS)", "number"]];
+function openProject() {
+  const dlg = document.getElementById("dlg"), base = D.formats[0];
+  const input = ([k, lbl, type, hint]) => `<div><label for="${k}">${lbl}</label><input id="${k}" name="${k}" type="${type}" step="any"
+    ${k === "max_duration" ? 'min="1"' : ""} ${k === "max_duration" ? "" : "required"}>${hint ? `<p class="hint">${hint}</p>` : ""}</div>`;
+  dlg.innerHTML = `<h2 id="new-h">New project</h2><form id="newproj">
+    <label for="pn">Name</label><input id="pn" name="name" placeholder="Entrevistas da semana" required autofocus>
+    <label for="base">Start from</label><select id="base" name="base">${D.formats.map(f =>
+      `<option value="${esc(f.name)}">${esc(f.label)}</option>`).join("")}<option value="">Defaults</option></select>
+    <p class="hint">Copies its audio cleanup, speaker rules and cut phrases; change the settings below.</p>
+    <label for="vocabulary">Vocabulary</label><input id="vocabulary" name="vocabulary" placeholder="Names and places Whisper should spell right">
+    <div class="two">${input(FIELDS[0])}${input(FIELDS[1])}</div>
+    <fieldset><legend>Editing</legend><div class="two">${FIELDS.slice(2, 6).map(input).join("")}</div></fieldset>
+    <fieldset><legend>Output</legend><div class="two"><div><label for="output.format">File type</label><select id="output.format" name="output.format">
+      ${["mp3", "m4a", "wav"].map(x => `<option>${x}</option>`).join("")}</select></div>${FIELDS.slice(6).map(input).join("")}</div></fieldset>
+    <p><button class="primary">Create</button> <button type="button" onclick="this.closest('dialog').close()">Cancel</button></p>
+    <p class="err" id="create-err"></p></form>`;
+  const fill = name => {   // the base's values; no base: what the defaults would give
+    const st = D.formats.find(f => f.name === name)?.settings || D.defaults;
+    for (const [k, v] of Object.entries(st)) { const el = dlg.querySelector(`[name="${k}"]`);
+      if (el) el.value = k === "max_duration" ? (v ? +(v / 60).toFixed(2) : "") : v ?? ""; }
+  };
+  fill(base?.name ?? "");
+  dlg.querySelector("#base").onchange = e => fill(e.target.value);
   dlg.showModal();
 }
 
@@ -263,9 +302,19 @@ function wire(p) {
 }
 
 document.getElementById("add").onclick = openNew;
+document.getElementById("addp").onclick = openProject;
 document.addEventListener("submit", async e => {
   e.preventDefault();
   const f = new FormData(e.target);
+  if (e.target.id === "newproj") {
+    const body = Object.fromEntries(f);
+    if (body.max_duration) body.max_duration = String(Math.round(body.max_duration * 60));
+    try {
+      const fmt = await api("/api/formats", { method: "POST", body: JSON.stringify(body) });
+      D.formats.push(fmt); document.getElementById("dlg").close(); location.hash = fhref([fmt.label]);
+    } catch (err) { document.getElementById("create-err").textContent = err.message; }
+    return;
+  }
   try {
     const p = await api("/api/projects", { method: "POST", body: JSON.stringify({ title: f.get("title"), format: f.get("format"), date: f.get("date") }) });
     setProject(p); document.getElementById("dlg").close(); location.hash = enc(p.name);

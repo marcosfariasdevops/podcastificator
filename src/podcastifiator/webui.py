@@ -481,6 +481,7 @@ class Workspace:
         dirs.sort(key=lambda d: (d / "episode.yaml").stat().st_mtime, reverse=True)
         fmts = [load_format(f) for f in sorted(config.FORMATS_DIR.glob("*.yaml"))]
         return {"formats": [{"name": f.path.stem, "label": f.name, "settings": _settings(f)} for f in fmts],
+                "defaults": _settings(config._build(config.FORMATS_DIR / "defaults.yaml", config.DEFAULTS)),
                 "projects": [self.summary(d.name) for d in dirs]}
 
     def summary(self, name: str) -> dict:
@@ -541,6 +542,7 @@ class Workspace:
             if not v and key not in ("vocabulary", "max_duration"):
                 raise ValueError(f"{key} cannot be empty")
             v = None if key == "max_duration" and not v else typ(v)   # a bad number raises ValueError
+            v = int(v) if isinstance(v, float) and v.is_integer() else v
             *sect, k = key.split(".")
             (d.setdefault(sect[0], {}) if sect else d)[k] = v
         dst.write_text(yaml.safe_dump(d, allow_unicode=True, sort_keys=False))

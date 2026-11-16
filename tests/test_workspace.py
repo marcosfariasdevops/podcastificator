@@ -183,6 +183,7 @@ def test_new_project_writes_a_format_from_a_base_and_the_form(web, tmp_path, mon
     call, ws, tmp = web
     base = next(f for f in call("/api/projects")[1]["formats"] if f["name"] == "bom-dia-cuite")
     assert base["settings"]["max_duration"] == 720 and base["settings"]["output.format"] == "mp3"
+    assert call("/api/projects")[1]["defaults"]["max_duration"] is None
 
     form = {"name": "Entrevistas da Semana", "base": "bom-dia-cuite", "max_duration": "1800", "edit.gap": "0.5",
             "output.format": "m4a", "vocabulary": "Cuité, rádio"}
