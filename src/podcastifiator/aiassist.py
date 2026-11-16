@@ -126,3 +126,30 @@ def episode_text(title: str, text: str, ask) -> str:
         raise Unavailable("llm: answer was not the episode text asked for")
     return (f"# {t.strip()}\n\n{d.strip()}\n\n"
             + "".join(f"- {x.strip()}\n" for x in got["topics"] if isinstance(x, str) and x.strip()))
+
+
+NAMES_PROMPT = (
+    "List the proper names in this podcast transcript: people, places, organisations, brands and show names, "
+    "spelled as they are normally written. Answer with a JSON array of strings and nothing else; [] if there are none."
+)
+
+
+def names(text: str, ask) -> list[str]:
+    if not text.strip():
+        return []
+    got = answer_json(ask(f"{NAMES_PROMPT}\n\n{text}"))
+    if not isinstance(got, list):
+        raise Unavailable("llm: answer was not a list of names")
+    out = (e.replace(",", " ").strip() for e in got if isinstance(e, str))   # the vocabulary is comma-separated
+    return [n for n in out if 2 <= len(n) <= 60 and any(c.isalpha() for c in n)]
+
+
+def new_names(found: list[str], vocabulary: str) -> list[str]:
+    """`found` without repeats and without what `vocabulary` (comma-separated) has, case-insensitively."""
+    seen = {v.strip().casefold() for v in vocabulary.split(",")}
+    out = []
+    for n in found:
+        if n.casefold() not in seen:
+            seen.add(n.casefold())
+            out.append(n)
+    return out

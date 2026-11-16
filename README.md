@@ -176,6 +176,10 @@ uv run podcastifiator edit episodes/bdc-2026-11-06       # opens http://localhos
 and listed with **Cut** / **Cut all**; nothing is cut until you accept, and the button is greyed with the reason when
 the local AI is not set up.
 
+**Suggest names** (Prepare step) lists proper names the local model finds in the transcripts with checkboxes; checked
+ones are appended to `vocabulary` in episode.yaml, and Whisper uses them from the next **Prepare…**, which is not
+started for you.
+
 **Generate episode text** (Steps tab) asks the local model for a title, a short description and topic bullets from the
 text you kept, writes them to `out/<name>-notes.md` and shows them in an editable box with **Copy**; generating again
 keeps the previous file as `.bak`.
@@ -223,7 +227,7 @@ Files without numbers: see "Files without numbers".
 | `clips.py` | find raw files, parse `NNN[.n]_Speaker`, order, flag gaps and identical copies |
 | `autoorder.py` | order and name raw files with no number: clues, speaker_rules, alternation; the auto_order record |
 | `contentorder.py` | propose a play order from transcripts: heuristic, optional local model |
-| `aiassist.py` | the local model's suggestions on an edit: retakes to cut, cuts to fit max_duration, episode text (more in later features) |
+| `aiassist.py` | the local model's suggestions on an edit: retakes to cut, cuts to fit max_duration, episode text, vocabulary names (more in later features) |
 | `audio.py` | all ffmpeg calls: enhance chain, decode, loudness measurement, two-pass master |
 | `transcribe.py` | the transcriber interface and its faster-whisper adapter |
 | `prepared.py` | the `work/` cache: enhanced WAV, transcript and per-clip check results, rebuilt when its inputs change |

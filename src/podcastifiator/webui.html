@@ -321,7 +321,7 @@
 <audio id="au" preload="metadata"></audio>
 <script>
 const S = { clips:{}, order:[], dropped:new Set(), cut:{}, preview:null, now:null, version:'', saved:'', undo:[], msg:'', speakers:[], respelled:[], renders:[], sorting:null, provenance:{}, canSplit:false,
-            canRun:false, vocabulary:'', fillers:new Set(), job:null, flag:null, maxSpeedup:1, speed:false, props:null };
+            canRun:false, vocabulary:'', fillers:new Set(), job:null, flag:null, maxSpeedup:1, speed:false, props:null, names:null };
 const fmt = t => `${Math.floor(t/60)}:${String(Math.floor(t%60)).padStart(2,'0')}`;
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const isCut = (cid, i) => S.cut[cid].has(i);
@@ -471,6 +471,19 @@ function propsPanel() {
       return `<li class="warn"><span><a href="#" class="spot" data-spot-cid="${esc(x.clip)}" data-spot-t="${c.words[x.words[0]].s}">${esc(x.clip)} @ ${fmt(c.words[x.words[0]].s)}</a> ${
         esc(x.words.map(i => c.words[i].t).join(' '))}<small>${esc(x.why)}</small></span><button data-accept="${k}">Cut</button></li>`; }).join('')}</ul></div>`;
 }
+function namesPanel() {
+  const n = S.names; if (!n || (n.items && !n.items.length)) return '';
+  if (n.added) return `<div class="props job"><div class="job-top"><strong>${n.added.length ? `Added ${esc(n.added.join(', '))} to the vocabulary in episode.yaml` : 'Already in the vocabulary'}</strong><button class="quiet" data-names-x>Dismiss</button></div>
+    <p>Whisper uses it from the next prepare; it is not started for you.</p><button data-prepare>Prepare again…</button></div>`;
+  return `<div class="props job warn"><div class="job-top"><strong>Names for the vocabulary</strong><button class="quiet" data-names-x>Dismiss</button></div>
+    ${n.items.map((x, k) => `<label class="opt"><input type="checkbox" data-name="${k}" ${n.on.has(k) ? 'checked' : ''}><span>${esc(x)}</span></label>`).join('')}
+    <button data-names-add ${n.on.size ? '' : 'disabled'}>Add ${n.on.size} to vocabulary</button></div>`;
+}
+async function addNames() {
+  const r = await fetch('api/vocabulary', { method:'POST', body:JSON.stringify({ names:[...S.names.on].map(k => S.names.items[k]) }) }), j = await r.json();
+  if (!r.ok) S.msg = plain(j.error); else { S.vocabulary = j.vocabulary; S.names = { added:j.added }; }
+  render();
+}
 function acceptProps(ks) {
   const taken = ks.map(k => S.props.items[k]).filter(Boolean);
   S.props.items = S.props.items.filter((_, k) => !ks.includes(k));
@@ -528,7 +541,8 @@ function steps(p, d) {
   const sub = fitToggle(p) + fitCuts(p);
   const list = [
     { t:'Prepare', st:'done', p:`${S.order.length} clips enhanced and transcribed`,
-      go:S.canRun ? `<button id="ppb" ${busy} title="Enhance and transcribe clips that are out of date; set the vocabulary">Prepare again…</button>` : '' },
+      go:(S.canRun ? `<button id="ppb" ${busy} title="Enhance and transcribe clips that are out of date; set the vocabulary">Prepare again…</button>` : '') +
+        aiButton('data-ai-names', 'Suggest names', 'names', 'Finding names…', 'Ask the local AI for proper names in the transcripts, to add to the vocabulary Whisper uses to spell them') + (S.canRun && aiBlocked() ? aiOff() : '') },
     { t:'Edit', st:over ? 'bad' : notes.length ? 'warn' : 'done',
       p:`${over ? `<span class="em">${fmt(d)} is ${fmt(d - S.max)} over the ${fmt(S.max)} limit.</span> ` : `${fmt(d)}${S.max ? `, ${fmt(S.max - d)} to spare. ` : '. '}`}Click a word to strike it or drag across several; drag a clip in the timeline to move it.`,
       sub, go:toIss(notes.length) + aiButton('data-ai-retakes', 'Find retakes', 'retakes', 'Finding retakes…', 'Ask the local AI for false starts said again and production talk inside the clips. Nothing is cut until you accept') + (S.canRun && aiBlocked() ? aiOff() : '') },
@@ -551,7 +565,7 @@ function steps(p, d) {
     : `<ol class="steps">${list.map((x, i) => `
     <li class="step ${x.st} ${x === next ? 'next' : ''}"><span class="dot" aria-hidden="true">${x.st === 'done' ? '✓' : x.st === 'bad' ? '!' : i + 1}</span><div>
       <h3>${x.t}${x === next ? '<span class="tag">Next</span>' : ''}</h3><p>${x.p}</p>${x.sub ? `<div class="sub">${x.sub}</div>` : ''}${x.go ? `<div class="go">${x.go}</div>` : ''}</div></li>`).join('')}</ol>`;
-  return `${tabs}<div id="job"></div>${propsPanel()}${body}${tab === 'iss' ? '' : textPanel()}`;
+  return `${tabs}<div id="job"></div>${propsPanel()}${namesPanel()}${body}${tab === 'iss' ? '' : textPanel()}`;
 }
 function primary() {   // one primary button, the next step: Save while there are changes, else Render
   if (dirty() || !S.canRun) return `<button id="save" class="primary" ${dirty() && !running() ? '' : 'disabled'} title="Ctrl+S">Save</button>`;
@@ -618,7 +632,7 @@ function goClip(cid) {   // scroll the transcript so the clip starts under the t
 
 // ---- jobs: render, check and prepare run on the server one at a time; the page polls until each ends ----
 const running = () => !!S.job && !S.job.done;
-const VERB = { render:'Rendering', fix:'Fixing', check:'Checking', prepare:'Preparing', order:'Checking the order with AI', retakes:'Finding retakes with AI', fitcuts:'Picking cuts to fit with AI', eptext:'Writing the episode text with AI' };
+const VERB = { render:'Rendering', fix:'Fixing', check:'Checking', prepare:'Preparing', order:'Checking the order with AI', retakes:'Finding retakes with AI', fitcuts:'Picking cuts to fit with AI', eptext:'Writing the episode text with AI', names:'Finding names with AI' };
 function renderButton(id, cls = '') {
   const why = running() ? `${VERB[S.job.kind]}…` : dirty() ? 'Save first: render plays edit.md as saved' : 'Write the next version into out/';
   return `<button id="${id}" class="${cls}" data-render ${dirty() || running() ? 'disabled' : ''} title="${esc(why)}">${
@@ -626,7 +640,8 @@ function renderButton(id, cls = '') {
 }
 function jobBody(j) {
   const r = j.result;
-  if (j.error) return { cls:'err', head:`${{ render:'Render', fix:'Fix', check:'Check', prepare:'Prepare', order:'Order check', retakes:'Find retakes', fitcuts:'Suggest cuts to fit', eptext:'Episode text' }[j.kind]} failed`, msg:j.error, notes:[] };
+  if (j.error) return { cls:'err', head:`${{ render:'Render', fix:'Fix', check:'Check', prepare:'Prepare', order:'Order check', retakes:'Find retakes', fitcuts:'Suggest cuts to fit', eptext:'Episode text', names:'Suggest names' }[j.kind]} failed`, msg:j.error, notes:[] };
+  if (j.kind === 'names') return { cls:r.notes.length ? 'warn' : '', head:r.names.length ? `${r.names.length} new name${r.names.length === 1 ? '' : 's'} found` : 'No new names found', msg:'', notes:r.notes };
   if (j.kind === 'eptext') return { cls:'', head:`Wrote out/${r.name}`, msg:'Shown under Episode text: edit it there, then Copy.', notes:[] };
   if (r?.proposals) return { cls:r.notes.length ? 'warn' : '', head:r.proposals.length ? `The AI suggests ${r.proposals.length} cut${r.proposals.length > 1 ? 's' : ''}: accept them below` : 'The AI found nothing to cut', msg:'', notes:r.notes };
   if (j.kind === 'order') return { cls:r.notes.length ? 'warn' : '', head:r.notes.length ? 'The AI suggests another order' : 'Order check: the AI agrees with the numbering',
@@ -676,6 +691,7 @@ async function jobDone(j) {
   if (j.kind === 'prepare') await load();   // the clips may have changed, and a fresh edit.md replaced the old one
   else if (j.kind === 'order') { if (j.result) S.sorting = j.result.sorting; }   // unsaved edits stay
   else if (j.kind === 'eptext') { if (j.result) S.episodeText = j.result.text; }
+  else if (j.kind === 'names') { if (j.result) S.names = { items:j.result.names, on:new Set(j.result.names.map((_, k) => k)) }; }
   else if (j.result?.proposals) S.props = { kind:j.kind, items:j.result.proposals };
   else await loadRenders();
   drawRenders(); render();
@@ -1117,6 +1133,10 @@ document.addEventListener('click', e => {
   if (t.dataset.aiRetakes !== undefined) startJob('api/retakes', JSON.parse(body()));
   if (t.dataset.accept !== undefined) acceptProps([+t.dataset.accept]);
   if (t.dataset.acceptAll !== undefined) acceptProps(S.props.items.map((_, k) => k));
+  if (t.dataset.aiNames !== undefined) startJob('api/names', {});
+  if (t.dataset.namesX !== undefined) { S.names = null; render(); }
+  if (t.dataset.prepare !== undefined) openPrepare();
+  if (t.dataset.namesAdd !== undefined) addNames();
   if (t.dataset.propsX !== undefined) { S.props = null; render(); }
   if (t.dataset.openRender && !document.getElementById('rd').classList.contains('open')) drawer('rd');
   if (t.dataset.load) loadCuts(t.dataset.load);
@@ -1133,6 +1153,7 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('change', e => {
   if (e.target.id === 'speed-fit') { S.speed = e.target.checked; return changed(); }
+  if (e.target.dataset.name !== undefined) { const on = S.names.on, k = +e.target.dataset.name; on.has(k) ? on.delete(k) : on.add(k); return render(); }
   if (e.target.id !== 'sort') return;
   const opt = S.sorting.options.find(o => o.method === e.target.value);
   if (opt?.order) change(() => { S.order = [...opt.order]; }); else render();
@@ -1158,7 +1179,7 @@ async function load() {   // the episode from the server, as saved; also after a
   const d = await (await fetch('api/state')).json();
   Object.assign(S, { title:d.title, max:d.maxDuration, maxSpeedup:d.maxSpeedup ?? 1, savedAt:d.savedAt, clips:d.clips, order:d.order, dropped:new Set(d.dropped),
                      version:d.version, respelled:d.respelled, renders:d.renders, sorting:d.sorting, provenance:d.provenance,
-                     canSplit:d.canSplit, canRun:d.canRun, aiUnavailable:d.aiUnavailable, aiStartable:d.aiStartable, outdated:d.outdated, vocabulary:d.vocabulary, fillers:new Set(d.fillers.map(norm)), cut:{}, undo:[], preview:null, props:null, episodeText:d.episodeText,
+                     canSplit:d.canSplit, canRun:d.canRun, aiUnavailable:d.aiUnavailable, aiStartable:d.aiStartable, outdated:d.outdated, vocabulary:d.vocabulary, fillers:new Set(d.fillers.map(norm)), cut:{}, undo:[], preview:null, props:null, names:null, episodeText:d.episodeText,
                      speakers:[...new Set(d.order.map(cid => d.clips[cid].speaker))] });
   for (const cid of Object.keys(d.clips)) S.cut[cid] = new Set(d.cut[cid] || []);
   S.saved = snapshot();
