@@ -335,6 +335,21 @@ class Editor:
             return {"name": target.name if target else None, "notes": notes, "score": sc}
         return self._start("check", work)
 
+    def check_order(self, ask=None) -> dict:
+        """Start the local model's order check (see Episode.check_order): notes when it disagrees with the
+        numbering, and the Sorting options with its order added. Fails when the local AI is not set up."""
+        ep = self.episode
+
+        def work(log):
+            if ask is None and (reason := contentorder.llm_unavailable()):
+                raise ValueError(f"local AI not available: {reason}. Set it up under Settings on the projects page")
+            log(f"asking {contentorder.MODEL} for the order")
+            store = ep.prepared(self.transcriber)
+            notes = ep.check_order([store.get(c, build=False) for c in ep.clips()[0]], ask)
+            self.auto = ep.auto_order
+            return {"notes": notes, "sorting": self.sorting()}
+        return self._start("order", work)
+
     def prepare(self, version: str, rebuild: bool = False, reset_edit: bool = False,
                 vocabulary: str | None = None) -> dict:
         """Start `prepare`: store the episode's vocabulary when given, bring every clip up to date (all of them
@@ -723,6 +738,8 @@ def _handler(editor: Editor | None = None, ws: Workspace | None = None):
                     return self._json(editor.fix(str(body.get("name", ""))))
                 if self.path == "/api/check":
                     return self._json(editor.check(body.get("name") or None))
+                if self.path == "/api/order":
+                    return self._json(editor.check_order())
                 if self.path == "/api/prepare":
                     vocab = body.get("vocabulary")
                     return self._json(editor.prepare(str(body.get("version", "")), bool(body.get("rebuild")),

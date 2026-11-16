@@ -60,6 +60,7 @@
   .wb-l { border-right:1px solid var(--line); padding:16px 10px; }
   .wb-l .lbl { padding-left:8px; }
   .wb-l .sort { padding-left:8px; margin:0 0 10px; } .wb-l .sort select { flex:1; min-width:0; }
+  .wb-l .ai { margin:-4px 0 10px 8px; }
   .wb-r { border-left:1px solid var(--line); padding:20px 18px 40px; }
   .wb-c { padding:0 40px 120px; }
 
@@ -450,7 +451,9 @@ function sortSelect() {
   const active = S.sorting.options.find(o => o.order && o.order.join() === S.order.join())?.method;
   return `<label class="sort">Sorting <select id="sort">${active ? '' : '<option value="" selected disabled>Custom</option>'}${
     S.sorting.options.map(o => `<option value="${esc(o.method)}" ${o.order ? '' : 'disabled'} ${o.method === active ? 'selected' : ''}>${
-      esc(o.order ? o.label : `${o.label} - ${o.reason}`)}</option>`).join('')}</select></label>`;
+      esc(o.order ? o.label : `${o.label} - ${o.reason}`)}</option>`).join('')}</select></label>${
+    S.canRun ? `<button class="quiet ai" data-ai-order ${running() ? 'disabled' : ''} title="Ask the local AI model for the order the clips were recorded in; its order is then offered under Sorting">${
+      running() && S.job.kind === 'order' ? 'Checking order…' : 'Check order with AI'}</button>` : ''}`;
 }
 
 // ---- steps: prepare, edit, save, render, check, each with its state and buttons; the first one not done is Next ----
@@ -571,7 +574,7 @@ function goClip(cid) {   // scroll the transcript so the clip starts under the t
 
 // ---- jobs: render, check and prepare run on the server one at a time; the page polls until each ends ----
 const running = () => !!S.job && !S.job.done;
-const VERB = { render:'Rendering', fix:'Fixing', check:'Checking', prepare:'Preparing' };
+const VERB = { render:'Rendering', fix:'Fixing', check:'Checking', prepare:'Preparing', order:'Checking the order with AI' };
 function renderButton(id, cls = '') {
   const why = running() ? `${VERB[S.job.kind]}…` : dirty() ? 'Save first: render plays edit.md as saved' : 'Write the next version into out/';
   return `<button id="${id}" class="${cls}" data-render ${dirty() || running() ? 'disabled' : ''} title="${esc(why)}">${
@@ -579,7 +582,9 @@ function renderButton(id, cls = '') {
 }
 function jobBody(j) {
   const r = j.result;
-  if (j.error) return { cls:'err', head:`${{ render:'Render', fix:'Fix', check:'Check', prepare:'Prepare' }[j.kind]} failed`, msg:j.error, notes:[] };
+  if (j.error) return { cls:'err', head:`${{ render:'Render', fix:'Fix', check:'Check', prepare:'Prepare', order:'Order check' }[j.kind]} failed`, msg:j.error, notes:[] };
+  if (j.kind === 'order') return { cls:r.notes.length ? 'warn' : '', head:r.notes.length ? 'The AI suggests another order' : 'Order check: the AI agrees with the numbering',
+    msg:'', notes:r.notes };
   const sc = r?.score ? ` · score ${r.score.overall} (${r.score.grade})` : '';
   if (j.kind === 'render' || j.kind === 'fix') return { cls:r.notes.length ? 'warn' : '', head:`${r.from ? `Fixed ${r.from} into` : 'Wrote'} ${r.name}, ${fmt(r.duration)}${sc}`,
     msg:r.notes.length ? '' : 'No problems found.', notes:r.notes, open:r.name };
@@ -623,6 +628,7 @@ function pollJob() {
 }
 async function jobDone(j) {
   if (j.kind === 'prepare') await load();   // the clips may have changed, and a fresh edit.md replaced the old one
+  else if (j.kind === 'order') { if (j.result) S.sorting = j.result.sorting; }   // unsaved edits stay
   else await loadRenders();
   drawRenders(); render();
 }
@@ -1045,6 +1051,7 @@ document.addEventListener('click', e => {
   if (t.dataset.render !== undefined) renderNow();
   if (t.dataset.check) checkNow(t.dataset.check);
   if (t.dataset.fix) fixNow(t.dataset.fix);
+  if (t.dataset.aiOrder !== undefined) startJob('api/order', {});
   if (t.dataset.openRender && !document.getElementById('rd').classList.contains('open')) drawer('rd');
   if (t.dataset.load) loadCuts(t.dataset.load);
   if (t.dataset.drop) toggleDrop(t.dataset.drop);
