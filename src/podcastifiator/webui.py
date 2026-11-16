@@ -180,6 +180,7 @@ class Editor:
             "vocabulary": (self.episode.meta.get("vocabulary") or "") if self.episode else "",
             "fillers": list(self.episode.fmt.check.fillers) if self.episode else [],
             "job": self.job.dump() if self.job else None,
+            "episodeText": f.read_text() if self.episode and (f := self.episode.notes_file).exists() else None,
             "respelled": respelled, "renders": self.renders(), "sorting": self.sorting(),
             "provenance": self.provenance(), **_dump(sel),
             "clips": {cid: {"speaker": self.speakers[cid], "duration": s.duration,
@@ -386,6 +387,25 @@ class Editor:
             notes = [f"the AI's cuts save {saved:.0f}s of the {over:.0f}s over; Speed up to fit or cut more by hand"] if saved < over else []
             return {"proposals": [c.dump() for c in cuts], "notes": notes, "over": over}
         return self._ai("fitcuts", work, ask)
+
+    def episode_text(self, sel: Selection, ask=None) -> dict:
+        """Start the local model's title, description and topics from the kept text; written to out/<name>-notes.md."""
+        text = aiassist.kept_text([(self.speakers[c], self.sources[c].words,
+                                    set(range(len(self.sources[c].words))) - sel.cut.get(c, set()))
+                                   for c in sel.order if c not in sel.dropped])
+        if not text:
+            raise ValueError("nothing kept to describe")
+
+        def work(log, ask):
+            log(f"asking {contentorder.MODEL} for the episode text")
+            md = aiassist.episode_text(self.title, text, ask)
+            f = self.episode.notes_file
+            f.parent.mkdir(exist_ok=True)
+            if f.exists():
+                f.with_name(f.name + ".bak").write_text(f.read_text())   # hand edits survive one regeneration
+            f.write_text(md)
+            return {"name": f.name, "text": md}
+        return self._ai("eptext", work, ask)
 
     def check_order(self, ask=None) -> dict:
         """Start the local model's order check (see Episode.check_order): notes when it disagrees with the
@@ -879,6 +899,8 @@ def _handler(editor: Editor | None = None, ws: Workspace | None = None):
                 sel = _load(body, editor.sources)
                 if self.path == "/api/fit-cuts":
                     return self._json(editor.fit_cuts(sel))
+                if self.path == "/api/episode-text":
+                    return self._json(editor.episode_text(sel))
                 if self.path == "/api/retakes":
                     return self._json(editor.retakes(sel))
                 if self.path == "/api/preview":

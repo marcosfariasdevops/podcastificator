@@ -576,3 +576,23 @@ def test_fit_cuts_job_proposes_without_writing(tmp_path):
     assert ep.edit_md.read_bytes() == before
     page = webui.PAGE.read_text()
     assert "data-ai-fit" in page and "function fitCuts" in page
+
+
+def test_episode_text_job_writes_notes_and_keeps_a_bak(tmp_path):
+    ep, ed = split_editor(tmp_path)
+    sel = ed._selection(ed._text())
+    assert "local AI not available" in finish(ed, ed.episode_text(sel))["error"]
+    assert not ep.notes_file.exists()
+    ans = '{"title": " Ep ", "description": "D.", "topics": ["a", " ", 3, "b"]}'
+    j = finish(ed, ed.episode_text(sel, ask=lambda p: ans))
+    res = j["result"]
+    assert j["error"] is None and res["name"] == f"{ep.root.name}-notes.md"
+    assert ep.notes_file.read_text() == res["text"] == ed.state()["episodeText"]
+    first = res["text"]
+    finish(ed, ed.episode_text(sel, ask=lambda p: ans.replace("Ep", "Two")))
+    assert ep.notes_file.with_name(ep.notes_file.name + ".bak").read_text() == first
+    assert not [r for r in ed.renders() if str(r.get("name", "")).endswith(".md")]
+    with pytest.raises(ValueError):
+        ed.episode_text(Selection(sel.order, set(sel.order), sel.cut))
+    page = webui.PAGE.read_text()
+    assert "data-ai-text" in page and "data-copy-text" in page
