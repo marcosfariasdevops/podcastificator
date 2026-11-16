@@ -184,7 +184,8 @@ got its place, in the warning colour for guesses.
 ## Show formats
 
 Each show is one YAML file in `formats/`. See `formats/bom-dia-cuite.yaml`. It sets the file-name pattern,
-the per-speaker filter chains (plain ffmpeg filters), cut phrases, pause handling, max duration, output
+the per-speaker filter chains (plain ffmpeg filters; a step can apply only to clips whose raw recording is
+noisy or clipped, e.g. `{filter: afftdn, when: snr < 35}`), cut phrases, pause handling, max duration, output
 encoding and loudness, plus optional intro and outro music. To add a show, copy that file and change it.
 Keys you leave out fall back to `DEFAULTS` in `src/podcastifiator/config.py`. A misspelled key or a bad value
 is an error when the format loads.

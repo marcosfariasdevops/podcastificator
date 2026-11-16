@@ -119,7 +119,7 @@ def test_a_changed_format_still_opens_the_editor_on_the_last_prepare(web, monkey
     call, ws, tmp = web
     name = ready_project(call, tmp)
     real = Format.chain_for
-    monkeypatch.setattr(Format, "chain_for", lambda self, spk: [*real(self, spk), "volume=0.9"])
+    monkeypatch.setattr(Format, "chain_for", lambda self, spk, measure=None: [*real(self, spk, measure), "volume=0.9"])
     p = call(f"/api/projects/{name}")[1]
     assert p["stage"] == "edit" and p["outdated"]
     assert call(f"/p/{name}/")[0] == 200 and call(f"/p/{name}/api/state")[1]["outdated"]

@@ -100,6 +100,35 @@ class SpeakerRule:
     default: bool = False
 
 
+MEASURES = ("snr", "clipped")   # raw clip properties a chain step's `when` can test (see prepared.measure)
+_WHEN = re.compile(r"^\s*(\w+)\s*(?:(<=|>=|<|>)\s*(-?\d+(?:\.\d+)?))?\s*$")
+_OPS = {"<": float.__lt__, "<=": float.__le__, ">": float.__gt__, ">=": float.__ge__}
+
+
+@dataclass(frozen=True)
+class Step:
+    """A chain filter applied only when the raw clip's `prop op value` holds; a bare `when: prop` means prop > 0."""
+    filter: str
+    prop: str
+    op: str
+    value: float
+
+    def holds(self, props: dict[str, float]) -> bool:
+        return _OPS[self.op](float(props[self.prop]), self.value)
+
+
+def _step(s, where: str) -> str | Step:
+    if isinstance(s, str) and s.strip():
+        return s
+    if not isinstance(s, dict) or set(s) != {"filter", "when"} or not isinstance(s["filter"], str):
+        raise FormatError(f"{where}: a step is a filter string or {{filter: ..., when: ...}}, got {s!r}")
+    m = _WHEN.match(str(s["when"]))
+    if not m or m[1] not in MEASURES:
+        raise FormatError(f"{where}: when {s['when']!r} must be a property ({', '.join(MEASURES)}), "
+                          "optionally compared to a number, e.g. 'snr < 35'")
+    return Step(s["filter"], m[1], m[2] or ">", float(m[3] or 0))
+
+
 @dataclass(frozen=True)
 class Format:
     path: Path
@@ -108,7 +137,7 @@ class Format:
     max_duration: float | None
     vocabulary: str
     clip_re: re.Pattern
-    chains: dict[str, list[str]]
+    chains: dict[str, list[str | Step]]
     speakers: dict[str, str]  # speaker -> chain name
     edit: EditSettings
     output: OutputSettings
@@ -128,8 +157,14 @@ class Format:
             return r.speaker
         return None
 
-    def chain_for(self, speaker: str) -> list[str]:
-        return self.chains[self.speakers.get(speaker, "voice")]
+    def chain_for(self, speaker: str, measure=None) -> list[str]:
+        """The speaker's ffmpeg filters. Steps with a `when` are kept only if it holds on measure() -> raw clip
+        properties, called only for a chain that has such steps."""
+        steps = self.chains[self.speakers.get(speaker, "voice")]
+        if all(isinstance(s, str) for s in steps):
+            return list(steps)
+        props = measure()
+        return [s if isinstance(s, str) else s.filter for s in steps if isinstance(s, str) or s.holds(props)]
 
 
 def _merge(base: dict, over: dict, where: str) -> dict:
@@ -189,6 +224,11 @@ def _build(path: Path, d: dict) -> Format:
         speakers[spk] = chain
     if "voice" not in d["chains"]:
         raise FormatError("chains needs a 'voice' chain (used for speakers not listed under speakers)")
+    chains = {}
+    for name, steps in d["chains"].items():
+        if not isinstance(steps, list) or not steps:
+            raise FormatError(f"chains.{name} must be a list of filters")
+        chains[name] = [_step(s, f"chains.{name}[{i}]") for i, s in enumerate(steps)]
 
     o = d["output"]
     if o["format"] not in CODECS:
@@ -232,7 +272,7 @@ def _build(path: Path, d: dict) -> Format:
 
     return Format(
         path=path, name=d["name"] or path.stem, language=d["language"], max_duration=d["max_duration"],
-        vocabulary=d["vocabulary"] or "", clip_re=clip_re, chains=d["chains"], speakers=speakers,
+        vocabulary=d["vocabulary"] or "", clip_re=clip_re, chains=chains, speakers=speakers,
         edit=edit, output=output,
         transcription=TranscriptionSettings(d["transcription"]["model"], d["transcription"]["compute_type"]),
         check=check, speaker_rules=_speaker_rules(d["speaker_rules"]),

@@ -20,10 +20,13 @@ speaker_rules:
   - {default: Guest}
 
 # ffmpeg filter chains applied to each clip before transcription/render.
+# A step written {filter: ..., when: ...} applies only when the raw clip measures so: `snr` (dB, speech over
+# pauses) or `clipped` (clipping events); a bare `when: clipped` means clipped > 0.
 chains:
   voice:
     - highpass=f=80
-    - afftdn=nf=-25:tn=1           # broadband noise reduction, tracks noise floor
+    - {filter: adeclip, when: clipped >= 5}   # real clipping; Opus decode overshoot gives 1-2 events per clip
+    - {filter: "afftdn=nf=-25:tn=1", when: snr < 35}   # noisy raw only: 2026-11-16 guest phone clips 26-28 dB, host 44-52
     - agate=threshold=0.003:ratio=4:range=0.05:attack=5:release=250  # mute hiss under -50 dBFS so loudnorm can't lift it ~40 dB at clip starts
     - acompressor=threshold=-21dB:ratio=3:attack=5:release=120:makeup=2
     - loudnorm=I=-18:TP=-2:LRA=7   # level every clip the same so host/guest match
