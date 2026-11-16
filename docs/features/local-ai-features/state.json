@@ -22,6 +22,10 @@
     },
     "003": {
       "status": "merged"
+    },
+    "004": {
+      "note": "004.1: `uv run pytest -q` timed out",
+      "status": "blocked"
     }
   }
 }
