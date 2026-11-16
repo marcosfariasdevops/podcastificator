@@ -39,8 +39,10 @@ Or all of it in the browser:
 uv run podcastifiator web                                # opens http://localhost:8765/ over episodes/
 ```
 
-The page lists every project in `episodes/` with where it stands. **New project** asks for a title and a format
-and makes an empty episode folder named after the title. Each project shows four steps. **Add audio**: drop files or
+The page files every project in `episodes/` in folders by format, then year, then month, each episode with where it
+stands. **New episode** asks for a title, a format and a date (kept as `date:` in `episode.yaml`; inside a folder it
+starts in that folder's format and month) and makes an empty episode folder named after the title and date. Projects
+made before the date field are filed by a dd/mm/yyyy in their title or folder name. Each project shows four steps. **Add audio**: drop files or
 pick them, and they are numbered in play order the way `new` does it; files added later go after the clips already
 there, and a file already in `raw/` is skipped. **Prepare** runs `prepare`. **Open editor** opens the editor below at
 `/p/<project>/`. **Export** renders the saved `edit.md` and lists every render to download, with its score.
