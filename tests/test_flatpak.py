@@ -32,6 +32,11 @@ def test_the_manifest_parses_and_every_build_command_is_a_string():
     assert commands and all(isinstance(c, str) for c in commands)
 
 
+def test_ffmpeg_is_the_runtimes():
+    manifest = yaml.safe_load((PF / f"{desktop.APP_ID}.yml").read_text())
+    assert "ffmpeg" not in [m["name"] for m in manifest["modules"] if isinstance(m, dict)]
+
+
 def test_python_deps_pin_every_package_by_hash():
     module = json.loads((PF / "python-deps.json").read_text())
     names = module["build-commands"][0].split("--no-build-isolation ")[1].split()

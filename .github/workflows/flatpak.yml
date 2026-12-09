@@ -1,7 +1,8 @@
 name: flatpak
 
-# Build the Flatpak (packaging/flatpak) in the GNOME 51 SDK image, then smoke-test it: the CLI runs, ffmpeg is the
-# bundled one, and pywebview finds GTK 3 and WebKit2GTK 4.1. A pull request tests the build and makes no bundle file;
+# Build the Flatpak (packaging/flatpak) in the GNOME 51 SDK image, then smoke-test it: the CLI runs, the runtime's
+# ffmpeg reads every input format and has the filters and encoders, a clip transcribes, and pywebview finds GTK 3
+# and WebKit2GTK 4.1. A pull request tests the build and makes no bundle file;
 # the release workflow calls it on a tag for the bundle, so pull requests into main (the release one from dev) skip it.
 on:
   pull_request:
@@ -70,11 +71,11 @@ jobs:
           run() { flatpak run --command="$1" io.github.marcosfariasdevops.Podcastificator "${@:2}"; }
           flatpak info --user io.github.marcosfariasdevops.Podcastificator | grep -i installed
           run podcastificator --version
-          run sh -c 'command -v ffmpeg ffprobe' | tee /dev/stderr | grep -qx /app/bin/ffprobe
+          run sh -c 'command -v ffmpeg ffprobe' | tee /dev/stderr | grep -qx /usr/bin/ffprobe
           run ffmpeg -hide_banner -encoders | grep -q libmp3lame
           run bash -s < packaging/flatpak/smoke-audio.sh
           # a real transcription: the tiny model loads, the VAD (onnxruntime) and ctranslate2 run, on a clip the
-          # bundled ffmpeg makes and podcastificator decodes itself (faster-whisper never decodes, so PyAV is unused)
+          # runtime's ffmpeg makes and podcastificator decodes itself (faster-whisper never decodes, so PyAV is unused)
           run sh -c 'ffmpeg -v error -f lavfi -i "sine=frequency=220:duration=3" -ac 1 "$XDG_CACHE_HOME/smoke.wav"'
           run python3 -c "import os; from pathlib import Path; from podcastificator.transcribe import Whisper; words = Whisper('pt', 'tiny', 'int8')(Path(os.environ['XDG_CACHE_HOME'], 'smoke.wav'), None); print('transcribed', len(words), 'words')"
           run python3 -c "import gi; gi.require_version('Gtk', '3.0'); gi.require_version('WebKit2', '4.1'); from gi.repository import WebKit2; import webview, faster_whisper, ctranslate2, onnxruntime; from compression import zstd; import av; assert not hasattr(av, 'open'), 'PyAV is back: the av stub was meant to replace it'; print('imports ok')"
