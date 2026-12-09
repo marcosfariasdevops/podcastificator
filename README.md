@@ -1,5 +1,7 @@
 # podcastifiator
 
+[![CI](https://github.com/marcosfariasdevops/podcastificator/actions/workflows/ci.yml/badge.svg)](https://github.com/marcosfariasdevops/podcastificator/actions/workflows/ci.yml)
+
 Raw recorded clips in, edited podcast out. You edit **text**, not waveforms.
 
 ```
@@ -10,7 +12,10 @@ raw/004_Guest.mp3 ─┘   suggest cuts ("vou começar o primeiro áudio agora")
 
 ## Setup
 
+The host needs [uv](https://docs.astral.sh/uv/); it brings Python 3.12 and a static ffmpeg.
+
 ```bash
+git clone https://github.com/marcosfariasdevops/podcastificator.git && cd podcastificator
 uv sync            # Python deps + a bundled static ffmpeg (no system install needed)
 sudo dnf install ollama   # optional local AI; the first run (or Settings in podcastifiator web) pulls the model into its own ollama serve on a free port, stopped on exit
 ```
@@ -250,3 +255,17 @@ Files without numbers: see "Files without numbers".
 ```bash
 uv run pytest
 ```
+
+## Status
+
+Before 1.0 and without releases: run it from a checkout of `main`. It is made for one show's workflow (Portuguese speech, WhatsApp audios), and the formats, commands and files still change. What is planned is in the [issues](https://github.com/marcosfariasdevops/podcastificator/issues).
+
+## Contributing and security
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT.md). Report a vulnerability privately, as [SECURITY.md](SECURITY.md) says.
+
+## Licence
+
+GPL-3.0-or-later: see [LICENSE](LICENSE).
+
+podcastifiator stands on [ffmpeg](https://ffmpeg.org/), [faster-whisper](https://github.com/SYSTRAN/faster-whisper) and, for the local AI features, [Ollama](https://ollama.com/).

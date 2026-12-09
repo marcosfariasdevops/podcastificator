@@ -1,10 +1,12 @@
 [project]
 name = "podcastifiator"
 version = "0.1.0"
-description = "Add your description here"
+description = "Podcast production tooling: transcribe, cut, order and render episodes"
 readme = "README.md"
+license = "GPL-3.0-or-later"
+license-files = ["LICENSE"]
 authors = [
-    { name = "Marcos Farias", email = "contact@marcosfaris.dev" }
+    { name = "Marcos Farias", email = "contact@marcosfarias.dev" }
 ]
 requires-python = ">=3.12"
 dependencies = [
