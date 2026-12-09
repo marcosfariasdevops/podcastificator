@@ -13,7 +13,7 @@ The host needs [uv](https://docs.astral.sh/uv/); it brings Python 3.12 and a sta
 ```sh
 uv sync                                    # the dependencies and a bundled ffmpeg
 uv run podcastificator web                  # the web UI on http://localhost:8765/
-uv run pytest                              # the tests CI runs
+uv run pytest -n auto                      # the tests CI runs, over all cores
 python3 scripts/status.py                  # is the web UI up, and the local model
 ```
 

@@ -25,7 +25,9 @@ PYTHON = (3, 14)          # org.gnome.Platform//51 (freedesktop-sdk 26.08): Pyth
 GLIBC = (2, 40)           # the runtime's glibc is newer; uv's newest manylinux target is 2_40
 ARCH = "x86_64"
 EXTRA = ["pywebview>=6.2"]   # the app window; the [app] extra pulls Qt instead
-LEFT_OUT = {"static-ffmpeg"}   # the manifest's ffmpeg module puts ffmpeg on PATH, so audio.py never imports it
+LEFT_OUT = {"static-ffmpeg"}   # the runtime has ffmpeg on PATH, so audio.py never imports it
+# The manifest installs packaging/flatpak/av_stub.py as av: faster-whisper only imports it, transcribe.py decodes
+STUBBED = {"av"}
 
 
 def requirements() -> list[str]:
@@ -68,17 +70,18 @@ def best_file(name: str, version: str, order: list) -> dict:
 
 def main() -> None:
     order = tag_order()
-    pinned = pins(requirements())
+    pinned = [(n, v) for n, v in pins(requirements()) if n not in STUBBED]
     sources = []
     for name, version in pinned:
         f = best_file(name, version, order)
         sources.append({"type": "file", "url": f["url"], "sha256": f["digests"]["sha256"]})
+    # the pins are the whole closure, so --no-deps leaves out nothing but the stubbed packages
     module = {
         "name": "python-deps",
         "buildsystem": "simple",
         "build-commands": [
             "pip3 install --verbose --no-index --find-links=\"file://${PWD}\" --prefix=${FLATPAK_DEST} "
-            "--no-build-isolation " + " ".join(n for n, _ in pinned),
+            "--no-build-isolation --no-deps " + " ".join(n for n, _ in pinned),
         ],
         "sources": sources,
     }

@@ -1,8 +1,9 @@
 name: flatpak
 
-# Build the Flatpak bundle (packaging/flatpak) in the GNOME 51 SDK image, then smoke-test it: the CLI runs,
-# ffmpeg is the bundled one, and pywebview finds GTK 3 and WebKit2GTK 4.1. The release workflow calls it on a tag,
-# so pull requests into main (the release one from dev) skip it.
+# Build the Flatpak (packaging/flatpak) in the GNOME 51 SDK image, then smoke-test it: the CLI runs, the runtime's
+# ffmpeg reads every input format and has the filters and encoders, a clip transcribes, and pywebview finds GTK 3
+# and WebKit2GTK 4.1. A pull request tests the build and makes no bundle file;
+# the release workflow calls it on a tag for the bundle, so pull requests into main (the release one from dev) skip it.
 on:
   pull_request:
     branches: [dev]
@@ -18,6 +19,11 @@ on:
   workflow_call:
 
 permissions: {}
+
+# why: a newer push of a pull request makes its running build stale
+concurrency:
+  group: flatpak-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   flatpak:
@@ -46,19 +52,36 @@ jobs:
         with:
           bundle: podcastificator.flatpak
           manifest-path: packaging/flatpak/io.github.marcosfariasdevops.Podcastificator.yml
-          cache-key: flatpak-builder-${{ hashFiles('packaging/flatpak/**') }}
+          # why: no run ever restored the 500 MiB build cache (a pull request's cache is scoped to its ref, which no
+          # later run shares), and saving it pushed the uv caches out of the repository's quota
+          cache: false
+          # why: `flatpak build-bundle` takes ~5 min (it compresses ~800 MB); only a release or a manual run needs the
+          # file, so a pull request smoke-tests the build's repo instead
+          build-bundle: ${{ github.event_name != 'pull_request' }}
           upload-artifact: false
       - name: Smoke test
         run: |
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-          flatpak install --user -y --noninteractive podcastificator.flatpak
+          if [ -f podcastificator.flatpak ]; then
+            flatpak install --user -y --noninteractive podcastificator.flatpak
+          else
+            flatpak remote-add --user --no-gpg-verify build repo
+            flatpak install --user -y --noninteractive build io.github.marcosfariasdevops.Podcastificator
+          fi
           run() { flatpak run --command="$1" io.github.marcosfariasdevops.Podcastificator "${@:2}"; }
+          flatpak info --user io.github.marcosfariasdevops.Podcastificator | grep -i installed
           run podcastificator --version
-          run sh -c 'command -v ffmpeg ffprobe' | tee /dev/stderr | grep -qx /app/bin/ffprobe
+          run sh -c 'command -v ffmpeg ffprobe' | tee /dev/stderr | grep -qx /usr/bin/ffprobe
           run ffmpeg -hide_banner -encoders | grep -q libmp3lame
-          run python3 -c "import gi; gi.require_version('Gtk', '3.0'); gi.require_version('WebKit2', '4.1'); from gi.repository import WebKit2; import webview, faster_whisper, ctranslate2, onnxruntime; from compression import zstd; print('imports ok')"
+          run bash -s < packaging/flatpak/smoke-audio.sh
+          # a real transcription: the tiny model loads, the VAD (onnxruntime) and ctranslate2 run, on a clip the
+          # runtime's ffmpeg makes and podcastificator decodes itself (faster-whisper never decodes, so PyAV is unused)
+          run sh -c 'ffmpeg -v error -f lavfi -i "sine=frequency=220:duration=3" -ac 1 "$XDG_CACHE_HOME/smoke.wav"'
+          run python3 -c "import os; from pathlib import Path; from podcastificator.transcribe import Whisper; words = Whisper('pt', 'tiny', 'int8')(Path(os.environ['XDG_CACHE_HOME'], 'smoke.wav'), None); print('transcribed', len(words), 'words')"
+          run python3 -c "import gi; gi.require_version('Gtk', '3.0'); gi.require_version('WebKit2', '4.1'); from gi.repository import WebKit2; import webview, faster_whisper, ctranslate2, onnxruntime; from compression import zstd; import av; assert not hasattr(av, 'open'), 'PyAV is back: the av stub was meant to replace it'; print('imports ok')"
         shell: bash
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: flatpak
           path: podcastificator.flatpak

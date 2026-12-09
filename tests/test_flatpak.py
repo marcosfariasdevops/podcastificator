@@ -1,8 +1,12 @@
 """The Flatpak's files agree with the code; the build itself runs in CI (.github/workflows/flatpak.yml)."""
 import json
+import subprocess
+import sys
 import tomllib
 import xml.etree.ElementTree as ET
 from pathlib import Path
+
+import yaml
 
 from podcastificator import desktop
 
@@ -22,10 +26,38 @@ def test_the_metainfo_names_the_app_and_its_newest_release_is_the_package_versio
     assert root.find("releases/release").get("version") == version
 
 
+def test_the_manifest_parses_and_every_build_command_is_a_string():
+    manifest = yaml.safe_load((PF / f"{desktop.APP_ID}.yml").read_text())
+    commands = [c for m in manifest["modules"] if isinstance(m, dict) for c in m.get("build-commands", [])]
+    assert commands and all(isinstance(c, str) for c in commands)
+
+
+def test_ffmpeg_is_the_runtimes():
+    manifest = yaml.safe_load((PF / f"{desktop.APP_ID}.yml").read_text())
+    assert "ffmpeg" not in [m["name"] for m in manifest["modules"] if isinstance(m, dict)]
+
+
 def test_python_deps_pin_every_package_by_hash():
     module = json.loads((PF / "python-deps.json").read_text())
     names = module["build-commands"][0].split("--no-build-isolation ")[1].split()
     assert {"faster-whisper", "pywebview", "typer", "uv-build"} <= set(names)
-    assert "static-ffmpeg" not in names and "pyqt6" not in names
+    assert "static-ffmpeg" not in names and "pyqt6" not in names and "av" not in names
+    assert "--no-deps" in module["build-commands"][0]          # pip would otherwise want faster-whisper's av
     assert all(len(s["sha256"]) == 64 and s["url"].startswith("https://files.pythonhosted.org/")
                for s in module["sources"])
+
+
+def test_faster_whisper_imports_with_the_av_stub_and_the_stub_says_what_is_missing():
+    code = f"""
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location("av", {str(PF / "av_stub.py")!r})
+sys.modules["av"] = av = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(av)
+from faster_whisper import WhisperModel
+try:
+    av.open
+except AttributeError as e:
+    print(e)
+"""
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True).stdout
+    assert "PyAV is not in the Flatpak" in out
