@@ -1,0 +1,31 @@
+"""The Flatpak's files agree with the code; the build itself runs in CI (.github/workflows/flatpak.yml)."""
+import json
+import tomllib
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+from podcastificator import desktop
+
+ROOT = Path(__file__).resolve().parent.parent
+PF = ROOT / "packaging/flatpak"
+
+
+def test_the_desktop_file_is_the_one_desktop_py_writes():
+    assert (PF / f"{desktop.APP_ID}.desktop").read_text() == desktop.desktop_entry("podcastificator")
+
+
+def test_the_metainfo_names_the_app_and_its_newest_release_is_the_package_version():
+    root = ET.parse(PF / f"{desktop.APP_ID}.metainfo.xml").getroot()
+    assert root.findtext("id") == desktop.APP_ID
+    assert root.find("launchable").text == f"{desktop.APP_ID}.desktop"
+    version = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["version"]
+    assert root.find("releases/release").get("version") == version
+
+
+def test_python_deps_pin_every_package_by_hash():
+    module = json.loads((PF / "python-deps.json").read_text())
+    names = module["build-commands"][0].split("--no-build-isolation ")[1].split()
+    assert {"faster-whisper", "pywebview", "typer", "uv-build"} <= set(names)
+    assert "static-ffmpeg" not in names and "pyqt6" not in names
+    assert all(len(s["sha256"]) == 64 and s["url"].startswith("https://files.pythonhosted.org/")
+               for s in module["sources"])

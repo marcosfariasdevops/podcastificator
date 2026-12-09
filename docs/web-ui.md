@@ -69,6 +69,7 @@ instead. pywebview's GTK backend is GTK 3 with WebKit2GTK 4.1 (4.0 as a fallback
 `podcastificator app --install` adds it to the app launcher: `io.github.marcosfariasdevops.Podcastificator.desktop`
 in `~/.local/share/applications` and the icon in `~/.local/share/icons` (`$XDG_DATA_HOME` when set). The entry
 runs this install of podcastificator by its full path. `--uninstall` removes both. The code is in `desktop.py`.
+The [Flatpak](flatpak.md) is this window with everything it needs in one install.
 
 ### From the browser
 
