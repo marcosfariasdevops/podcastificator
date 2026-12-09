@@ -36,7 +36,8 @@ jobs:
       # The runner has no ffmpeg, so static_ffmpeg downloads its build into the venv on the first test that needs it;
       # keep that download, per static-ffmpeg version, off the network and off its third-party repository.
       - id: static-ffmpeg
-        run: echo "version=$(uv pip show static-ffmpeg | sed -n 's/^Version: //p')" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "version=$(uv pip show static-ffmpeg | sed -n 's/^Version: //p')" >> "$GITHUB_OUTPUT"
       - id: ffmpeg-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
