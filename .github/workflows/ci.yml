@@ -31,4 +31,5 @@ jobs:
         with:
           enable-cache: true
       - run: uv sync --locked
-      - run: uv run pytest
+      # the runner has 4 cores; the ffmpeg-bound tests spread over them
+      - run: uv run pytest -n auto
