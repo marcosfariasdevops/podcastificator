@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 
 from podcastifiator import audio, check, fix
+from podcastifiator.editdoc import parse_mmss
 from podcastifiator.cutlist import CutList, Piece, Source, fit, syllables, word_times
 from podcastifiator.transcribe import Word
 
@@ -84,3 +85,31 @@ def test_word_times_follow_spans_gaps_and_speed():
     cut = CutList((Piece(Path("intro.wav"), ((0, 4),)), Piece(Path("1.wav"), ((0, 1.5), (5, 6))),
                    Piece(Path("2.wav"), ((2, 3),), speed=2.0)), gap=0.5, notes=())
     assert word_times(cut, clips) == [(4.5, 5.5, "001", 0), (6.0, 7.0, "001", 2), (7.5, 8.0, "002", 1)]
+
+
+def test_target_below_the_limit_is_the_goal():
+    c = cut(Piece(SLOW, ((0, 10),), 20), Piece(BRISK, ((0, 10),), 50))
+    out = fit(c, 19, 1.2, target=18)
+    assert out.duration == pytest.approx(18, abs=0.01)
+    assert fit(c, 19, 1.2).duration == pytest.approx(19, abs=0.01)
+
+
+def test_target_out_of_reach_says_how_much_is_missing():
+    c = cut(Piece(SLOW, ((0, 10),), 20), Piece(BRISK, ((0, 10),), 50))
+    out = fit(c, 19, 1.05, target=17)
+    assert out.duration == pytest.approx(20 / 1.05, abs=0.01)
+    assert any(n.startswith("OVER target 0:17 by ") and "even at ×1.05" in n for n in out.notes)
+
+
+def test_target_past_the_limit_or_not_positive_is_refused():
+    c = cut(Piece(SLOW, ((0, 10),), 20))
+    for bad in (25, 0, -3):
+        with pytest.raises(ValueError):
+            fit(c, 20, 1.2, target=bad)
+
+
+def test_parse_mmss():
+    assert parse_mmss("12:10") == 730 and parse_mmss(" 0:05 ") == 5 and parse_mmss("90") == 90
+    for bad in ("", "12:", "1:75", "abc", "-1:00"):
+        with pytest.raises(ValueError):
+            parse_mmss(bad)

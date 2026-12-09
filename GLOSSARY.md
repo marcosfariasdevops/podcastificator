@@ -52,3 +52,5 @@ nearest quiet moment, pauses hidden inside words shortened. edit.md is left as i
 
 **Speed to fit**: speeding clips up (tempo, not pitch) so the episode fits `max_duration`, slowest pace first, never
 past `edit.max_speedup`. Never automatic: the user turns it on per render.
+
+**Target**: the length speed to fit aims for, mm:ss, at most `max_duration` (default: `max_duration`).

@@ -125,12 +125,17 @@ auto-fixed, into the next version. The original stays, and edit.md is not read.
 When the edit runs over `max_duration`, `render` can speed clips up to fit, at the same pitch, up to
 `edit.max_speedup` times as fast (`1.15` in `bom-dia-cuite`; `1`, the default, turns it off). It never happens on its
 own: the web editor shows a **Speed up to fit** toggle in the Edit step once the edit crosses the limit, and from the
-command line it is `render --speed-to-fit` (`--dry-run` too). A fix of a render keeps that render's speed. The slowest clips go
+command line it is `render --speed-to-fit` (`--dry-run` too). A fix of a render keeps that render's speed and target. The slowest clips go
 first: each clip's pace is the syllables it keeps per second, and a target pace rises until the episode fits, so a
 slow answer speeds up to meet the brisker ones and a clip already faster than the target plays as recorded. Intro,
 outro and the gaps between clips stay as they are. A note lists each clip sped up (`004_Guest ×1.12`), and when even
 `max_speedup` is not enough, the OVER note says so: then cut more. With the toggle on, the web editor's length, the running order (`×1.08` by
 each clip sped up) and `render --dry-run --speed-to-fit` show the fitted length, and `check` times its findings in the sped-up render.
+
+By default the speed-up aims at `max_duration` exactly. To aim shorter, set a **target**: with the toggle on, the editor
+shows a mm:ss field prefilled with the limit, and the command line takes `render --speed-to-fit --target 12:10` (`--dry-run`
+too). The target may not pass `max_duration`, and `edit.max_speedup` still caps the speed-up: if the target is out of reach,
+the note reads `OVER target 12:10 by 20s even at ×1.15`. Preview, render, export and a fix all use the same target.
 
 When over the limit the web editor also offers **Suggest cuts to fit**: the local model's whole-line cuts (least essential first, adding up to the overage) as proposals to accept. With both on, the cuts shorten the edit and the speed-up covers the rest.
 

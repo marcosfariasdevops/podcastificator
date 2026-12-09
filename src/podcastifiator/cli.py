@@ -8,7 +8,7 @@ import typer
 from rich.console import Console
 
 from .config import FORMATS_DIR, load_format
-from .editdoc import mmss
+from .editdoc import mmss, parse_mmss
 from . import audio, autoorder, localai
 from .episode import Episode, expand_sources
 from .prepared import StaleClip
@@ -132,18 +132,26 @@ def render(
     fix: Path = typer.Option(None, "--fix", help="An earlier render: play its cut list again, auto-fixed, as a new version"),
     speed_to_fit: bool = typer.Option(False, "--speed-to-fit",
                                       help="Over max_duration, speed the slowest-paced clips up to fit (to edit.max_speedup)"),
+    target: str = typer.Option(None, "--target", metavar="MM:SS",
+                               help="With --speed-to-fit, the length to aim for, at most max_duration (default: max_duration)"),
 ):
     """Apply edit.md and write the finished episode."""
+    if target and not speed_to_fit:
+        raise typer.BadParameter("--target needs --speed-to-fit")
+    try:
+        goal = parse_mmss(target) if target else None
+    except ValueError as e:
+        raise typer.BadParameter(str(e), param_hint="--target") from None
     ep = Episode.open(episode)
     if dry_run:
-        cut = ep.plan(speed=speed_to_fit)
+        cut = ep.plan(speed=speed_to_fit, target=goal)
         for p in cut.pieces:
             sped = f"  ×{p.speed:.2f}" if p.speed > 1 else ""
             con.print(f"  {p.source.name:<24} {len(p.spans):>3} spans  {mmss(p.duration)}{sped}")
         _warn(cut.notes)
         con.print(f"total {mmss(cut.duration)}")
         return
-    path, dur, notes, sc = ep.render(out, log=lambda m: con.print(f"[dim]{m}[/]"), fix_of=fix, speed=speed_to_fit)
+    path, dur, notes, sc = ep.render(out, log=lambda m: con.print(f"[dim]{m}[/]"), fix_of=fix, speed=speed_to_fit, target=goal)
     _warn(notes)
     con.print(f"[green]wrote {path}[/]  {mmss(dur)}")
     _score(sc)
