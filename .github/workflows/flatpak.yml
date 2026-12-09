@@ -1,8 +1,8 @@
 name: flatpak
 
-# Build the Flatpak (packaging/flatpak) on the runner with the GNOME 51 SDK from Flathub, then smoke-test it: the CLI runs, the runtime's
-# ffmpeg reads every input format and has the filters and encoders, a clip transcribes, and pywebview finds GTK 3
-# and WebKit2GTK 4.1. A pull request tests the build and makes no bundle file;
+# Build the Flatpak (packaging/flatpak) on the runner with the GNOME 51 SDK from Flathub, then smoke-test it: the CLI
+# runs, the runtime's ffmpeg reads every input format and has the filters and encoders, a clip transcribes, and
+# pywebview finds GTK 3 and WebKit2GTK 4.1. A pull request tests the build and makes no bundle file;
 # the release workflow calls it on a tag for the bundle, so pull requests into main (the release one from dev) skip it.
 on:
   pull_request:
@@ -50,10 +50,12 @@ jobs:
         run: |
           flatpak-builder --user --force-clean --disable-rofiles-fuse --install-deps-from=flathub --repo=repo build-dir \
             packaging/flatpak/io.github.marcosfariasdevops.Podcastificator.yml
-          # why: `flatpak build-bundle` takes ~5 min (it compresses ~800 MB); only a release or a manual run needs the
-          # file, so a pull request smoke-tests the build's repo instead
+          # why: `flatpak build-bundle` takes ~2 min (it compresses the whole app); only a release or a manual run
+          # needs the file, so a pull request smoke-tests the build's repo instead. --runtime-repo lets installing the
+          # bundle fetch the GNOME runtime from Flathub.
           if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
-            flatpak build-bundle repo podcastificator.flatpak io.github.marcosfariasdevops.Podcastificator
+            flatpak build-bundle --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo repo podcastificator.flatpak \
+              io.github.marcosfariasdevops.Podcastificator
           fi
       - name: Smoke test
         run: |
