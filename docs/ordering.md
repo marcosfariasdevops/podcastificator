@@ -1,0 +1,44 @@
+# Ordering and splitting clips
+
+## Files without numbers
+
+`new` orders the copies in `raw/` and renames them to `NNN_Speaker.ext` through this chain:
+
+1. Numbered files keep their number.
+2. Clues: a WhatsApp counter in the name (`PTT-20261106-WA0012`), then the `creation_time` tag. The file's modified
+   time is never used.
+3. Alternation of Host and Guest around the clued files.
+4. In `prepare`, content ordering. It always runs a heuristic (greeting first, goodbye last, an answer after a
+   question). The local model (Ollama, `PODCASTIFIATOR_LLM` picks it, default `llama3.2:3b`) is used when its server runs, and only for a fresh `edit.md` when the order was
+   uncertain.
+
+Every guess prints a warning, for example `005_Guest.mp3 ← guest-a.mp3 (placed by alternation, check it)`.
+`new --dry-run` previews and writes nothing. The result is recorded under `auto_order:` in `episode.yaml`.
+The speaker comes from the format's `speaker_rules`; a file no rule matches is named `NNN_Unknown`, and `prepare`
+refuses until it is renamed. Each `## ` heading in `edit.md` carries an `<!-- order: ... -->` comment saying how the
+clip got its place.
+
+A file that is byte-identical to one already given (a WhatsApp audio downloaded twice, `guest (1).mp3`) is skipped
+with a warning before the chain runs, and the copy marked `(1)` is the one dropped. Two identical files already in
+`raw/` draw a warning from `prepare`, and the second is not removed.
+
+## One long file
+
+When one speaker sends every answer in one long file, cut it into pieces named to fill the gaps between the other
+clips. Say the host sent `001`, `003`, `005` and `007`, and the guest's file is `002_Guest.mp3`:
+
+```bash
+uv run podcastifiator split episodes/bdc-2026-11-06 002 --dry-run   # shows the pieces, writes nothing
+uv run podcastifiator split episodes/bdc-2026-11-06 002             # asks first, then writes 002, 004 and 006
+```
+
+The pieces take the numbers missing between the other clips, and the source's own number can be reused. `--pieces N` with more pieces than gaps continues past the last clip. The `--fill`
+and `--no-fill` flags skip the question. `--no-fill` numbers the pieces `002.1`, `002.2`, and so on instead. Cuts
+fall in the longest pauses with speech on both sides. `--at 1:23 --at 3:45` cuts where you say. The original
+moves to `raw/original/`, and nothing is deleted. Then run `prepare`. If `edit.md` already exists, run
+`prepare --reset-edit`, because it still lists the old clip.
+
+The web editor (`podcastifiator edit`) can split too: **Split…** under a clip opens a dialog with the clip's
+transcript divided into the pieces. Click a word to cut just before it, click a ✂ to remove a cut, or set the number
+of pieces to place the cuts at the longest pauses (marked ‖); each piece has a ▶ to hear it. Confirming writes the pieces, prepares them, and puts them in the clip's place in `edit.md`. Cuts in
+the other clips are kept, and the split clip's struck words become auto-cut suggestions. Save your changes first.

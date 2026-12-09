@@ -4,7 +4,7 @@ Thanks for helping with podcastifiator. Bugs and ideas go in the [issues](https:
 
 ## Before you start
 
-For anything beyond a small fix, open an issue first and say what you plan, so we can agree on the approach before you spend time on it. Read the [README](README.md) for what each command does and its code map for where a change goes, and use the words of the [glossary](GLOSSARY.md). Everything a show needs differently belongs in its format in `formats/`, not in the code. [AGENTS.md](AGENTS.md) holds the full rules; this page is the short version.
+For anything beyond a small fix, open an issue first and say what you plan, so we can agree on the approach before you spend time on it. Read [docs/](docs/README.md) for what each command does and the [code map](docs/code-map.md) for where a change goes, and use the words of the [glossary](GLOSSARY.md). Everything a show needs differently belongs in its format in `formats/`, not in the code. [AGENTS.md](AGENTS.md) holds the full rules; this page is the short version.
 
 ## Building and checking
 
