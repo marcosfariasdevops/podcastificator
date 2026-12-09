@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Podcastificator is not running</title>
+<link rel="icon" href="/app/icon.svg">
+<style>
+  :root { --paper:#eef1ea; --ink:#1f2a2e; --mute:#66736f; --line:#d5dbd2; }
+  @media (prefers-color-scheme: dark) { :root { --paper:#151a1b; --ink:#e3e8e4; --mute:#8e9b97; --line:#2f393b; } }
+  body { margin:0; min-height:100vh; display:grid; place-items:center; background:var(--paper); color:var(--ink);
+         font:15px/1.5 system-ui, sans-serif; }
+  main { max-width:420px; padding:24px; text-align:center; }
+  img { width:72px; height:72px; }
+  h1 { font-size:20px; font-weight:600; margin:16px 0 6px; }
+  p { color:var(--mute); margin:0 0 18px; }
+  code { color:var(--ink); background:#8881; border:1px solid var(--line); border-radius:6px; padding:2px 6px; }
+  button { font:500 13px/1 system-ui, sans-serif; color:var(--paper); background:var(--ink); border:0; border-radius:8px;
+           padding:9px 18px; cursor:pointer; }
+</style>
+</head>
+<body>
+<main>
+  <img src="/app/icon.svg" alt="">
+  <h1>Podcastificator is not running</h1>
+  <p>Start it in a terminal with <code>podcastificator web</code>. This page opens the app as soon as it answers.</p>
+  <button onclick="location.reload()">Try again</button>
+</main>
+<script>
+  // why: reopen the app by itself once the server is back, without a click
+  setInterval(() => fetch("/app/manifest.webmanifest", {cache: "no-store"}).then((r) => r.ok && location.reload(), () => {}), 3000);
+</script>
+</body>
+</html>
