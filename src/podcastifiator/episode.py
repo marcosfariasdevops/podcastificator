@@ -53,7 +53,7 @@ class Episode:
         return cls(root, meta, load_format(meta["format"]))
 
     @classmethod
-    def create(cls, root: Path, fmt_name: str, sources: list[Path], title: str | None,
+    def create(cls, root: Path, fmt_name: str | Path, sources: list[Path], title: str | None,
                probe=audio.probe) -> "Episode":
         if (root / "episode.yaml").exists():
             raise FileExistsError(f"{root} is already an episode; add files with `podcastifiator web` or copy them "
