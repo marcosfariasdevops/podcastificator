@@ -4,8 +4,20 @@ name: flatpak
 # runs, the runtime's ffmpeg reads every input format and has the filters and encoders, a clip transcribes, and
 # pywebview finds GTK 3 and WebKit2GTK 4.1. A pull request tests the build and makes no bundle file;
 # the release workflow calls it on a tag for the bundle, so pull requests into main (the release one from dev) skip it.
+# A push to dev runs it too, to save the GNOME runtime cache the pull requests restore.
 on:
   pull_request:
+    branches: [dev]
+    paths:
+      - packaging/flatpak/**
+      - scripts/flatpak_deps.py
+      - pyproject.toml
+      - src/podcastificator/audio.py
+      - src/podcastificator/desktop.py
+      - src/podcastificator/localai.py
+      - .github/workflows/flatpak.yml
+  # why: a pull request reads only its base branch's caches, so dev writes the runtime cache (same paths)
+  push:
     branches: [dev]
     paths:
       - packaging/flatpak/**
@@ -31,29 +43,51 @@ jobs:
     timeout-minutes: 60
     permissions:
       contents: read
+    env:
+      # only a release (the tag, through workflow_call) or a manual run needs the bundle file
+      BUNDLE: ${{ github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
       # why: the runner's flatpak (1.14) and flatpak-builder (1.4) come from apt; no container, so no --privileged
       # and no overlayfs. Ubuntu 24.04 blocks the user namespaces bubblewrap needs unless AppArmor's restriction is off.
-      - name: Install flatpak and the GNOME 51 SDK
+      # why: the recommended packages (ffmpeg libraries, mesa, pipewire) took half of apt's ~30 s and the build uses none
+      - id: tools
+        name: Install flatpak
         run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           sudo apt-get update -qq
-          sudo apt-get install -y -qq flatpak flatpak-builder
+          sudo apt-get install -y -qq --no-install-recommends flatpak flatpak-builder
           flatpak --version
           flatpak-builder --version
+          echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+      # The GNOME 51 runtime and Sdk took ~53 s to download on every run. The key changes each week so Flathub's
+      # updates reach the cache; an older week's entry restores and --or-update pulls only what changed.
+      - id: runtime-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.local/share/flatpak
+          key: flatpak-gnome-51-${{ runner.os }}-${{ steps.tools.outputs.week }}
+          restore-keys: flatpak-gnome-51-${{ runner.os }}-
+      - name: Install the GNOME 51 SDK
+        run: |
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-          flatpak install --user -y --noninteractive flathub org.gnome.Platform//51 org.gnome.Sdk//51
+          flatpak install --user -y --noninteractive --or-update flathub org.gnome.Platform//51 org.gnome.Sdk//51
+      # saved before the build installs the app, from dev (and a manual run), never from a pull request
+      - if: (github.ref == 'refs/heads/dev' || github.event_name == 'workflow_dispatch') && steps.runtime-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.local/share/flatpak
+          key: ${{ steps.runtime-cache.outputs.cache-primary-key }}
       - name: Build
         run: |
           flatpak-builder --user --force-clean --disable-rofiles-fuse --install-deps-from=flathub --repo=repo build-dir \
             packaging/flatpak/io.github.marcosfariasdevops.Podcastificator.yml
           # why: `flatpak build-bundle` takes ~2 min (it compresses the whole app); only a release or a manual run
-          # needs the file, so a pull request smoke-tests the build's repo instead. --runtime-repo lets installing the
-          # bundle fetch the GNOME runtime from Flathub.
-          if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
+          # needs the file, so a pull request or a push to dev smoke-tests the build's repo instead. --runtime-repo
+          # lets installing the bundle fetch the GNOME runtime from Flathub.
+          if [ "$BUNDLE" = true ]; then
             flatpak build-bundle --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo repo podcastificator.flatpak \
               io.github.marcosfariasdevops.Podcastificator
           fi
@@ -78,7 +112,7 @@ jobs:
           run python3 -c "import os; from pathlib import Path; from podcastificator.transcribe import Whisper; words = Whisper('pt', 'tiny', 'int8')(Path(os.environ['XDG_CACHE_HOME'], 'smoke.wav'), None); print('transcribed', len(words), 'words')"
           run python3 -c "import gi; gi.require_version('Gtk', '3.0'); gi.require_version('WebKit2', '4.1'); from gi.repository import WebKit2; import webview, faster_whisper, ctranslate2, onnxruntime; from compression import zstd; import av; assert not hasattr(av, 'open'), 'PyAV is back: the av stub was meant to replace it'; print('imports ok')"
         shell: bash
-      - if: github.event_name != 'pull_request'
+      - if: env.BUNDLE == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: flatpak
