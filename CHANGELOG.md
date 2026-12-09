@@ -6,6 +6,8 @@ formats, commands and files.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-09
+
 ### Added
 
 - Releases go to PyPI: `uv tool install podcastificator`.
@@ -35,5 +37,6 @@ The first release: what the project does before it had releases.
 - Optional local AI with its own Ollama: retakes, cuts to fit, order check, proper names and episode text.
 - `podcastifiator --version`.
 
-[Unreleased]: https://github.com/marcosfariasdevops/podcastificator/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/marcosfariasdevops/podcastificator/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/marcosfariasdevops/podcastificator/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/marcosfariasdevops/podcastificator/releases/tag/v0.1.0

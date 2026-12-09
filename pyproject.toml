@@ -1,6 +1,6 @@
 [project]
 name = "podcastificator"
-version = "0.1.0"
+version = "0.2.0"
 description = "Podcast production tooling: transcribe, cut, order and render episodes"
 readme = "README.md"
 license = "GPL-3.0-or-later"
