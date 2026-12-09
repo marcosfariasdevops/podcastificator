@@ -1,8 +1,8 @@
 name: flatpak
 
-# Build the Flatpak bundle (packaging/flatpak) in the GNOME 51 SDK image, then smoke-test it: the CLI runs,
-# ffmpeg is the bundled one, and pywebview finds GTK 3 and WebKit2GTK 4.1. The release workflow calls it on a tag,
-# so pull requests into main (the release one from dev) skip it.
+# Build the Flatpak (packaging/flatpak) in the GNOME 51 SDK image, then smoke-test it: the CLI runs, ffmpeg is the
+# bundled one, and pywebview finds GTK 3 and WebKit2GTK 4.1. A pull request tests the build and makes no bundle file;
+# the release workflow calls it on a tag for the bundle, so pull requests into main (the release one from dev) skip it.
 on:
   pull_request:
     branches: [dev]
@@ -51,21 +51,30 @@ jobs:
         with:
           bundle: podcastificator.flatpak
           manifest-path: packaging/flatpak/io.github.marcosfariasdevops.Podcastificator.yml
-          # why: saving the 500 MiB build cache took ~5 min and no run ever restored it (a pull request's cache
-          # is scoped to its ref, which no later run shares); building from scratch takes ~1.5 min
+          # why: no run ever restored the 500 MiB build cache (a pull request's cache is scoped to its ref, which no
+          # later run shares), and saving it pushed the uv caches out of the repository's quota
           cache: false
+          # why: `flatpak build-bundle` takes ~5 min (it compresses ~800 MB); only a release or a manual run needs the
+          # file, so a pull request smoke-tests the build's repo instead
+          build-bundle: ${{ github.event_name != 'pull_request' }}
           upload-artifact: false
       - name: Smoke test
         run: |
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-          flatpak install --user -y --noninteractive podcastificator.flatpak
+          if [ -f podcastificator.flatpak ]; then
+            flatpak install --user -y --noninteractive podcastificator.flatpak
+          else
+            flatpak remote-add --user --no-gpg-verify build repo
+            flatpak install --user -y --noninteractive build io.github.marcosfariasdevops.Podcastificator
+          fi
           run() { flatpak run --command="$1" io.github.marcosfariasdevops.Podcastificator "${@:2}"; }
           run podcastificator --version
           run sh -c 'command -v ffmpeg ffprobe' | tee /dev/stderr | grep -qx /app/bin/ffprobe
           run ffmpeg -hide_banner -encoders | grep -q libmp3lame
           run python3 -c "import gi; gi.require_version('Gtk', '3.0'); gi.require_version('WebKit2', '4.1'); from gi.repository import WebKit2; import webview, faster_whisper, ctranslate2, onnxruntime; from compression import zstd; print('imports ok')"
         shell: bash
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: flatpak
           path: podcastificator.flatpak
