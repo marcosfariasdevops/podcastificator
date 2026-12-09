@@ -5,13 +5,13 @@ import pytest
 import yaml
 from typer.testing import CliRunner
 
-from podcastifiator import audio, cli
-from podcastifiator.clips import Clip
-from podcastifiator.config import FORMATS_DIR
-from podcastifiator.episode import Episode
-from podcastifiator.split import cut_points, gaps, pauses, plan, sub_ids
+from podcastificator import audio, cli
+from podcastificator.clips import Clip
+from podcastificator.config import BUNDLED_FORMATS
+from podcastificator.episode import Episode
+from podcastificator.split import cut_points, gaps, pauses, plan, sub_ids
 
-BDC = str(FORMATS_DIR / "bom-dia-cuite.yaml")
+BDC = str(BUNDLED_FORMATS / "bom-dia-cuite.yaml")
 SR = 16000
 
 
@@ -161,7 +161,7 @@ def test_split_refuses_when_a_target_exists_and_writes_nothing(tmp_path, monkeyp
     ep = episode_with_guest(tmp_path)
     tone_wav(ep / "raw" / "002.2_Guest.wav", 500)
     before = raw_names(ep)
-    monkeypatch.setattr("sys.argv", ["podcastifiator", "split", str(ep), "002", "--no-fill", "--pieces", "3"])
+    monkeypatch.setattr("sys.argv", ["podcastificator", "split", str(ep), "002", "--no-fill", "--pieces", "3"])
     with pytest.raises(SystemExit) as e:
         cli.main()
     assert e.value.code == 1 and "002.2_Guest.wav" in capsys.readouterr().out

@@ -1,4 +1,4 @@
-# podcastifiator
+# podcastificator
 
 [![CI](https://github.com/marcosfariasdevops/podcastificator/actions/workflows/ci.yml/badge.svg)](https://github.com/marcosfariasdevops/podcastificator/actions/workflows/ci.yml)
 
@@ -17,33 +17,43 @@ raw/004_Guest.mp3 ─┘   suggest cuts ("vou começar o primeiro áudio agora")
 
 ## Setup
 
-The host needs [uv](https://docs.astral.sh/uv/); it brings Python 3.12 and a static ffmpeg.
+The host needs [uv](https://docs.astral.sh/uv/); it brings a Python podcastificator runs on and a static ffmpeg.
 
 ```bash
-git clone https://github.com/marcosfariasdevops/podcastificator.git && cd podcastificator
-uv sync            # Python deps + a bundled static ffmpeg (no system install needed)
-sudo dnf install ollama   # optional local AI; the first run (or Settings in podcastifiator web) pulls the model into its own ollama serve on a free port, stopped on exit
+uv tool install podcastificator   # or: pipx install podcastificator
 ```
 
-On the first interactive run, `podcastifiator` asks whether to use the local AI features and, on yes,
+Or the app as a Flatpak: download `podcastificator.flatpak` from a release and `flatpak install --user podcastificator.flatpak`
+([details](docs/flatpak.md)).
+
+To run the latest code instead, from a checkout: `git clone https://github.com/marcosfariasdevops/podcastificator.git`,
+`uv sync`, and `uv run podcastificator …` in it.
+
+On the first interactive run, `podcastificator` asks whether to use the local AI features and, on yes,
 installs Ollama (dnf, or the official script elsewhere), starts it and pulls `llama3.2:3b`. To run that setup again, open **Settings** in
-`podcastifiator web`.
+`podcastificator web`.
 
 The first `prepare` downloads the Whisper model (~500 MB for `small`). Everything runs on CPU.
+
+Show formats live in `~/.config/podcastificator/formats` (`$PODCASTIFICATOR_FORMATS` to move them), which starts with a
+copy of the bundled ones. `podcastificator web` keeps episodes in `./episodes` when that folder exists, else in `~/Podcasts`.
 
 ## Quick start
 
 ```bash
-uv run podcastifiator web          # http://localhost:8765/ over episodes/: create, add audio, prepare, edit, export
+podcastificator web          # http://localhost:8765/ over ~/Podcasts: create, add audio, prepare, edit, export
 ```
+
+To have the same page in its own window, with a launcher entry:
+`uv tool install 'podcastificator[app]'`, then `podcastificator app --install` (or just `podcastificator app`).
 
 Or from the command line:
 
 ```bash
-uv run podcastifiator new episodes/my-show-2026-11-06 ~/Downloads/0*_* -f bom-dia-cuite --title "My show"
-uv run podcastifiator prepare episodes/my-show-2026-11-06    # enhance + transcribe + edit.md
-$EDITOR episodes/my-show-2026-11-06/edit.md                 # cut by deleting text
-uv run podcastifiator render episodes/my-show-2026-11-06     # → out/my-show-2026-11-06-v1.mp3
+podcastificator new ~/Podcasts/my-show-2026-11-06 ~/Downloads/0*_* -f bom-dia-cuite --title "My show"
+podcastificator prepare ~/Podcasts/my-show-2026-11-06    # enhance + transcribe + edit.md
+$EDITOR ~/Podcasts/my-show-2026-11-06/edit.md           # cut by deleting text
+podcastificator render ~/Podcasts/my-show-2026-11-06     # → out/my-show-2026-11-06-v1.mp3
 ```
 
 ## Documentation
@@ -54,7 +64,7 @@ and the [code map](docs/code-map.md).
 
 ## Status
 
-Before 1.0 and without releases: run it from a checkout of `main`. It is made for one show's workflow (Portuguese speech, WhatsApp audios), and the formats, commands and files still change. What is planned is in the [issues](https://github.com/marcosfariasdevops/podcastificator/issues).
+Before 1.0: releases are on [PyPI](https://pypi.org/project/podcastificator/) and [GitHub](https://github.com/marcosfariasdevops/podcastificator/releases), with what changed in [CHANGELOG.md](CHANGELOG.md). It is made for one show's workflow (Portuguese speech, WhatsApp audios), and the formats, commands and files still change between minor versions. What is planned is in the [issues](https://github.com/marcosfariasdevops/podcastificator/issues).
 
 ## Contributing and security
 
@@ -64,4 +74,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT
 
 GPL-3.0-or-later: see [LICENSE](LICENSE).
 
-podcastifiator stands on [ffmpeg](https://ffmpeg.org/), [faster-whisper](https://github.com/SYSTRAN/faster-whisper) and, for the local AI features, [Ollama](https://ollama.com/).
+podcastificator stands on [ffmpeg](https://ffmpeg.org/), [faster-whisper](https://github.com/SYSTRAN/faster-whisper) and, for the local AI features, [Ollama](https://ollama.com/).

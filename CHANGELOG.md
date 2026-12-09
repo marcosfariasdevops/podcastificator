@@ -6,6 +6,23 @@ formats, commands and files.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-09
+
+### Added
+
+- Releases go to PyPI: `uv tool install podcastificator`.
+- `podcastificator app` opens the web UI in its own window (pywebview, from `podcastificator[app]`) and stops the server when it closes; `podcastificator app --install` adds it to the app launcher.
+- A Flatpak (`podcastificator.flatpak` on each release, built in CI): the app window with Python, ffmpeg and its dependencies on the GNOME 51 runtime; it downloads Ollama into its own data folder when the local AI is turned on.
+- The web UI installs as an app (PWA) from Chrome, Chromium or Edge, with its own icon and window, and a page that says how to start the server when it is not running.
+
+### Changed
+
+- Renamed from `podcastifiator` to `podcastificator`, the project's name: the package (`uv tool install podcastificator`), the `podcastificator` command, `~/.config/podcastificator/` and the `PODCASTIFICATOR_*` environment variables.
+- Show formats live in `~/.config/podcastificator/formats` (or `$PODCASTIFICATOR_FORMATS`), seeded from the bundled ones; the web UI writes new formats there instead of the checkout's `formats/`.
+- `podcastificator web` keeps episodes in `./episodes` when it exists, else in `~/Podcasts`.
+- static-ffmpeg is only imported when there is no ffmpeg and ffprobe on PATH.
+- Python 3.12 to 3.14: faster-whisper's onnxruntime has no 3.15 wheels yet.
+
 ## [0.1.0] - 2026-12-09
 
 The first release: what the project does before it had releases.
@@ -20,5 +37,6 @@ The first release: what the project does before it had releases.
 - Optional local AI with its own Ollama: retakes, cuts to fit, order check, proper names and episode text.
 - `podcastifiator --version`.
 
-[Unreleased]: https://github.com/marcosfariasdevops/podcastificator/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/marcosfariasdevops/podcastificator/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/marcosfariasdevops/podcastificator/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/marcosfariasdevops/podcastificator/releases/tag/v0.1.0

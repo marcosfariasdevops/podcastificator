@@ -5,10 +5,10 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from podcastifiator import audio, check, fix
-from podcastifiator.editdoc import parse_mmss
-from podcastifiator.cutlist import CutList, Piece, Source, fit, syllables, word_times
-from podcastifiator.transcribe import Word
+from podcastificator import audio, check, fix
+from podcastificator.editdoc import parse_mmss
+from podcastificator.cutlist import CutList, Piece, Source, fit, syllables, word_times
+from podcastificator.transcribe import Word
 
 SLOW, BRISK, MUSIC = Path("001_Host.wav"), Path("002_Guest.wav"), Path("intro.mp3")
 

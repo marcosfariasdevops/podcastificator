@@ -2,10 +2,10 @@
 
 from pathlib import Path
 
-from podcastifiator import autocut, editdoc
-from podcastifiator.config import EditSettings
-from podcastifiator.cutlist import Source, plan
-from podcastifiator.transcribe import Word
+from podcastificator import autocut, editdoc
+from podcastificator.config import EditSettings
+from podcastificator.cutlist import Source, plan
+from podcastificator.transcribe import Word
 
 EDIT = EditSettings(gap=0.35, max_pause=0.9, pad=0.06, autocut_phrases=(), edge_window=8)
 PHRASES = [r"vou (come[cç]ar|gravar)( (o|a))?( (primeiro|pr[oó]ximo))? ?([aá]udio)?"]

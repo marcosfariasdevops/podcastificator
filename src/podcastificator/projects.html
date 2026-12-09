@@ -1,11 +1,15 @@
 <!doctype html>
-<!-- `podcastifiator web`: every project in the episodes folder, filed in folders by format, year and month; the chosen
+<!-- `podcastificator web`: every project in the episodes folder, filed in folders by format, year and month; the chosen
      one as four steps (add audio, prepare, edit, export). Served by webui.py's Workspace; the editor itself is webui.html under /p/<name>/. -->
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Podcastifiator</title>
+<link rel="manifest" href="/app/manifest.webmanifest">
+<link rel="icon" href="/app/icon.svg">
+<meta name="theme-color" content="#1f2a2e">
+<script>if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js");</script>
+<title>Podcastificator</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&family=Literata:opsz,wght@7..72,400;7..72,600&display=swap">
@@ -92,7 +96,7 @@
 </head>
 <body>
 <div class="wb">
-  <header class="top"><h1><a href="#" style="color:inherit;text-decoration:none">Podcastifiator</a></h1><span class="sp"></span><a class="btn" href="#settings">Settings</a><button id="addp">New project</button><button class="primary" id="add">New episode</button><button id="quit" title="Stop Ollama and podcastifiator">Quit</button></header>
+  <header class="top"><h1><a href="#" style="color:inherit;text-decoration:none">Podcastificator</a></h1><span class="sp"></span><a class="btn" href="#settings">Settings</a><button id="addp">New project</button><button class="primary" id="add">New episode</button><button id="quit" title="Stop Ollama and podcastificator">Quit</button></header>
   <main class="main" id="main"></main>
 </div>
 <dialog id="dlg" aria-labelledby="new-h"></dialog>
@@ -123,14 +127,14 @@ const short = p => { let t = (p.title || p.name).replace(/\s*\(?\d{1,2}\/\d{1,2}
   return t || p.title || p.name; };
 const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
-async function quit() {   // stops Ollama and podcastifiator; asks first while a job still runs
+async function quit() {   // stops Ollama and podcastificator; asks first while a job still runs
   const go = force => fetch('/api/quit', { method:'POST', body:JSON.stringify({ force }) });
   let r = await go(false);
   if (r.status === 409) {
     if (!confirm(`Still running: ${(await r.json()).running.join(', ')}. Quitting stops it. Quit anyway?`)) return;
     r = await go(true);
   }
-  if (r.ok) document.body.innerHTML = '<p style="padding:2em">Podcastifiator stopped. You can close this tab.</p>';
+  if (r.ok) document.body.innerHTML = '<p style="padding:2em">Podcastificator stopped. You can close this tab.</p>';
 }
 async function api(path, opts) {
   const r = await fetch(path, opts);

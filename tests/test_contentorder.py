@@ -1,7 +1,7 @@
 import json
 
-from podcastifiator import contentorder
-from podcastifiator.contentorder import Item, propose, heuristic
+from podcastificator import contentorder
+from podcastificator.contentorder import Item, propose, heuristic
 
 REAL_UNAVAILABLE = contentorder.llm_unavailable   # conftest swaps it out per test
 

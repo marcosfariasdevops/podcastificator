@@ -3,12 +3,12 @@ from pathlib import Path
 
 import yaml
 
-from podcastifiator import audio  # noqa: F401  (puts the bundled ffmpeg on PATH)
-from podcastifiator.audio import Probe
-from podcastifiator.autoorder import AutoOrder, plan
-from podcastifiator.config import FORMATS_DIR, load_format
+from podcastificator import audio  # noqa: F401  (puts the bundled ffmpeg on PATH)
+from podcastificator.audio import Probe
+from podcastificator.autoorder import AutoOrder, plan
+from podcastificator.config import BUNDLED_FORMATS, load_format
 
-FMT = load_format(FORMATS_DIR / "bom-dia-cuite.yaml")
+FMT = load_format(BUNDLED_FORMATS / "bom-dia-cuite.yaml")
 IPHONE = ("aac", "Core Media Audio")
 
 

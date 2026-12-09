@@ -7,10 +7,10 @@ from pathlib import Path
 
 import pytest
 
-from podcastifiator import editdoc, webui
-from podcastifiator.cutlist import Source, plan
-from podcastifiator.editdoc import Selection
-from podcastifiator.webui import Conflict, Editor, _handler, server
+from podcastificator import editdoc, webui
+from podcastificator.cutlist import Source, plan
+from podcastificator.editdoc import Selection
+from podcastificator.webui import Conflict, Editor, _handler, server
 
 from test_editing import EDIT, clip, doc, heard
 
@@ -238,7 +238,7 @@ def test_cuts_of_flags_clips_newer_than_the_render(editor, tmp_path):
 
 
 def auto3():
-    from podcastifiator import autoorder as ao
+    from podcastificator import autoorder as ao
     pl = [ao.Placement("b.opus", "001", "Host", ao.ALTERNATION, True),
           ao.Placement("a.opus", "002", "Host", ao.NUMBERED, False),
           ao.Placement("c.opus", "003", "Host", ao.TIMESTAMP, False, "creation_time 2026-11-06")]
@@ -292,20 +292,20 @@ def test_save_keeps_provenance_comments_on_headings(editor):
 
 
 def test_page_has_the_sorting_selector():
-    from podcastifiator import webui
+    from podcastificator import webui
     html = webui.PAGE.read_text()
     assert 'id="sort"' in html and 'class="badge' in html and "S.order = [..." in html
 
 
 def test_place_puts_sub_clips_where_the_source_was_and_gap_pieces_between_their_neighbours():
-    from podcastifiator.webui import _place
+    from podcastificator.webui import _place
     assert _place(["003", "001", "002", "005"], "002", ["002.1", "002.2"], False) == ["003", "001", "002.1", "002.2", "005"]
     assert _place(["003", "001", "002", "005", "007"], "002", ["002", "004", "006"], True) == \
         ["003", "001", "002", "004", "005", "006", "007"]
 
 
 def split_editor(tmp_path):
-    from podcastifiator.episode import Episode
+    from podcastificator.episode import Episode
     from test_prepared import FakeTranscriber
     from test_split import episode_with_guest
     ep = Episode.open(episode_with_guest(tmp_path))
@@ -374,7 +374,7 @@ def test_split_over_http(tmp_path):
 
 
 def test_page_has_the_split_dialog():
-    from podcastifiator import webui
+    from podcastificator import webui
     html = webui.PAGE.read_text()
     assert 'id="sp"' in html and "data-split" in html and "'api/split/preview'" in html and "data-sp-w" in html and "data-sp-cut" in html and 'id="sp-reset"' in html and 'id="sp-bar"' in html
 
@@ -441,7 +441,7 @@ def test_fix_renders_an_earlier_versions_cuts_again_auto_fixed(tmp_path):
 
 
 def test_one_job_at_a_time(tmp_path):
-    from podcastifiator.webui import Busy
+    from podcastificator.webui import Busy
     ep, ed = split_editor(tmp_path)
     with ed._busy:                                   # a split or another job is running
         with pytest.raises(Busy):
@@ -451,7 +451,7 @@ def test_one_job_at_a_time(tmp_path):
 
 def test_a_failing_job_reports_its_error_and_frees_the_editor(tmp_path):
     ep, ed = split_editor(tmp_path)
-    from podcastifiator.webui import _version
+    from podcastificator.webui import _version
     broken = ed.edit_md.read_text().replace("## 001", "## 099")      # edited by hand into a clip that isn't there
     ed.edit_md.write_text(broken)
     j = finish(ed, ed.render(_version(broken)))
@@ -512,7 +512,7 @@ def test_jobs_over_http(tmp_path):
 
 
 def test_numbered_project_offers_the_local_models_check_under_sorting(editor):
-    from podcastifiator import autoorder as ao
+    from podcastificator import autoorder as ao
     ids = sorted(editor.sources)
     editor.auto = ao.AutoOrder(orders={"llm": ids[::-1]})
     by = {o["method"]: o["order"] for o in editor.state()["sorting"]["options"]}

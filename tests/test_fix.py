@@ -5,8 +5,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from podcastifiator import audio, check, fix
-from podcastifiator.cutlist import CutList, Piece
+from podcastificator import audio, check, fix
+from podcastificator.cutlist import CutList, Piece
 
 SR = 8000
 A = Path("001_Host.wav")

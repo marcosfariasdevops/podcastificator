@@ -1,4 +1,4 @@
-from podcastifiator import localai
+from podcastificator import localai
 
 
 def _tty(monkeypatch, tmp_path, tty=True):
@@ -54,3 +54,54 @@ def test_ensure_starts_an_installed_but_stopped_ollama(monkeypatch):
     monkeypatch.setattr(localai.shutil, "which", lambda name: "/usr/bin/ollama")
     assert localai.startable(localai.NOT_RUNNING) and not localai.startable("model not pulled")
     assert localai.ensure(lambda m: None) is None
+
+
+def _tarball(tmp_path, names):
+    import io
+    import tarfile
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w") as tar:
+        for name in names:
+            data = b"#!/bin/sh\n"
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+    f = tmp_path / "ollama.tar"
+    f.write_bytes(buf.getvalue())
+    return f.as_uri()
+
+
+def test_fetch_unpacks_the_release_into_the_data_folder_and_keeps_pulled_models(monkeypatch, tmp_path):
+    own = tmp_path / "data/ollama"
+    (own / "models/blobs").mkdir(parents=True)
+    monkeypatch.setattr(localai, "OWN", own)
+    monkeypatch.setattr(localai.shutil, "which", lambda name: None)
+    url = _tarball(tmp_path, ["bin/ollama", "lib/ollama/libggml.so"])
+    logs = []
+    exe = localai.fetch(logs.append, url=url, unzstd=lambda raw: raw)
+    assert exe == own / "bin/ollama" and exe.stat().st_mode & 0o111
+    assert (own / "lib/ollama/libggml.so").is_file() and (own / "models/blobs").is_dir()
+    assert localai.binary() == str(exe)
+    assert logs[-1] == "Downloading Ollama... 100%"
+
+
+def test_fetch_refuses_an_archive_without_ollama(monkeypatch, tmp_path):
+    import pytest
+    monkeypatch.setattr(localai, "OWN", tmp_path / "ollama")
+    with pytest.raises(RuntimeError, match="no bin/ollama"):
+        localai.fetch(lambda m: None, url=_tarball(tmp_path, ["README"]), unzstd=lambda raw: raw)
+    assert not (tmp_path / "ollama").exists()
+
+
+def test_in_the_flatpak_install_fetches_and_models_stay_in_the_sandbox(monkeypatch, tmp_path):
+    monkeypatch.setattr(localai, "FLATPAK", True)
+    monkeypatch.setattr(localai, "OWN", tmp_path / "ollama")
+    monkeypatch.setattr(localai.shutil, "which", lambda name: None)
+    monkeypatch.setattr(localai, "models_dir", lambda: None)
+    monkeypatch.setattr(localai.contentorder, "OLLAMA", "http://127.0.0.1:1")
+    monkeypatch.setattr(localai.contentorder, "llm_unavailable", lambda: "model not pulled")
+    fetched, ran = [], []
+    monkeypatch.setattr(localai, "fetch", lambda log: fetched.append(1))
+    localai.install(lambda m: None, run=lambda cmd, **kw: ran.append((cmd, kw["env"]["OLLAMA_MODELS"])))
+    assert fetched == [1]
+    assert ran == [(["ollama", "pull", localai.contentorder.MODEL], str(tmp_path / "ollama/models"))]

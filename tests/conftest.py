@@ -1,6 +1,12 @@
 import pytest
 
-from podcastifiator import contentorder, localai
+from podcastificator import config, contentorder, localai
+
+
+@pytest.fixture(autouse=True)
+def own_formats_dir(tmp_path, monkeypatch):
+    """Tests read and write formats in a fresh folder (seeded from the bundled ones), never ~/.config."""
+    monkeypatch.setattr(config, "FORMATS_DIR", tmp_path / "user-formats")
 
 
 @pytest.fixture(autouse=True)

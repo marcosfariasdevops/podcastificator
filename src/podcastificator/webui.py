@@ -1,4 +1,4 @@
-"""`podcastifiator edit`: pick cuts in a web page instead of a text editor. `podcastifiator web`: every project in
+"""`podcastificator edit`: pick cuts in a web page instead of a text editor. `podcastificator web`: every project in
 the episodes folder on one page (projects.html), where a project is created, given its audio, prepared and exported,
 and opened in this editor.
 
@@ -45,6 +45,11 @@ from .prepared import StaleClip
 
 PAGE = Path(__file__).with_name("webui.html")
 HOME = Path(__file__).with_name("projects.html")
+# The installable-app files (manifest, icons, the page shown while the server is down), served under /app/.
+APP = Path(__file__).with_name("app")
+APP_TYPES = {".webmanifest": "application/manifest+json", ".svg": "image/svg+xml", ".png": "image/png",
+             ".html": "text/html; charset=utf-8", ".js": "text/javascript"}
+APP_FILES = {f.name: f for f in APP.iterdir() if f.suffix in APP_TYPES}
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")   # a project folder or format name: no path, no dotfile
 UPLOADS = ".upload"
 # Format settings the home page's New project form sets, as "section.key": type. The rest come from the base format.
@@ -271,7 +276,7 @@ class Editor:
                 self._reload()
             except Exception as e:
                 raise PrepareFailed(f"the pieces are in raw/, but preparing them failed: {e}. Run "
-                                    "`podcastifiator prepare`, then restart `podcastifiator edit`") from e
+                                    "`podcastificator prepare`, then restart `podcastificator edit`") from e
             ids = [p.clip_id for p in sp.pieces]
             dropped = sel.dropped - {clip_id} | (set(ids) if clip_id in sel.dropped else set())
             cut = {cid: v for cid, v in sel.cut.items() if cid != clip_id}
@@ -557,7 +562,7 @@ def output_file(out_dir: Path, name: str) -> Path | None:
 
 
 class Workspace:
-    """The episodes folder behind `podcastifiator web`: every project, creating one, adding its audio, and prepare
+    """The episodes folder behind `podcastificator web`: every project, creating one, adding its audio, and prepare
     and export as a background Job per project. Each project's Editor opens on first use, at /p/<name>/, and
     shares the project's lock, so a job started from either page waits for the other."""
 
@@ -594,9 +599,9 @@ class Workspace:
     def projects(self) -> dict:
         dirs = [d for d in self.root.iterdir() if (d / "episode.yaml").is_file()] if self.root.is_dir() else []
         dirs.sort(key=lambda d: (d / "episode.yaml").stat().st_mtime, reverse=True)
-        fmts = [load_format(f) for f in sorted(config.FORMATS_DIR.glob("*.yaml"))]
+        fmts = [load_format(f) for f in sorted(config.formats_dir().glob("*.yaml"))]
         return {"formats": [{"name": f.path.stem, "label": f.name, "settings": _settings(f)} for f in fmts],
-                "defaults": _settings(config._build(config.FORMATS_DIR / "defaults.yaml", config.DEFAULTS)),
+                "defaults": _settings(config._build(config.formats_dir() / "defaults.yaml", config.DEFAULTS)),
                 "projects": [self.summary(d.name) for d in dirs]}
 
     def summary(self, name: str) -> dict:
@@ -638,7 +643,7 @@ class Workspace:
     def _format_file(fmt: str) -> Path:
         """formats/<fmt>.yaml. ValueError unless fmt names a format there."""
         try:
-            p = _inside(config.FORMATS_DIR, fmt, ".yaml")
+            p = _inside(config.formats_dir(), fmt, ".yaml")
         except LookupError:
             p = None
         if not p or not p.is_file():
@@ -653,8 +658,8 @@ class Workspace:
         stem, base = _slug(label), str(body.get("base") or "")
         if not stem:
             raise ValueError("give the project a name")
-        dst = config.FORMATS_DIR / f"{stem}.yaml"
-        if dst.exists() or label in (load_format(f).name for f in config.FORMATS_DIR.glob("*.yaml")):
+        dst = config.formats_dir() / f"{stem}.yaml"
+        if dst.exists() or label in (load_format(f).name for f in config.formats_dir().glob("*.yaml")):
             raise ValueError(f"there is already a project named {label!r}")
         d = yaml.safe_load(self._format_file(base).read_text()) if base else {}
         d["name"] = label
@@ -858,6 +863,11 @@ def _handler(editor: Editor | None = None, ws: Workspace | None = None):
             if self._foreign():
                 return
             path, editor = self.path.split("?")[0], self._editor
+            if path == "/sw.js":   # at the root, so the service worker's scope is the whole app
+                return self._send(200, (APP / "sw.js").read_bytes(), APP_TYPES[".js"], [("Cache-Control", "no-cache")])
+            if path.startswith("/app/"):
+                f = APP_FILES.get(path[len("/app/"):])
+                return self._send(200, f.read_bytes(), APP_TYPES[f.suffix]) if f else self._send(404, b"not found", "text/plain")
             if ws is not None:
                 try:
                     if path == "/":

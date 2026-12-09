@@ -22,7 +22,7 @@ measures a render as it was played, auto-fixed or not. Filler words are your cal
 ones still kept and **Strike them** strikes them all as one change you can undo.
 
 A render made without auto fix (before it existed, or with it off) can be fixed afterwards: **Fix** on it under
-Renders, or `podcastifiator render --fix out/<name>-v2.mp3 <episode>`, plays that render's own cut list again,
+Renders, or `podcastificator render --fix out/<name>-v2.mp3 <episode>`, plays that render's own cut list again,
 auto-fixed, into the next version. The original stays, and edit.md is not read.
 
 ## Speed to fit

@@ -1,0 +1,65 @@
+name: flatpak
+
+# Build the Flatpak bundle (packaging/flatpak) in the GNOME 51 SDK image, then smoke-test it: the CLI runs,
+# ffmpeg is the bundled one, and pywebview finds GTK 3 and WebKit2GTK 4.1. The release workflow calls it on a tag.
+on:
+  pull_request:
+    paths:
+      - packaging/flatpak/**
+      - scripts/flatpak_deps.py
+      - pyproject.toml
+      - src/podcastificator/audio.py
+      - src/podcastificator/desktop.py
+      - src/podcastificator/localai.py
+      - .github/workflows/flatpak.yml
+  workflow_dispatch:
+  workflow_call:
+
+permissions: {}
+
+jobs:
+  flatpak:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    container:
+      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-51
+      # why: flatpak-builder runs bubblewrap, which needs to create namespaces inside the container
+      options: --privileged
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      # The image ships the runtimes in /var/lib/flatpak on the container's overlayfs; flatpak-builder updates them,
+      # which renames directories from the image layer and fails with EXDEV ("Invalid cross-device link") where the
+      # host's overlay module has redirect_dir off (some runners). There, move the installation to the runner's disk.
+      - name: Move the flatpak installation off overlayfs
+        run: |
+          if [ "$(cat /sys/module/overlay/parameters/redirect_dir 2>/dev/null)" = Y ]; then
+            echo "overlay redirect_dir is on: nothing to do"
+            exit 0
+          fi
+          cp -a /var/lib/flatpak "$RUNNER_TEMP/flatpak-system"
+          mount --bind "$RUNNER_TEMP/flatpak-system" /var/lib/flatpak
+      - uses: flatpak/flatpak-github-actions/flatpak-builder@79327416609af08178ad73b352877e51450790b3 # v6.8
+        with:
+          bundle: podcastificator.flatpak
+          manifest-path: packaging/flatpak/io.github.marcosfariasdevops.Podcastificator.yml
+          cache-key: flatpak-builder-${{ hashFiles('packaging/flatpak/**') }}
+          upload-artifact: false
+      - name: Smoke test
+        run: |
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user -y --noninteractive podcastificator.flatpak
+          run() { flatpak run --command="$1" io.github.marcosfariasdevops.Podcastificator "${@:2}"; }
+          run podcastificator --version
+          run sh -c 'command -v ffmpeg ffprobe' | tee /dev/stderr | grep -qx /app/bin/ffprobe
+          run ffmpeg -hide_banner -encoders | grep -q libmp3lame
+          run python3 -c "import gi; gi.require_version('Gtk', '3.0'); gi.require_version('WebKit2', '4.1'); from gi.repository import WebKit2; import webview, faster_whisper, ctranslate2, onnxruntime; from compression import zstd; print('imports ok')"
+        shell: bash
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: flatpak
+          path: podcastificator.flatpak
+          if-no-files-found: error

@@ -2,14 +2,14 @@
 
 import os
 
-from podcastifiator.config import FORMATS_DIR, load_format
-from podcastifiator.episode import Episode, cut_list, read_score, renders, score_file
+from podcastificator.config import BUNDLED_FORMATS, load_format
+from podcastificator.episode import Episode, cut_list, read_score, renders, score_file
 
 
 def episode(tmp_path):
     root = tmp_path / "bdc-01"
     root.mkdir()
-    return Episode(root, {}, load_format(FORMATS_DIR / "bom-dia-cuite.yaml"))
+    return Episode(root, {}, load_format(BUNDLED_FORMATS / "bom-dia-cuite.yaml"))
 
 
 def test_next_output_counts_up_past_every_version_in_any_format(tmp_path):

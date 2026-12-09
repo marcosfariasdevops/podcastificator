@@ -2,10 +2,10 @@
 
 import yaml
 
-from podcastifiator import editdoc, autoorder, contentorder
-from podcastifiator.config import FORMATS_DIR
-from podcastifiator.episode import Episode
-from podcastifiator.transcribe import Word
+from podcastificator import editdoc, autoorder, contentorder
+from podcastificator.config import BUNDLED_FORMATS
+from podcastificator.episode import Episode
+from podcastificator.transcribe import Word
 from test_prepared import tone
 
 TEXT = {"001_Host": "bom dia gente", "002_Guest": "obrigada, tchau", "003_Host": "falando do tema",
@@ -119,8 +119,8 @@ def test_numbered_order_the_model_agrees_with_gives_no_warning(tmp_path, monkeyp
 
 def test_same_speaker_twice_in_a_row_is_flagged():
     from pathlib import Path
-    from podcastifiator.check import order_notes
-    from podcastifiator.clips import Clip
+    from podcastificator.check import order_notes
+    from podcastificator.clips import Clip
     c = [Clip(i, s, Path(f"{i}_{s}.wav")) for i, s in
          (("001", "Host"), ("002", "Guest"), ("002.1", "Guest"), ("003", "Guest"), ("004", "Host"))]
     assert order_notes(c) == ["002.1_Guest and 003_Guest are both Guest: check the numbering"]

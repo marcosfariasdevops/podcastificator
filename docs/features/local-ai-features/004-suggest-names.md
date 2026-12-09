@@ -21,19 +21,19 @@ Not in: starting prepare; editing or removing existing vocabulary; any CLI comma
 
 ## Files
 
-- `src/podcastifiator/aiassist.py`
-- `src/podcastifiator/webui.py`
-- `src/podcastifiator/webui.html`
+- `src/podcastificator/aiassist.py`
+- `src/podcastificator/webui.py`
+- `src/podcastificator/webui.html`
 - `tests/test_aiassist.py`
 - `tests/test_webui.py`
 - `README.md`
 
 ## Steps
 
-Read first: `src/podcastifiator/aiassist.py` (`answer_json`), `Editor._ai`, `Editor.prepare` (how it saves
+Read first: `src/podcastificator/aiassist.py` (`answer_json`), `Editor._ai`, `Editor.prepare` (how it saves
 `vocabulary` to `episode.meta` with `save_meta()`), `Editor.state` (`vocabulary`), `Busy`, and `_handler.do_POST`
-in `src/podcastifiator/webui.py`; `Episode.prepared` in `src/podcastifiator/episode.py` (vocabulary = the format's
-`fmt.vocabulary` plus `meta["vocabulary"]`, comma-separated); in `src/podcastifiator/webui.html` `steps` (the
+in `src/podcastificator/webui.py`; `Episode.prepared` in `src/podcastificator/episode.py` (vocabulary = the format's
+`fmt.vocabulary` plus `meta["vocabulary"]`, comma-separated); in `src/podcastificator/webui.html` `steps` (the
 Prepare step's `go`), `openPrepare`, `aiButton`, `aiOff`, `propsPanel` (for the panel's look), `VERB`, `jobBody`,
 `jobDone`, `plain`, the click and change handlers. `tests/conftest.py` has no local model: tests pass `ask`.
 
@@ -105,9 +105,9 @@ Commit after each step. Run `uv run pytest -q` before finishing.
 ```sh
 uv run pytest -q tests/test_aiassist.py tests/test_webui.py
 uv run pytest -q
-grep -q 'data-ai-names' src/podcastifiator/webui.html
-grep -q 'def add_vocabulary' src/podcastifiator/webui.py
-grep -q 'def new_names' src/podcastifiator/aiassist.py
+grep -q 'data-ai-names' src/podcastificator/webui.html
+grep -q 'def add_vocabulary' src/podcastificator/webui.py
+grep -q 'def new_names' src/podcastificator/aiassist.py
 ```
 
 ## Risks

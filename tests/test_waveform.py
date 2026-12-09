@@ -9,8 +9,8 @@ import numpy as np
 import pytest
 from test_webui import editor  # noqa: F401  (fixture)
 
-from podcastifiator import audio, waveform
-from podcastifiator.webui import server
+from podcastificator import audio, waveform
+from podcastificator.webui import server
 
 
 def tone(seconds: float, level: float = 0.5) -> np.ndarray:

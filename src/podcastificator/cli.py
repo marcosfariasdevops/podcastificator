@@ -8,7 +8,7 @@ from pathlib import Path
 import typer
 from rich.console import Console
 
-from .config import FORMATS_DIR, load_format
+from .config import formats_dir, load_format
 from .editdoc import mmss, parse_mmss
 from . import audio, autoorder, localai
 from .episode import Episode, expand_sources
@@ -21,7 +21,7 @@ con = Console()
 
 def _version(value: bool):
     if value:
-        con.print(f"podcastifiator {version('podcastifiator')}", highlight=False)
+        con.print(f"podcastificator {version('podcastificator')}", highlight=False)
         raise typer.Exit()
 
 
@@ -33,6 +33,12 @@ def _root(
     """Raw clips in, edited podcast out."""
 
 
+def default_episodes() -> Path:
+    """./episodes when it exists (a checkout), else ~/Podcasts."""
+    here = Path("episodes")
+    return here if here.is_dir() else Path.home() / "Podcasts"
+
+
 def _warn(msgs):
     for m in msgs:
         con.print(f"[yellow]! {m}[/]")
@@ -40,8 +46,8 @@ def _warn(msgs):
 
 @app.command()
 def formats():
-    """List show formats in formats/."""
-    for f in sorted(FORMATS_DIR.glob("*.yaml")):
+    """List the show formats (~/.config/podcastificator/formats, or $PODCASTIFICATOR_FORMATS)."""
+    for f in sorted(formats_dir().glob("*.yaml")):
         fmt = load_format(f)
         con.print(f"[bold]{f.stem}[/]  {fmt.name}  max {fmt.max_duration}s")
 
@@ -50,7 +56,7 @@ def formats():
 def new(
     episode: Path = typer.Argument(..., help="Episode folder to create, e.g. episodes/bdc-2026-11-06"),
     sources: list[Path] = typer.Argument(..., help="Raw audio files or a folder of them"),
-    format: str = typer.Option(..., "--format", "-f", help="Format name from formats/"),
+    format: str = typer.Option(..., "--format", "-f", help="Format name (see podcastificator formats)"),
     title: str = typer.Option(None, help="Episode title"),
     dry_run: bool = typer.Option(False, "--dry-run", help="Only show the order and names new would use"),
 ):
@@ -69,7 +75,7 @@ def new(
         for c in clips:
             con.print(f"  {c.id:>6}  {c.speaker:<8} {c.src.name}")
     _warn(ep.auto.warnings + warnings)
-    con.print(f"next: [bold]podcastifiator prepare {episode}[/]")
+    con.print(f"next: [bold]podcastificator prepare {episode}[/]")
 
 
 def _show_order(auto):
@@ -88,8 +94,8 @@ def prepare(
     ep = Episode.open(episode)
     notes = ep.prepare(log=lambda m: con.print(f"[dim]{m}[/]"), rebuild=rebuild, reset_edit=reset_edit)
     _warn(notes)
-    con.print(f"edit [bold]{ep.edit_md}[/] (or [bold]podcastifiator edit {episode}[/]), then: "
-              f"[bold]podcastifiator render {episode}[/]")
+    con.print(f"edit [bold]{ep.edit_md}[/] (or [bold]podcastificator edit {episode}[/]), then: "
+              f"[bold]podcastificator render {episode}[/]")
 
 
 @app.command()
@@ -113,12 +119,13 @@ def edit(
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
-        con.print(f"stopped. next: [bold]podcastifiator render {episode}[/]")
+        con.print(f"stopped. next: [bold]podcastificator render {episode}[/]")
 
 
 @app.command()
 def web(
-    root: Path = typer.Argument(Path("episodes"), help="Folder holding the episodes"),
+    root: Path = typer.Argument(None, help="Folder holding the episodes (default: ./episodes if it exists, "
+                                           "else ~/Podcasts)", show_default=False),
     port: int = typer.Option(8765, help="Local port for the page"),
     browser: bool = typer.Option(True, help="Open the page in a browser"),
 ):
@@ -127,6 +134,7 @@ def web(
 
     from .webui import Workspace, server
 
+    root = root or default_episodes()
     root.mkdir(parents=True, exist_ok=True)
     srv = server(port=port, ws=Workspace(root))
     url = f"http://localhost:{srv.server_address[1]}/"
@@ -137,6 +145,26 @@ def web(
         srv.serve_forever()
     except KeyboardInterrupt:
         con.print("stopped")
+
+
+@app.command("app")
+def app_window(
+    root: Path = typer.Argument(None, help="Folder holding the episodes (default: ./episodes if it exists, "
+                                           "else ~/Podcasts)", show_default=False),
+    install: bool = typer.Option(False, "--install", help="Add Podcastificator to your app launcher, then exit"),
+    uninstall: bool = typer.Option(False, "--uninstall", help="Remove it from your app launcher, then exit"),
+):
+    """The web UI in its own window, with no browser or terminal; closing it stops the server.
+    Needs the app extra: pip install 'podcastificator[app]'."""
+    from . import desktop
+
+    if install or uninstall:
+        for f in desktop.install() if install else desktop.uninstall():
+            con.print(f"{'wrote' if install else 'removed'} {f}", highlight=False)
+        return
+    root = root or default_episodes()
+    root.mkdir(parents=True, exist_ok=True)
+    desktop.run(root)
 
 
 @app.command()
@@ -230,9 +258,9 @@ def split(
     written = ep.split(sp)
     con.print(f"[green]wrote {len(written)} pieces; {source.src.name} is kept in {ep.raw / 'original'}[/]")
     if ep.edit_md.exists():
-        con.print(f"next: [bold]podcastifiator prepare --reset-edit {episode}[/] (edit.md still lists the old clip)")
+        con.print(f"next: [bold]podcastificator prepare --reset-edit {episode}[/] (edit.md still lists the old clip)")
     else:
-        con.print(f"next: [bold]podcastifiator prepare {episode}[/]")
+        con.print(f"next: [bold]podcastificator prepare {episode}[/]")
 
 
 def _exit_on_signals():

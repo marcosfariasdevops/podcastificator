@@ -1,6 +1,6 @@
 [project]
-name = "podcastifiator"
-version = "0.1.0"
+name = "podcastificator"
+version = "0.2.0"
 description = "Podcast production tooling: transcribe, cut, order and render episodes"
 readme = "README.md"
 license = "GPL-3.0-or-later"
@@ -8,7 +8,22 @@ license-files = ["LICENSE"]
 authors = [
     { name = "Marcos Farias", email = "contact@marcosfarias.dev" }
 ]
-requires-python = ">=3.12"
+requires-python = ">=3.12,<3.15"
+keywords = ["podcast", "audio", "whisper", "transcription", "ffmpeg", "editing"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Environment :: Web Environment",
+    "Intended Audience :: End Users/Desktop",
+    "Natural Language :: Portuguese (Brazilian)",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Multimedia :: Sound/Audio :: Editors",
+]
+
 dependencies = [
     "faster-whisper>=1.2.1",
     "numpy>=2",
@@ -18,9 +33,21 @@ dependencies = [
     "typer>=0.29.1",
 ]
 
+[project.optional-dependencies]
+# The `podcastificator app` window. Qt's web engine installs from wheels anywhere; where PyGObject and
+# WebKit2GTK 4.1 are importable (a system Python, the Flatpak), pywebview uses GTK instead.
+app = [
+    "pywebview[qt]>=6.2",
+]
+
+[project.urls]
+Homepage = "https://github.com/marcosfariasdevops/podcastificator"
+Documentation = "https://github.com/marcosfariasdevops/podcastificator/tree/main/docs"
+Changelog = "https://github.com/marcosfariasdevops/podcastificator/blob/main/CHANGELOG.md"
+Issues = "https://github.com/marcosfariasdevops/podcastificator/issues"
 
 [project.scripts]
-podcastifiator = "podcastifiator:main"
+podcastificator = "podcastificator:main"
 
 [build-system]
 requires = ["uv_build>=0.13.7,<0.14.0"]

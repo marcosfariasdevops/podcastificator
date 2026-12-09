@@ -20,7 +20,7 @@ from .autocut import norm
 from .transcribe import Word
 
 HEADER = """<!--
-EDIT THIS FILE, then run `podcastifiator render`.
+EDIT THIS FILE, then run `podcastificator render`.
   - delete words/lines to cut them           - ~~text~~ is cut (remove the ~~ to keep it)
   - fixing a misheard word keeps its audio   - move or delete whole "## " sections to reorder/drop clips
   - [m:ss] at line starts are just timestamps; leave or delete them, they are ignored

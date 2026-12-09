@@ -1,10 +1,10 @@
 # Show formats
 
-Each show is one YAML file in `formats/`. See `formats/bom-dia-cuite.yaml`. It sets the file-name pattern,
+Each show is one YAML file in `~/.config/podcastificator/formats/` (or `$PODCASTIFICATOR_FORMATS`). The first run copies the bundled formats there, from `src/podcastificator/formats/`; see `bom-dia-cuite.yaml`. It sets the file-name pattern,
 the per-speaker filter chains (plain ffmpeg filters; a step can apply only to clips whose raw recording is
 noisy or clipped, e.g. `{filter: afftdn, when: snr < 35}`), cut phrases, pause handling, max duration, output
 encoding and loudness, plus optional intro and outro music. To add a show, copy that file and change it.
-Keys you leave out fall back to `DEFAULTS` in `src/podcastifiator/config.py`. A misspelled key or a bad value
+Keys you leave out fall back to `DEFAULTS` in `src/podcastificator/config.py`. A misspelled key or a bad value
 is an error when the format loads.
 
 `speaker_rules` maps a file's codec and handler to its speaker when the name has none, first match wins, e.g.

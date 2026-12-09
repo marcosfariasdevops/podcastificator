@@ -1,4 +1,4 @@
-"""`podcastifiator web`: the projects home creates a project, takes its audio, prepares and exports it over HTTP."""
+"""`podcastificator web`: the projects home creates a project, takes its audio, prepares and exports it over HTTP."""
 
 import json
 import threading
@@ -8,8 +8,8 @@ import urllib.request
 
 import pytest
 
-from podcastifiator.config import Format
-from podcastifiator.webui import Workspace, server
+from podcastificator.config import Format
+from podcastificator.webui import Workspace, server
 
 from test_prepared import FakeTranscriber, tone
 
@@ -146,7 +146,7 @@ def test_a_render_maps_each_played_word_to_its_time(web):
 
 
 def test_local_ai_settings_api(web, monkeypatch):
-    from podcastifiator import localai
+    from podcastificator import localai
     call, _, tmp_path = web
     monkeypatch.setattr(localai, "MARKER", tmp_path / "local-ai")
     monkeypatch.setattr(localai.contentorder, "llm_unavailable", lambda: "model not pulled")
@@ -165,7 +165,7 @@ def test_local_ai_settings_api(web, monkeypatch):
 
 def test_date_falls_back_to_the_title_then_the_folder_name(web):
     call, ws, tmp = web
-    from podcastifiator.episode import Episode
+    from podcastificator.episode import Episode
     Episode.create(tmp / "episodes" / "a", "bom-dia-cuite", [], "Bom dia Cuité Consciência Negra 17/11/2026")
     Episode.create(tmp / "episodes" / "bdc-dignidade-16-11-2026", "bom-dia-cuite", [], "Dignidade")
     Episode.create(tmp / "episodes" / "c", "bom-dia-cuite", [], "Sem data 31/02/2026")
@@ -175,11 +175,7 @@ def test_date_falls_back_to_the_title_then_the_folder_name(web):
 
 
 def test_new_project_writes_a_format_from_a_base_and_the_form(web, tmp_path, monkeypatch):
-    import shutil
-    from podcastifiator import config
-    fmts = tmp_path / "formats"
-    shutil.copytree(config.FORMATS_DIR, fmts)
-    monkeypatch.setattr(config, "FORMATS_DIR", fmts)
+    from podcastificator import config
     call, ws, tmp = web
     base = next(f for f in call("/api/projects")[1]["formats"] if f["name"] == "bom-dia-cuite")
     assert base["settings"]["max_duration"] == 720 and base["settings"]["output.format"] == "mp3"
@@ -201,13 +197,13 @@ def test_new_project_writes_a_format_from_a_base_and_the_form(web, tmp_path, mon
     assert call("/api/formats", {"name": "Y", "edit.gap": "abc"})[0] == 400
     assert call("/api/formats", {"name": "Z", "base": "../x"})[0] == 400
     assert call("/api/formats", {"name": " "})[0] == 400
-    assert sorted(f.stem for f in fmts.glob("*.yaml")) == ["bom-dia-cuite", "entrevistas-da-semana"]
+    assert sorted(f.stem for f in config.FORMATS_DIR.glob("*.yaml")) == ["bom-dia-cuite", "entrevistas-da-semana"]
     code, f = call("/api/formats", {"name": "Bare", "max_duration": ""})                # no base: the defaults
     assert code == 200 and config.load_format("bare").max_duration is None
 
 
 def test_quit_asks_while_a_job_runs_then_stops_ollama_and_the_server(web, monkeypatch):
-    from podcastifiator import localai
+    from podcastificator import localai
     call, ws, tmp = web
     stopped = []
     monkeypatch.setattr(localai, "stop", lambda: stopped.append(True))

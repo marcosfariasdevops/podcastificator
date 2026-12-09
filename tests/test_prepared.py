@@ -5,10 +5,10 @@ from pathlib import Path
 
 import pytest
 
-from podcastifiator import audio  # noqa: F401  (puts the bundled ffmpeg on PATH)
-from podcastifiator.clips import Clip
-from podcastifiator.prepared import PreparedClips, StaleClip
-from podcastifiator.transcribe import Word
+from podcastificator import audio  # noqa: F401  (puts the bundled ffmpeg on PATH)
+from podcastificator.clips import Clip
+from podcastificator.prepared import PreparedClips, StaleClip
+from podcastificator.transcribe import Word
 
 
 class FakeTranscriber:
@@ -101,7 +101,7 @@ def test_a_cache_from_before_keyed_names_moves_to_its_keyed_name(setup):
 
 
 def test_conditional_chain_measures_the_raw_clip_once(setup, monkeypatch):
-    from podcastifiator import prepared
+    from podcastificator import prepared
     tmp, clip, _ = setup
     decodes = []
     real = prepared.audio.decode
