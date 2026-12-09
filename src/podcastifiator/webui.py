@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -569,9 +570,13 @@ class Workspace:
     def episode(self, name: str) -> Episode:
         """Raises LookupError unless `name` is a project folder in root. Its stale clips read as their last prepare,
         so a changed format does not lock the editor until the next prepare."""
-        if not NAME.fullmatch(name) or not (self.root / name / "episode.yaml").is_file():
+        try:
+            root = _inside(self.root, name)
+        except LookupError:
+            root = None
+        if not root or not (root / "episode.yaml").is_file():
             raise LookupError(f"no project {name!r}")
-        ep = Episode.open(self.root / name)
+        ep = Episode.open(root)
         ep.allow_stale = True
         return ep
 
@@ -620,15 +625,25 @@ class Workspace:
     def create(self, title: str, fmt: str, day: str = "") -> dict:
         """A new, empty project named after its title and date (YYYY-MM-DD, default today), kept in episode.yaml.
         Raises ValueError for a format not in formats/ or a bad date."""
-        if not NAME.fullmatch(fmt) or not (config.FORMATS_DIR / f"{fmt}.yaml").is_file():
-            raise ValueError(f"no format {fmt!r}")
+        fmt_path = self._format_file(fmt)
         d = date.fromisoformat(day) if day else date.today()
         base = f"{_slug(title) or fmt}-{d:%d-%m-%Y}"
-        name = next(n for i in range(1, 1000) if not (self.root / (n := base if i == 1 else f"{base}-{i}")).exists())
-        ep = Episode.create(self.root / name, fmt, [], title.strip() or None)
+        root = next(r for i in range(1, 1000) if not (r := _inside(self.root, base if i == 1 else f"{base}-{i}")).exists())
+        ep = Episode.create(root, fmt_path, [], title.strip() or None)
         ep.meta["date"] = d.isoformat()
         ep.save_meta()
-        return self.summary(name)
+        return self.summary(root.name)
+
+    @staticmethod
+    def _format_file(fmt: str) -> Path:
+        """formats/<fmt>.yaml. ValueError unless fmt names a format there."""
+        try:
+            p = _inside(config.FORMATS_DIR, fmt, ".yaml")
+        except LookupError:
+            p = None
+        if not p or not p.is_file():
+            raise ValueError(f"no format {fmt!r}")
+        return p
 
     def create_format(self, body: dict) -> dict:
         """A new show format (what the page calls a project) in formats/: `base`'s YAML (another format, or none for
@@ -641,9 +656,7 @@ class Workspace:
         dst = config.FORMATS_DIR / f"{stem}.yaml"
         if dst.exists() or label in (load_format(f).name for f in config.FORMATS_DIR.glob("*.yaml")):
             raise ValueError(f"there is already a project named {label!r}")
-        if base and (not NAME.fullmatch(base) or not (config.FORMATS_DIR / f"{base}.yaml").is_file()):
-            raise ValueError(f"no format {base!r}")
-        d = yaml.safe_load((config.FORMATS_DIR / f"{base}.yaml").read_text()) if base else {}
+        d = yaml.safe_load(self._format_file(base).read_text()) if base else {}
         d["name"] = label
         for key, typ in FORMAT_FIELDS.items():
             if key not in body:
@@ -726,6 +739,15 @@ class Workspace:
 
         threading.Thread(target=run, daemon=True).start()
         return job.dump()
+
+
+def _inside(root: Path, name: str, suffix: str = "") -> Path:
+    """root/<name><suffix> for a NAME. LookupError for anything else, so a request cannot name a path out of root."""
+    base = os.path.join(os.path.normpath(root), "")
+    full = os.path.normpath(os.path.join(base, name + suffix))
+    if not NAME.fullmatch(name) or not full.startswith(base):
+        raise LookupError(f"no {name!r}")
+    return Path(full)
 
 
 def _slug(text: str) -> str:

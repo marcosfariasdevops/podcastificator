@@ -215,3 +215,16 @@ def test_quit_asks_while_a_job_runs_then_stops_ollama_and_the_server(web, monkey
     code, j = call("/api/quit", {})
     assert code == 409 and json.loads(j)["running"] == ["ep"] and not stopped
     assert call("/api/quit", {"force": True}) == (200, {"stopped": True}) and stopped
+
+
+def test_a_project_or_format_name_cannot_leave_its_folder(tmp_path):
+    (tmp_path / "episodes" / "ok").mkdir(parents=True)
+    (tmp_path / "secret").mkdir()
+    (tmp_path / "secret" / "episode.yaml").write_text("format: bom-dia-cuite\n")
+    ws = Workspace(tmp_path / "episodes")
+    for bad in ("../secret", str(tmp_path / "secret"), ".", "..", "ok/../../secret", ""):
+        with pytest.raises(LookupError):
+            ws.episode(bad)
+    for bad in ("../formats/bom-dia-cuite", "/etc/passwd", ".hidden"):
+        with pytest.raises(ValueError):
+            ws.create("x", bad)

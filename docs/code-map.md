@@ -1,0 +1,25 @@
+# Code map
+
+| module | job |
+|---|---|
+| `config.py` | load and validate a format YAML over defaults, as typed settings |
+| `clips.py` | find raw files, parse `NNN[.n]_Speaker`, order, flag gaps and identical copies |
+| `autoorder.py` | order and name raw files with no number: clues, speaker_rules, alternation; the auto_order record |
+| `contentorder.py` | propose a play order from transcripts: heuristic, optional local model |
+| `aiassist.py` | the local model's suggestions on an edit: retakes to cut, cuts to fit max_duration, episode text, vocabulary names (more in later features) |
+| `audio.py` | all ffmpeg calls: enhance chain, decode, loudness measurement, two-pass master |
+| `transcribe.py` | the transcriber interface and its faster-whisper adapter |
+| `prepared.py` | the `work/` cache: enhanced WAV, transcript and per-clip check results, rebuilt when its inputs change |
+| `autocut.py` | regex suggestions for production talk at clip edges |
+| `editdoc.py` | write `edit.md`, diff your edits back to word indices |
+| `webui.py` | `podcastifiator edit`: `edit.md` as a web page (`webui.html`), saved back as a selection; `podcastifiator web`: every project (`projects.html`), created, given audio, prepared and exported |
+| `cutlist.py` | `plan()`: `edit.md` + transcripts → the episode's pieces in seconds (pure, the main test surface) |
+| `render.py` | play a cut list: decode, splice, master |
+| `fix.py` | auto fix: cut edges moved to quiet moments, hidden pauses shortened, before render and check |
+| `check.py` | quality checks on raw files, prepared clips and the rendered episode, as notes with timestamps |
+| `score.py` | the checks' measurements rated 0–100: audio, edit, overall |
+| `split.py` | `split`: cut one long clip into pieces, name them to fill the gaps (pure planning, pauses, ffmpeg writes) |
+| `episode.py` | the folder layout, wiring prepare/plan/render |
+
+
+The tests are in `tests/` (`uv run pytest`); `cutlist.plan()` is pure and the main test surface.
