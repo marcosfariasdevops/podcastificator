@@ -10,6 +10,7 @@ import pytest
 from podcastificator import editdoc, webui
 from podcastificator.cutlist import Source, plan
 from podcastificator.editdoc import Selection
+from podcastificator.episode import Episode
 from podcastificator.webui import Conflict, Editor, _handler, server
 
 from test_editing import EDIT, clip, doc, heard
@@ -304,18 +305,15 @@ def test_place_puts_sub_clips_where_the_source_was_and_gap_pieces_between_their_
         ["003", "001", "002", "004", "005", "006", "007"]
 
 
-def split_editor(tmp_path):
-    from podcastificator.episode import Episode
+def split_editor(tmp_path, prepared_guest):
     from test_prepared import FakeTranscriber
-    from test_split import episode_with_guest
-    ep = Episode.open(episode_with_guest(tmp_path))
+    ep = Episode.open(prepared_guest(tmp_path))
     t = FakeTranscriber()
-    ep.prepare(log=lambda m: None, transcriber=t)
     return ep, Editor.open(ep, transcriber=t)
 
 
-def test_split_preview_plans_without_writing(tmp_path):
-    ep, ed = split_editor(tmp_path)
+def test_split_preview_plans_without_writing(tmp_path, prepared_guest):
+    ep, ed = split_editor(tmp_path, prepared_guest)
     p = ed.split_preview("002")
     assert p["fill"] and p["canFill"] and [x["name"] for x in p["pieces"]] == ["002_Guest.wav", "004_Guest.wav", "006_Guest.wav"]
     assert [x["id"] for x in ed.split_preview("002", pieces=2, fill=False)["pieces"]] == ["002.1", "002.2"]
@@ -326,8 +324,8 @@ def test_split_preview_plans_without_writing(tmp_path):
         ed.split_preview("009")
 
 
-def test_split_prepares_the_pieces_and_keeps_the_other_clips_edits(tmp_path):
-    ep, ed = split_editor(tmp_path)
+def test_split_prepares_the_pieces_and_keeps_the_other_clips_edits(tmp_path, prepared_guest):
+    ep, ed = split_editor(tmp_path, prepared_guest)
     st = ed.state()
     assert st["canSplit"]
     version = ed.save(Selection(["003", "001", "002", "005", "007"], {"007"},
@@ -346,8 +344,8 @@ def test_split_prepares_the_pieces_and_keeps_the_other_clips_edits(tmp_path):
     assert ed.edit_md.with_name("edit.md.bak").exists()
 
 
-def test_split_over_http(tmp_path):
-    ep, ed = split_editor(tmp_path)
+def test_split_over_http(tmp_path, prepared_guest):
+    ep, ed = split_editor(tmp_path, prepared_guest)
     srv = server(ed, 0)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{srv.server_address[1]}"
@@ -401,8 +399,8 @@ def finish(ed, job):
     return ed.job.dump()
 
 
-def test_render_runs_as_a_job_and_lists_the_new_version(tmp_path):
-    ep, ed = split_editor(tmp_path)
+def test_render_runs_as_a_job_and_lists_the_new_version(tmp_path, prepared_guest):
+    ep, ed = split_editor(tmp_path, prepared_guest)
     with pytest.raises(Conflict):
         ed.render("stale")
     j = finish(ed, ed.render(ed.state()["version"]))
@@ -422,9 +420,9 @@ def test_render_runs_as_a_job_and_lists_the_new_version(tmp_path):
         ed.check("../edit.md")
 
 
-def test_fix_renders_an_earlier_versions_cuts_again_auto_fixed(tmp_path):
+def test_fix_renders_an_earlier_versions_cuts_again_auto_fixed(tmp_path, prepared_guest):
     import dataclasses
-    ep, ed = split_editor(tmp_path)
+    ep, ed = split_editor(tmp_path, prepared_guest)
     ep.fmt = dataclasses.replace(ep.fmt, edit=dataclasses.replace(ep.fmt.edit, auto_fix=False))
     v1 = finish(ed, ed.render(ed.state()["version"]))["result"]
     assert v1["score"]["fixed"] is False
@@ -440,17 +438,17 @@ def test_fix_renders_an_earlier_versions_cuts_again_auto_fixed(tmp_path):
     assert {r["name"]: r["score"]["fixed"] for r in ed.renders()} == {"ep-v1.mp3": False, "ep-v2.mp3": True}
 
 
-def test_one_job_at_a_time(tmp_path):
+def test_one_job_at_a_time(tmp_path, prepared_guest):
     from podcastificator.webui import Busy
-    ep, ed = split_editor(tmp_path)
+    ep, ed = split_editor(tmp_path, prepared_guest)
     with ed._busy:                                   # a split or another job is running
         with pytest.raises(Busy):
             ed.render(ed.state()["version"])
     assert ed.job is None
 
 
-def test_a_failing_job_reports_its_error_and_frees_the_editor(tmp_path):
-    ep, ed = split_editor(tmp_path)
+def test_a_failing_job_reports_its_error_and_frees_the_editor(tmp_path, prepared_guest):
+    ep, ed = split_editor(tmp_path, prepared_guest)
     from podcastificator.webui import _version
     broken = ed.edit_md.read_text().replace("## 001", "## 099")      # edited by hand into a clip that isn't there
     ed.edit_md.write_text(broken)
@@ -459,9 +457,9 @@ def test_a_failing_job_reports_its_error_and_frees_the_editor(tmp_path):
     assert ed._busy.acquire(blocking=False)
 
 
-def test_prepare_saves_vocabulary_and_reset_edit_keeps_a_backup(tmp_path):
+def test_prepare_saves_vocabulary_and_reset_edit_keeps_a_backup(tmp_path, prepared_guest):
     import yaml
-    ep, ed = split_editor(tmp_path)
+    ep, ed = split_editor(tmp_path, prepared_guest)
     st = ed.state()
     ed.save(Selection(st["order"], {"003"}, {cid: set() for cid in st["order"]}), st["version"])
     before = ed.edit_md.read_text()
@@ -480,8 +478,8 @@ def test_prepare_saves_vocabulary_and_reset_edit_keeps_a_backup(tmp_path):
         ed.prepare("stale", reset_edit=True)
 
 
-def test_jobs_over_http(tmp_path):
-    ep, ed = split_editor(tmp_path)
+def test_jobs_over_http(tmp_path, prepared_guest):
+    ep, ed = split_editor(tmp_path, prepared_guest)
     srv = server(ed, 0)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{srv.server_address[1]}"
@@ -519,8 +517,8 @@ def test_numbered_project_offers_the_local_models_check_under_sorting(editor):
     assert list(by) == ["received", "heuristic", "llm"] and by["llm"] == ids[::-1]
 
 
-def test_order_check_job_offers_the_models_order_or_says_why_it_cannot(tmp_path):
-    ep, ed = split_editor(tmp_path)
+def test_order_check_job_offers_the_models_order_or_says_why_it_cannot(tmp_path, prepared_guest):
+    ep, ed = split_editor(tmp_path, prepared_guest)
     j = finish(ed, ed.check_order())                 # conftest: no local model
     assert ed.state()["aiUnavailable"] == "ollama not running (ollama serve)"   # the page greys the button
     assert "local AI not available" in j["error"]
@@ -531,8 +529,8 @@ def test_order_check_job_offers_the_models_order_or_says_why_it_cannot(tmp_path)
     assert by["llm"] == ids[::-1] and ed.state()["sorting"] == j["result"]["sorting"]
 
 
-def test_retakes_job_proposes_without_writing_and_needs_the_local_ai(tmp_path):
-    ep, ed = split_editor(tmp_path)
+def test_retakes_job_proposes_without_writing_and_needs_the_local_ai(tmp_path, prepared_guest):
+    ep, ed = split_editor(tmp_path, prepared_guest)
     sel = ed._selection(ed._text())
     assert "local AI not available" in finish(ed, ed.retakes(sel))["error"]
     before = ep.edit_md.read_bytes()
@@ -542,8 +540,8 @@ def test_retakes_job_proposes_without_writing_and_needs_the_local_ai(tmp_path):
     assert ep.edit_md.read_bytes() == before
 
 
-def test_retakes_over_http_and_page(tmp_path):
-    ep, ed = split_editor(tmp_path)
+def test_retakes_over_http_and_page(tmp_path, prepared_guest):
+    ep, ed = split_editor(tmp_path, prepared_guest)
     srv = server(ed, 0)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     try:
@@ -558,8 +556,8 @@ def test_retakes_over_http_and_page(tmp_path):
     assert all(x in page for x in ("data-ai-retakes", "data-accept-all", "function propsPanel"))
 
 
-def test_fit_cuts_job_proposes_without_writing(tmp_path):
-    ep, ed = split_editor(tmp_path)
+def test_fit_cuts_job_proposes_without_writing(tmp_path, prepared_guest):
+    ep, ed = split_editor(tmp_path, prepared_guest)
     sel = ed._selection(ed._text())
     ed.max_duration = None
     with pytest.raises(ValueError):
@@ -578,8 +576,8 @@ def test_fit_cuts_job_proposes_without_writing(tmp_path):
     assert "data-ai-fit" in page and "function fitCuts" in page
 
 
-def test_episode_text_job_writes_notes_and_keeps_a_bak(tmp_path):
-    ep, ed = split_editor(tmp_path)
+def test_episode_text_job_writes_notes_and_keeps_a_bak(tmp_path, prepared_guest):
+    ep, ed = split_editor(tmp_path, prepared_guest)
     sel = ed._selection(ed._text())
     assert "local AI not available" in finish(ed, ed.episode_text(sel))["error"]
     assert not ep.notes_file.exists()
@@ -598,9 +596,9 @@ def test_episode_text_job_writes_notes_and_keeps_a_bak(tmp_path):
     assert "data-ai-text" in page and "data-copy-text" in page
 
 
-def test_suggest_names_and_add_vocabulary(tmp_path):
+def test_suggest_names_and_add_vocabulary(tmp_path, prepared_guest):
     import yaml
-    ep, ed = split_editor(tmp_path)
+    ep, ed = split_editor(tmp_path, prepared_guest)
     assert "local AI not available" in finish(ed, ed.suggest_names())["error"]
     calls = len(ed.transcriber.calls)
     j = finish(ed, ed.suggest_names(ask=lambda p: '["Cuité", "Xique-Xique"]'))
@@ -633,9 +631,9 @@ def test_preview_speeds_up_to_the_target_not_the_limit(editor):
     assert editor.preview(sel, speed=True, target=natural + 5)["duration"] == natural   # past it: no speed-up
 
 
-def test_render_and_fix_keep_the_speed_target(tmp_path):
+def test_render_and_fix_keep_the_speed_target(tmp_path, prepared_guest):
     import dataclasses
-    ep, ed = split_editor(tmp_path)
+    ep, ed = split_editor(tmp_path, prepared_guest)
     natural = ep.plan(ed.transcriber).duration
     ep.fmt = dataclasses.replace(ep.fmt, max_duration=natural - 0.5, edit=dataclasses.replace(ep.fmt.edit, max_speedup=1.5))
     ed.max_duration = ep.fmt.max_duration
