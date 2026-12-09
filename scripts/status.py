@@ -35,7 +35,7 @@ def ollama_hosts():
 
 problems = []  # (what, next)
 if get(f"http://localhost:{PORT}/") is None:
-    problems.append((f"web UI: not answering on {PORT}", "mst dev   # foreground; run it in the background"))
+    problems.append((f"web UI: not answering on {PORT}", "uv run podcastifiator web --no-browser   # foreground; run it in the background"))
 else:
     print(f"web UI: up on {PORT}")
 print("db: none (episodes are files under episodes/)")
@@ -43,11 +43,11 @@ print("db: none (episodes are files under episodes/)")
 hosts = ollama_hosts()
 if not hosts:
     problems.append(("ollama: no podcastifiator-owned `ollama serve` running (started on demand by web/prepare)",
-                     "open Settings in the web UI, or run `mst dev` and trigger prepare"))
+                     "open Settings in the web UI, or run `uv run podcastifiator web --no-browser` and trigger prepare"))
 for h in hosts:
     raw = get(f"{h}/api/tags")
     if raw is None:
-        problems.append((f"ollama: {h} not answering", "restart `mst dev`"))
+        problems.append((f"ollama: {h} not answering", "restart `uv run podcastifiator web --no-browser`"))
         continue
     names = {m["name"] for m in json.loads(raw).get("models", [])}
     if MODEL in names or f"{MODEL}:latest" in names:
