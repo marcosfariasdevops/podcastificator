@@ -10,5 +10,6 @@ How podcastifiator works, step by step. The [README](../README.md) has the setup
 | [Quality checks](quality.md) | the checks, auto fix, speed to fit, the score |
 | [Show formats](formats.md) | the YAML in `formats/` |
 | [Code map](code-map.md) | which module does what |
+| [Releasing](releasing.md) | versions, the changelog and cutting a release |
 
 [features/](features/) holds the plans of features built in batches.

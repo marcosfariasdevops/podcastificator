@@ -1,0 +1,27 @@
+# Releasing
+
+Releases are cut from `main`. A `v*` tag runs `.github/workflows/release.yml`: the tests, a check that the
+tag matches the version in `pyproject.toml` and that `CHANGELOG.md` has its section, `uv build`, then a
+GitHub release with the wheel and sdist and that section as its notes.
+
+Versions follow [SemVer](https://semver.org/). Before 1.0, a minor version (0.x.0) may break formats,
+commands or files, and a patch (0.x.y) only fixes.
+
+## Steps
+
+1. On a branch off `dev`, set the version: `uv version 0.2.0` (or `uv version --bump minor`). It updates
+   `pyproject.toml` and `uv.lock`; `podcastifiator --version` reads it from there.
+2. In `CHANGELOG.md`, rename `## [Unreleased]` to `## [0.2.0] - <date>`, add a new empty
+   `## [Unreleased]` above it, and update the link references at the bottom. The entries come from the
+   Conventional Commits since the last tag: `git log --oneline v0.1.0..dev --no-merges`.
+3. Pull request into `dev`, then a pull request from `dev` into `main`.
+4. Tag the merge on `main` and push the tag:
+
+   ```bash
+   git fetch origin && git tag -a v0.2.0 -m v0.2.0 origin/main && git push origin v0.2.0
+   ```
+
+5. Watch the `release` run (`gh run watch`); the release shows up under Releases.
+
+If the run fails before `publish`, fix it, delete the tag (`git push --delete origin v0.2.0 && git tag -d v0.2.0`)
+and tag again. `python3 scripts/release_notes.py v0.2.0` prints the notes the release will get.
