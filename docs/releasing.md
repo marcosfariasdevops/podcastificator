@@ -2,7 +2,12 @@
 
 Releases are cut from `main`. A `v*` tag runs `.github/workflows/release.yml`: the tests, a check that the
 tag matches the version in `pyproject.toml` and that `CHANGELOG.md` has its section, `uv build`, then a
-GitHub release with the wheel and sdist and that section as its notes.
+PyPI upload with [trusted publishing](https://docs.pypi.org/trusted-publishers/) (no token), and last a GitHub
+release with the wheel and sdist and that section as its notes.
+
+PyPI trusts the `release.yml` workflow in the `pypi` environment of this repository; that publisher is set up
+once on pypi.org (Publishing → add a pending publisher, project `podcastifiator`, workflow `release.yml`,
+environment `pypi`). Without it the `pypi` job fails and no GitHub release is made.
 
 Versions follow [SemVer](https://semver.org/). Before 1.0, a minor version (0.x.0) may break formats,
 commands or files, and a patch (0.x.y) only fixes.
@@ -23,5 +28,5 @@ commands or files, and a patch (0.x.y) only fixes.
 
 5. Watch the `release` run (`gh run watch`); the release shows up under Releases.
 
-If the run fails before `publish`, fix it, delete the tag (`git push --delete origin v0.2.0 && git tag -d v0.2.0`)
+If the run fails before `pypi`, fix it, delete the tag (`git push --delete origin v0.2.0 && git tag -d v0.2.0`)
 and tag again. `python3 scripts/release_notes.py v0.2.0` prints the notes the release will get.

@@ -8,7 +8,7 @@ How podcastifiator works, step by step. The [README](../README.md) has the setup
 | [The web UI](web-ui.md) | the projects page (`podcastifiator web`) and the editor (`podcastifiator edit`), local AI buttons |
 | [Ordering and splitting clips](ordering.md) | files without numbers, one long file cut into pieces |
 | [Quality checks](quality.md) | the checks, auto fix, speed to fit, the score |
-| [Show formats](formats.md) | the YAML in `formats/` |
+| [Show formats](formats.md) | the YAML in `~/.config/podcastifiator/formats/` |
 | [Code map](code-map.md) | which module does what |
 | [Releasing](releasing.md) | versions, the changelog and cutting a release |
 
