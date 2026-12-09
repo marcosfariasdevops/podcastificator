@@ -1,8 +1,8 @@
 name: flatpak
 
-# Build the Flatpak (packaging/flatpak) in the GNOME 51 SDK image, then smoke-test it: the CLI runs, the runtime's
-# ffmpeg reads every input format and has the filters and encoders, a clip transcribes, and pywebview finds GTK 3
-# and WebKit2GTK 4.1. A pull request tests the build and makes no bundle file;
+# Build the Flatpak (packaging/flatpak) on the runner with the GNOME 51 SDK from Flathub, then smoke-test it: the CLI
+# runs, the runtime's ffmpeg reads every input format and has the filters and encoders, a clip transcribes, and
+# pywebview finds GTK 3 and WebKit2GTK 4.1. A pull request tests the build and makes no bundle file;
 # the release workflow calls it on a tag for the bundle, so pull requests into main (the release one from dev) skip it.
 on:
   pull_request:
@@ -31,34 +31,32 @@ jobs:
     timeout-minutes: 60
     permissions:
       contents: read
-    container:
-      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-51
-      # why: flatpak-builder runs bubblewrap, which needs to create namespaces inside the container
-      options: --privileged
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      # The image ships the runtimes in /var/lib/flatpak on the container's overlayfs; flatpak-builder updates them,
-      # which renames directories from the image layer and fails with EXDEV ("Invalid cross-device link") where the
-      # host's overlay module has redirect_dir off (some runners). So the system installation always moves to the
-      # runner's disk (cp -a keeps the hard links), and FLATPAK_SYSTEM_DIR points the later steps at it; the image
-      # has no mount(8). Always, not only on those runners, so every run tests the path a release takes.
-      - name: Move the flatpak installation off overlayfs
+      # why: the runner's flatpak (1.14) and flatpak-builder (1.4) come from apt; no container, so no --privileged
+      # and no overlayfs. Ubuntu 24.04 blocks the user namespaces bubblewrap needs unless AppArmor's restriction is off.
+      - name: Install flatpak and the GNOME 51 SDK
         run: |
-          cp -a /var/lib/flatpak "$RUNNER_TEMP/flatpak-system"
-          echo "FLATPAK_SYSTEM_DIR=$RUNNER_TEMP/flatpak-system" >> "$GITHUB_ENV"
-      - uses: flatpak/flatpak-github-actions/flatpak-builder@79327416609af08178ad73b352877e51450790b3 # v6.8
-        with:
-          bundle: podcastificator.flatpak
-          manifest-path: packaging/flatpak/io.github.marcosfariasdevops.Podcastificator.yml
-          # why: no run ever restored the 500 MiB build cache (a pull request's cache is scoped to its ref, which no
-          # later run shares), and saving it pushed the uv caches out of the repository's quota
-          cache: false
-          # why: `flatpak build-bundle` takes ~5 min (it compresses ~800 MB); only a release or a manual run needs the
-          # file, so a pull request smoke-tests the build's repo instead
-          build-bundle: ${{ github.event_name != 'pull_request' }}
-          upload-artifact: false
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq flatpak flatpak-builder
+          flatpak --version
+          flatpak-builder --version
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user -y --noninteractive flathub org.gnome.Platform//51 org.gnome.Sdk//51
+      - name: Build
+        run: |
+          flatpak-builder --user --force-clean --disable-rofiles-fuse --install-deps-from=flathub --repo=repo build-dir \
+            packaging/flatpak/io.github.marcosfariasdevops.Podcastificator.yml
+          # why: `flatpak build-bundle` takes ~2 min (it compresses the whole app); only a release or a manual run
+          # needs the file, so a pull request smoke-tests the build's repo instead. --runtime-repo lets installing the
+          # bundle fetch the GNOME runtime from Flathub.
+          if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
+            flatpak build-bundle --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo repo podcastificator.flatpak \
+              io.github.marcosfariasdevops.Podcastificator
+          fi
       - name: Smoke test
         run: |
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
