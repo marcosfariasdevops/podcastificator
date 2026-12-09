@@ -209,6 +209,8 @@
   .rn-tag { font-size:11px; font-weight:600; padding:3px 8px; border-radius:999px; background:var(--ink); color:var(--paper); }
   .rn-meta { color:var(--mute); font-size:13px; margin:2px 0 0; }
   .rn audio { display:block; width:100%; margin:10px 0 6px; }
+  .rn canvas.wf { display:block; width:100%; height:96px; margin:10px 0 0; cursor:pointer; border-radius:4px; background:color-mix(in srgb, var(--ink) 4%, transparent); }
+  .rn .wf-note { font-size:12px; color:var(--mute); margin:2px 0 0; }
   .rn button[data-load], .rn button[data-check], .rn button[data-fix] { padding-left:0; margin-bottom:4px; margin-right:12px; }
   .rd-go { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin:0 0 14px; font-size:13px; color:var(--mute); }
   .rn-checks { margin:4px 0 8px; padding:6px 10px; border-left:3px solid var(--warn); font-size:13px; }
@@ -797,6 +799,8 @@ function drawRenders() {
       <div class="rn-top"><span class="rn-name">${esc(r.name)}</span>${k === 0 ? '<span class="rn-tag">Latest</span>' : ''}</div>
       <p class="rn-meta">${when(r.mtime)} · ${r.duration != null ? fmt(r.duration) : 'length unknown'} · ${mb(r.size)}${
         r.score?.fixed ? ' · <span title="Cut edges moved to quiet moments and hidden pauses shortened (edit.auto_fix)">auto-fixed</span>' : ''}</p>
+      <canvas class="wf" data-wave="${esc(r.name)}" title="Click to play from that point"></canvas>
+      <p class="wf-note" data-wave-note="${esc(r.name)}">Loading waveform…</p>
       <audio controls preload="none" src="out/${encodeURIComponent(r.name)}" data-render="${esc(r.name)}"></audio>
       ${scoreOf(r)}
       ${checksOf(r.name)}
@@ -808,6 +812,7 @@ function drawRenders() {
     </div>`).join('') : `<p class="rd-sub">Nothing rendered yet.${S.canRun ? '' : ' Save, then run <code>podcastifiator render</code>.'}</p>`}`;
   for (const [attr, name] of opened) document.querySelector(`#rd details[data-${attr}="${CSS.escape(name)}"]`)?.setAttribute('open', '');
   drawRdGo();
+  loadWaves();
   return true;
 }
 async function loadCuts(name) {   // a render's cuts as one undoable change; Save writes them to edit.md
@@ -828,7 +833,7 @@ async function loadRenders() {   // render runs from the terminal, so look again
 }
 function drawer(id) {
   for (const d of ['md', 'rd']) document.getElementById(d).classList.toggle('open', d === id && !document.getElementById(d).classList.contains('open'));
-  if (id === 'rd') loadRenders();
+  if (id === 'rd') { loadRenders(); document.querySelectorAll('#rd canvas[data-wave]').forEach(drawWave); }
 }
 document.addEventListener('toggle', async e => {
   const d = e.target; if (!d.open || !d.dataset?.cuts || d.dataset.loaded) return;
@@ -836,6 +841,56 @@ document.addEventListener('toggle', async e => {
   d.querySelector('pre').textContent = r.ok ? await r.text() : 'Could not load the cut list.';
   d.dataset.loaded = 1;
 }, true);
+// ---- waveform of each render: min/max per column, gaps over 2 s below -50 dBFS shaded, click to play from there ----
+const WF = {};   // render name -> api/waveform answer, or { error } when unavailable
+const WF_TICKS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600];
+function drawWave(c) {
+  const w = WF[c.dataset.wave], au = c.parentElement.querySelector('audio'); if (!w || w.error) return;
+  const dpr = devicePixelRatio || 1, W = c.clientWidth, H = c.clientHeight, ax = 16, mid = (H - ax) / 2;
+  c.width = Math.round(W * dpr); c.height = Math.round(H * dpr);
+  const g = c.getContext('2d'), cs = getComputedStyle(c), ink = cs.getPropertyValue('--ink').trim() || '#222', mute = cs.getPropertyValue('--mute').trim() || '#888', warn = cs.getPropertyValue('--warn').trim() || '#c60';
+  g.scale(dpr, dpr); g.clearRect(0, 0, W, H);
+  const x = t => t / w.duration * W;
+  g.globalAlpha = .22; g.fillStyle = warn;
+  for (const [a, b] of w.silences) g.fillRect(x(a), 0, Math.max(2, x(b) - x(a)), H - ax);
+  g.globalAlpha = 1; g.fillStyle = ink;
+  const n = w.max.length;
+  for (let px = 0; px < W; px++) {   // one column: the extremes of the steps it covers
+    const a = Math.floor(px / W * n), b = Math.max(a + 1, Math.floor((px + 1) / W * n));
+    let lo = 0, hi = 0; for (let k = a; k < b && k < n; k++) { if (w.min[k] < lo) lo = w.min[k]; if (w.max[k] > hi) hi = w.max[k]; }
+    const top = mid - Math.min(1, hi) * mid, bot = mid - Math.max(-1, lo) * mid;
+    g.fillRect(px, top, 1, Math.max(1, bot - top));
+  }
+  g.fillStyle = mute; g.font = '11px sans-serif'; g.textBaseline = 'bottom';
+  const every = WF_TICKS.find(s => x(s) >= 56) ?? 3600;
+  for (let t = 0; t <= w.duration; t += every) { g.fillRect(x(t), H - ax, 1, 4); g.fillText(fmt(t), Math.min(x(t) + 3, W - 30), H - 1); }
+  if (au && au.currentTime > 0) { g.fillStyle = warn; g.fillRect(x(au.currentTime), 0, 2, H - ax); }
+}
+async function loadWaves() {
+  for (const c of document.querySelectorAll('canvas[data-wave]')) {
+    const name = c.dataset.wave, note = document.querySelector(`[data-wave-note="${CSS.escape(name)}"]`);
+    if (!(name in WF)) {
+      WF[name] = { error:'Loading' };
+      try { const r = await fetch(`api/waveform/${encodeURIComponent(name)}`); WF[name] = await r.json(); } catch { WF[name] = { error:'the server did not answer' }; }
+    }
+    const w = WF[name];
+    if (!c.isConnected) continue;
+    if (w.error) { c.style.display = 'none'; if (note) note.textContent = w.error === 'Loading' ? 'Loading waveform…' : `No waveform: ${w.error}`; continue; }
+    if (note) note.textContent = w.silences.length ? `${w.silences.length} gap${w.silences.length > 1 ? 's' : ''} of 2 s or more below -50 dBFS (shaded): ${w.silences.map(([a, b]) => `${fmt(a)}–${fmt(b)}`).join(', ')}` : 'No gaps of 2 s or more below -50 dBFS.';
+    drawWave(c);
+  }
+}
+document.addEventListener('click', e => {
+  const c = e.target.closest?.('canvas[data-wave]'), w = c && WF[c.dataset.wave]; if (!w || w.error) return;
+  const au = c.parentElement.querySelector('audio'), r = c.getBoundingClientRect();
+  au.currentTime = Math.max(0, Math.min(w.duration, (e.clientX - r.left) / r.width * w.duration));
+  au.play(); drawWave(c);
+});
+document.addEventListener('timeupdate', e => {
+  const c = e.target.dataset?.render && document.querySelector(`canvas[data-wave="${CSS.escape(e.target.dataset.render)}"]`); if (c) drawWave(c);
+}, true);
+window.addEventListener('resize', () => document.querySelectorAll('canvas[data-wave]').forEach(drawWave));
+
 document.addEventListener('play', e => {   // one thing plays at a time: a render, or a clip as edited
   if (e.target !== au && playing) stop();
   document.querySelectorAll('#rd audio').forEach(a => { if (a !== e.target) a.pause(); });
