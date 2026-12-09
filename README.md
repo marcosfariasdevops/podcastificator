@@ -12,7 +12,7 @@ raw/004_Guest.mp3 ─┘   suggest cuts ("vou começar o primeiro áudio agora")
 
 ```bash
 uv sync            # Python deps + a bundled static ffmpeg (no system install needed)
-sudo dnf install ollama && ollama serve & ollama pull llama3.2:3b   # optional: a local model that orders clips
+sudo dnf install ollama   # optional local AI; the first run (or Settings in podcastifiator web) pulls the model into its own ollama serve on a free port, stopped on exit
 ```
 
 On the first interactive run, `podcastifiator` asks whether to use the local AI features and, on yes,
@@ -39,8 +39,13 @@ Or all of it in the browser:
 uv run podcastifiator web                                # opens http://localhost:8765/ over episodes/
 ```
 
-The page lists every project in `episodes/` with where it stands. **New project** asks for a title and a format
-and makes an empty episode folder named after the title. Each project shows four steps. **Add audio**: drop files or
+The page files every project in `episodes/` in folders by format, then year, then month, each episode with where it
+stands. **New episode** asks for a title, a format and a date (kept as `date:` in `episode.yaml`; inside a folder it
+starts in that folder's format and month) and makes an empty episode folder named after the title and date. Projects
+made before the date field are filed by a dd/mm/yyyy in their title or folder name. **New project** makes a new show format in
+`formats/`: a name, the format to start from (its audio cleanup, speaker rules and cut phrases are copied) and the
+main settings (vocabulary, max duration, language, editing gaps and pauses, speed-up, output type, bitrate and
+loudness). Anything else is edited in the YAML file. Each project shows four steps. **Add audio**: drop files or
 pick them, and they are numbered in play order the way `new` does it; files added later go after the clips already
 there, and a file already in `raw/` is skipped. **Prepare** runs `prepare`. **Open editor** opens the editor below at
 `/p/<project>/`. **Export** renders the saved `edit.md` and lists every render to download, with its score.
@@ -120,12 +125,19 @@ auto-fixed, into the next version. The original stays, and edit.md is not read.
 When the edit runs over `max_duration`, `render` can speed clips up to fit, at the same pitch, up to
 `edit.max_speedup` times as fast (`1.15` in `bom-dia-cuite`; `1`, the default, turns it off). It never happens on its
 own: the web editor shows a **Speed up to fit** toggle in the Edit step once the edit crosses the limit, and from the
-command line it is `render --speed-to-fit` (`--dry-run` too). A fix of a render keeps that render's speed. The slowest clips go
+command line it is `render --speed-to-fit` (`--dry-run` too). A fix of a render keeps that render's speed and target. The slowest clips go
 first: each clip's pace is the syllables it keeps per second, and a target pace rises until the episode fits, so a
 slow answer speeds up to meet the brisker ones and a clip already faster than the target plays as recorded. Intro,
 outro and the gaps between clips stay as they are. A note lists each clip sped up (`004_Guest ×1.12`), and when even
 `max_speedup` is not enough, the OVER note says so: then cut more. With the toggle on, the web editor's length, the running order (`×1.08` by
 each clip sped up) and `render --dry-run --speed-to-fit` show the fitted length, and `check` times its findings in the sped-up render.
+
+By default the speed-up aims at `max_duration` exactly. To aim elsewhere, set a **target**: with the toggle on, the editor
+shows a mm:ss field prefilled with the limit, and the command line takes `render --speed-to-fit --target 12:10` (`--dry-run`
+too). It can be any time up to the edit's length as recorded, even above `max_duration` (a longer target speeds up less and ends over the limit; a target at or past the recorded length speeds nothing up), and `edit.max_speedup` still caps the speed-up: if the target is out of reach,
+the note reads `OVER target 12:10 by 20s even at ×1.15`. Preview, render, export and a fix all use the same target.
+
+When over the limit the web editor also offers **Suggest cuts to fit**: the local model's whole-line cuts (least essential first, adding up to the overage) as proposals to accept. With both on, the cuts shorten the edit and the speed-up covers the rest.
 
 #### Score
 
@@ -164,6 +176,18 @@ Pauses longer than `edit.max_pause` are shortened automatically, and every clip 
 ```bash
 uv run podcastifiator edit episodes/bdc-2026-11-06       # opens http://localhost:8765/
 ```
+
+**Find retakes** (Edit step) asks the local model for false starts and production talk inside clips, shown underlined
+and listed with **Cut** / **Cut all**; nothing is cut until you accept, and the button is greyed with the reason when
+the local AI is not set up.
+
+**Suggest names** (Prepare step) lists proper names the local model finds in the transcripts with checkboxes; checked
+ones are appended to `vocabulary` in episode.yaml, and Whisper uses them from the next **Prepare…**, which is not
+started for you.
+
+**Generate episode text** (Steps tab) asks the local model for a title, a short description and topic bullets from the
+text you kept, writes them to `out/<name>-notes.md` and shows them in an editable box with **Copy**; generating again
+keeps the previous file as `.bak`.
 
 The same `edit.md`, as a page: click a word or drag across words to cut them (click again to restore), **Cut line**
 on hover, **Drop clip** per clip, drag ⠿ to reorder, and **Listen as edited** or click a timestamp to hear a clip
@@ -208,6 +232,7 @@ Files without numbers: see "Files without numbers".
 | `clips.py` | find raw files, parse `NNN[.n]_Speaker`, order, flag gaps and identical copies |
 | `autoorder.py` | order and name raw files with no number: clues, speaker_rules, alternation; the auto_order record |
 | `contentorder.py` | propose a play order from transcripts: heuristic, optional local model |
+| `aiassist.py` | the local model's suggestions on an edit: retakes to cut, cuts to fit max_duration, episode text, vocabulary names (more in later features) |
 | `audio.py` | all ffmpeg calls: enhance chain, decode, loudness measurement, two-pass master |
 | `transcribe.py` | the transcriber interface and its faster-whisper adapter |
 | `prepared.py` | the `work/` cache: enhanced WAV, transcript and per-clip check results, rebuilt when its inputs change |

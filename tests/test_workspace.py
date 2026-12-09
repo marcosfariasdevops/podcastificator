@@ -57,10 +57,14 @@ def test_create_add_audio_prepare_edit_and_export(web):
     assert code == 200 and home["projects"] == [] and "bom-dia-cuite" in [f["name"] for f in home["formats"]]
     assert call("/api/projects", {"title": "x", "format": "../formats/bom-dia-cuite"})[0] == 400
 
-    code, p = call("/api/projects", {"title": "Bom dia Cuité, feira", "format": "bom-dia-cuite"})
-    assert code == 200 and p["name"] == "bom-dia-cuite-feira" and p["stage"] == "audio"
+    assert call("/api/projects", {"title": "x", "format": "bom-dia-cuite", "date": "2026-02-30"})[0] == 400
+
+    new = {"title": "Feira", "format": "bom-dia-cuite", "date": "2026-11-06"}
+    code, p = call("/api/projects", new)
+    assert code == 200 and p["name"] == "feira-06-11-2026" and p["stage"] == "audio"
+    assert p["title"] == "Feira" and p["date"] == "2026-11-06"
     name = p["name"]
-    assert call("/api/projects", {"title": "Bom dia Cuité, feira", "format": "bom-dia-cuite"})[1]["name"] == name + "-2"
+    assert call("/api/projects", new)[1]["name"] == name + "-2"
 
     for i, spk in ((1, "Host"), (2, "Guest")):
         tone(tmp / f"{i:03d}_{spk}.wav", 300 + 100 * i)
@@ -157,3 +161,57 @@ def test_local_ai_settings_api(web, monkeypatch):
             break
         time.sleep(0.02)
     assert started and localai.MARKER.read_text() == "yes\n"
+
+
+def test_date_falls_back_to_the_title_then_the_folder_name(web):
+    call, ws, tmp = web
+    from podcastifiator.episode import Episode
+    Episode.create(tmp / "episodes" / "a", "bom-dia-cuite", [], "Bom dia Cuité Consciência Negra 17/11/2026")
+    Episode.create(tmp / "episodes" / "bdc-dignidade-16-11-2026", "bom-dia-cuite", [], "Dignidade")
+    Episode.create(tmp / "episodes" / "c", "bom-dia-cuite", [], "Sem data 31/02/2026")
+    dates = {p["name"]: p["date"] for p in call("/api/projects")[1]["projects"]}
+    assert dates["a"] == "2026-11-17" and dates["bdc-dignidade-16-11-2026"] == "2026-11-16"
+    assert dates["c"] == time.strftime("%Y-%m-%d")   # an impossible date reads as the day it was made
+
+
+def test_new_project_writes_a_format_from_a_base_and_the_form(web, tmp_path, monkeypatch):
+    import shutil
+    from podcastifiator import config
+    fmts = tmp_path / "formats"
+    shutil.copytree(config.FORMATS_DIR, fmts)
+    monkeypatch.setattr(config, "FORMATS_DIR", fmts)
+    call, ws, tmp = web
+    base = next(f for f in call("/api/projects")[1]["formats"] if f["name"] == "bom-dia-cuite")
+    assert base["settings"]["max_duration"] == 720 and base["settings"]["output.format"] == "mp3"
+    assert call("/api/projects")[1]["defaults"]["max_duration"] is None
+
+    form = {"name": "Entrevistas da Semana", "base": "bom-dia-cuite", "max_duration": "1800", "edit.gap": "0.5",
+            "output.format": "m4a", "vocabulary": "Cuité, rádio"}
+    code, f = call("/api/formats", form)
+    assert code == 200 and f["name"] == "entrevistas-da-semana" and f["label"] == "Entrevistas da Semana"
+    fmt = config.load_format("entrevistas-da-semana")
+    assert fmt.max_duration == 1800 and fmt.edit.gap == 0.5 and fmt.output.format == "m4a"
+    assert fmt.chains == config.load_format("bom-dia-cuite").chains   # the rest comes from the base
+    assert "Entrevistas da Semana" in [x["label"] for x in call("/api/projects")[1]["formats"]]
+    code, p = call("/api/projects", {"title": "Prefeito", "format": "entrevistas-da-semana", "date": "2026-11-20"})
+    assert code == 200 and p["format"] == "Entrevistas da Semana"
+
+    assert call("/api/formats", form)[0] == 400                                       # name taken
+    assert call("/api/formats", {"name": "X", "output.format": "ogg"})[0] == 400       # the format would not load
+    assert call("/api/formats", {"name": "Y", "edit.gap": "abc"})[0] == 400
+    assert call("/api/formats", {"name": "Z", "base": "../x"})[0] == 400
+    assert call("/api/formats", {"name": " "})[0] == 400
+    assert sorted(f.stem for f in fmts.glob("*.yaml")) == ["bom-dia-cuite", "entrevistas-da-semana"]
+    code, f = call("/api/formats", {"name": "Bare", "max_duration": ""})                # no base: the defaults
+    assert code == 200 and config.load_format("bare").max_duration is None
+
+
+def test_quit_asks_while_a_job_runs_then_stops_ollama_and_the_server(web, monkeypatch):
+    from podcastifiator import localai
+    call, ws, tmp = web
+    stopped = []
+    monkeypatch.setattr(localai, "stop", lambda: stopped.append(True))
+    ws._lock("ep").acquire()                       # a job running on project "ep"
+    code, j = call("/api/quit", {})
+    assert code == 409 and json.loads(j)["running"] == ["ep"] and not stopped
+    assert call("/api/quit", {"force": True}) == (200, {"stopped": True}) and stopped

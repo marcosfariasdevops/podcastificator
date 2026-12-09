@@ -1,0 +1,30 @@
+{
+  "features": {
+    "001.1": {
+      "status": "merged"
+    },
+    "002.1": {
+      "status": "merged"
+    },
+    "003.1": {
+      "status": "merged"
+    },
+    "004.1": {
+      "status": "merged"
+    }
+  },
+  "waves": {
+    "001": {
+      "status": "merged"
+    },
+    "002": {
+      "status": "merged"
+    },
+    "003": {
+      "status": "merged"
+    },
+    "004": {
+      "status": "merged"
+    }
+  }
+}

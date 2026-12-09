@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from podcastifiator import editdoc
+from podcastifiator import editdoc, webui
 from podcastifiator.cutlist import Source, plan
 from podcastifiator.editdoc import Selection
 from podcastifiator.webui import Conflict, Editor, _handler, server
@@ -517,3 +517,130 @@ def test_numbered_project_offers_the_local_models_check_under_sorting(editor):
     editor.auto = ao.AutoOrder(orders={"llm": ids[::-1]})
     by = {o["method"]: o["order"] for o in editor.state()["sorting"]["options"]}
     assert list(by) == ["received", "heuristic", "llm"] and by["llm"] == ids[::-1]
+
+
+def test_order_check_job_offers_the_models_order_or_says_why_it_cannot(tmp_path):
+    ep, ed = split_editor(tmp_path)
+    j = finish(ed, ed.check_order())                 # conftest: no local model
+    assert ed.state()["aiUnavailable"] == "ollama not running (ollama serve)"   # the page greys the button
+    assert "local AI not available" in j["error"]
+    ids = sorted(ed.sources)
+    j = finish(ed, ed.check_order(ask=lambda p: json.dumps(ids[::-1])))
+    assert j["error"] is None and any("moved" in n for n in j["result"]["notes"])
+    by = {o["method"]: o["order"] for o in j["result"]["sorting"]["options"]}
+    assert by["llm"] == ids[::-1] and ed.state()["sorting"] == j["result"]["sorting"]
+
+
+def test_retakes_job_proposes_without_writing_and_needs_the_local_ai(tmp_path):
+    ep, ed = split_editor(tmp_path)
+    sel = ed._selection(ed._text())
+    assert "local AI not available" in finish(ed, ed.retakes(sel))["error"]
+    before = ep.edit_md.read_bytes()
+    j = finish(ed, ed.retakes(sel, ask=lambda p: '[{"line": 1, "why": "retake"}]'))
+    props = j["result"]["proposals"]
+    assert j["error"] is None and props and all(set(p) == {"clip", "words", "why"} and p["why"] == "retake" for p in props)
+    assert ep.edit_md.read_bytes() == before
+
+
+def test_retakes_over_http_and_page(tmp_path):
+    ep, ed = split_editor(tmp_path)
+    srv = server(ed, 0)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        body = webui._dump(ed._selection(ed._text()))
+        req = urllib.request.Request(f"http://127.0.0.1:{srv.server_address[1]}/api/retakes", json.dumps(body).encode(), method="POST")
+        with urllib.request.urlopen(req) as r:
+            assert r.status == 200 and json.load(r)["kind"] == "retakes"
+        finish(ed, ed.job.dump())
+    finally:
+        srv.shutdown()
+    page = webui.PAGE.read_text()
+    assert all(x in page for x in ("data-ai-retakes", "data-accept-all", "function propsPanel"))
+
+
+def test_fit_cuts_job_proposes_without_writing(tmp_path):
+    ep, ed = split_editor(tmp_path)
+    sel = ed._selection(ed._text())
+    ed.max_duration = None
+    with pytest.raises(ValueError):
+        ed.fit_cuts(sel)
+    ed.max_duration = 10_000
+    with pytest.raises(ValueError, match="already fits"):
+        ed.fit_cuts(sel)
+    ed.max_duration = 1
+    assert "local AI not available" in finish(ed, ed.fit_cuts(sel))["error"]
+    before = ep.edit_md.read_bytes()
+    j = finish(ed, ed.fit_cuts(sel, ask=lambda p: "[1]"))
+    r = j["result"]
+    assert j["error"] is None and len(r["proposals"]) == 1 and r["over"] > 0
+    assert ep.edit_md.read_bytes() == before
+    page = webui.PAGE.read_text()
+    assert "data-ai-fit" in page and "function fitCuts" in page
+
+
+def test_episode_text_job_writes_notes_and_keeps_a_bak(tmp_path):
+    ep, ed = split_editor(tmp_path)
+    sel = ed._selection(ed._text())
+    assert "local AI not available" in finish(ed, ed.episode_text(sel))["error"]
+    assert not ep.notes_file.exists()
+    ans = '{"title": " Ep ", "description": "D.", "topics": ["a", " ", 3, "b"]}'
+    j = finish(ed, ed.episode_text(sel, ask=lambda p: ans))
+    res = j["result"]
+    assert j["error"] is None and res["name"] == f"{ep.root.name}-notes.md"
+    assert ep.notes_file.read_text() == res["text"] == ed.state()["episodeText"]
+    first = res["text"]
+    finish(ed, ed.episode_text(sel, ask=lambda p: ans.replace("Ep", "Two")))
+    assert ep.notes_file.with_name(ep.notes_file.name + ".bak").read_text() == first
+    assert not [r for r in ed.renders() if str(r.get("name", "")).endswith(".md")]
+    with pytest.raises(ValueError):
+        ed.episode_text(Selection(sel.order, set(sel.order), sel.cut))
+    page = webui.PAGE.read_text()
+    assert "data-ai-text" in page and "data-copy-text" in page
+
+
+def test_suggest_names_and_add_vocabulary(tmp_path):
+    import yaml
+    ep, ed = split_editor(tmp_path)
+    assert "local AI not available" in finish(ed, ed.suggest_names())["error"]
+    calls = len(ed.transcriber.calls)
+    j = finish(ed, ed.suggest_names(ask=lambda p: '["Cuité", "Xique-Xique"]'))
+    assert j["error"] is None and j["result"]["names"] == ["Xique-Xique"]
+    assert len(ed.transcriber.calls) == calls
+    assert ed.add_vocabulary(["Xique-Xique"])["added"] == ["Xique-Xique"]
+    assert "Xique-Xique" in yaml.safe_load((ep.root / "episode.yaml").read_text())["vocabulary"]
+    assert "Xique-Xique" in ed.state()["vocabulary"]
+    assert ed.add_vocabulary(["Xique-Xique"])["added"] == []
+    with pytest.raises(TypeError):
+        ed.add_vocabulary("x")
+    with ed._busy, pytest.raises(webui.Busy):
+        ed.add_vocabulary(["Y"])
+    page = webui.PAGE.read_text()
+    assert "data-ai-names" in page and "data-names-add" in page
+
+
+def test_preview_speeds_up_to_the_target_not_the_limit(editor):
+    import dataclasses
+    sel = Selection(["001", "002", "003"], set(), {"001": set(), "002": set(), "003": set()})
+    natural = editor.preview(sel)["duration"]
+    editor.max_duration, editor.edit = natural - 0.5, dataclasses.replace(EDIT, max_speedup=1.5)
+    to_limit = editor.preview(sel, speed=True)
+    aimed = editor.preview(sel, speed=True, target=natural - 1.0)
+    assert to_limit["duration"] == pytest.approx(natural - 0.5, abs=0.01)
+    assert aimed["duration"] == pytest.approx(natural - 1.0, abs=0.01)
+    assert editor.preview(sel, target=natural - 1.0)["duration"] == natural      # a target means nothing without speed
+    above = editor.preview(sel, speed=True, target=natural - 0.2)                  # above the limit, below the recorded length
+    assert natural - 0.5 < above["duration"] == pytest.approx(natural - 0.2, abs=0.01) and above["speeds"]
+    assert editor.preview(sel, speed=True, target=natural + 5)["duration"] == natural   # past it: no speed-up
+
+
+def test_render_and_fix_keep_the_speed_target(tmp_path):
+    import dataclasses
+    ep, ed = split_editor(tmp_path)
+    natural = ep.plan(ed.transcriber).duration
+    ep.fmt = dataclasses.replace(ep.fmt, max_duration=natural - 0.5, edit=dataclasses.replace(ep.fmt.edit, max_speedup=1.5))
+    ed.max_duration = ep.fmt.max_duration
+    j = finish(ed, ed.render(ed.state()["version"], speed=True, target=natural - 1.0))
+    assert j["error"] is None and ed.renders()[0]["score"]["target"] == pytest.approx(natural - 1.0)
+    assert j["result"]["duration"] < natural - 0.4                                    # sped up, not left at the natural length
+    j = finish(ed, ed.fix("ep-v1.mp3"))
+    assert j["error"] is None and {r["name"]: r["score"]["target"] for r in ed.renders()}["ep-v2.mp3"] == pytest.approx(natural - 1.0)

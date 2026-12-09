@@ -32,10 +32,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote, unquote
 
-from . import audio, autocut, autoorder, contentorder, editdoc, localai, split
+import yaml
+
+from . import aiassist, audio, autocut, autoorder, config, contentorder, editdoc, localai, split, waveform
 from .clips import AUDIO_EXT, clip_key
 from .episode import Episode, cut_list, read_score, renders
-from .config import FORMATS_DIR, EditSettings, load_format
+from .config import EditSettings, Format, load_format
 from .cutlist import Source, plan, word_times
 from .editdoc import Selection
 from .prepared import StaleClip
@@ -44,6 +46,10 @@ PAGE = Path(__file__).with_name("webui.html")
 HOME = Path(__file__).with_name("projects.html")
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")   # a project folder or format name: no path, no dotfile
 UPLOADS = ".upload"
+# Format settings the home page's New project form sets, as "section.key": type. The rest come from the base format.
+FORMAT_FIELDS = {"language": str, "vocabulary": str, "max_duration": float, "edit.gap": float, "edit.max_pause": float,
+                 "edit.pad": float, "edit.max_speedup": float, "output.format": str, "output.bitrate": str,
+                 "output.loudness": float}
 OUT_TYPES = {".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".wav": "audio/wav", ".md": "text/plain; charset=utf-8"}
 
 
@@ -62,7 +68,7 @@ class Busy(RuntimeError):
 @dataclass
 class Job:
     id: int
-    kind: str                           # render | check | prepare
+    kind: str                           # render | check | prepare | retakes | fitcuts
     log: list[str] = field(default_factory=list)
     result: dict | None = None
     error: str | None = None
@@ -169,9 +175,12 @@ class Editor:
             "title": self.title, "maxDuration": self.max_duration, "maxSpeedup": self.edit.max_speedup,
             "version": _version(text), "savedAt": self.saved_at(), "outdated": self.outdated,
             "canSplit": self.episode is not None, "canRun": self.episode is not None,
+            "aiUnavailable": (reason := contentorder.llm_unavailable() if self.episode else None),
+            "aiStartable": localai.startable(reason),
             "vocabulary": (self.episode.meta.get("vocabulary") or "") if self.episode else "",
             "fillers": list(self.episode.fmt.check.fillers) if self.episode else [],
             "job": self.job.dump() if self.job else None,
+            "episodeText": f.read_text() if self.episode and (f := self.episode.notes_file).exists() else None,
             "respelled": respelled, "renders": self.renders(), "sorting": self.sorting(),
             "provenance": self.provenance(), **_dump(sel),
             "clips": {cid: {"speaker": self.speakers[cid], "duration": s.duration,
@@ -179,15 +188,15 @@ class Editor:
                       for cid, s in self.sources.items()},
         }
 
-    def preview(self, sel: Selection, speed: bool = False) -> dict:
-        """The edit.md this selection writes, and what `render` would make of it, with clips sped up to fit when
-        `speed`. natural is the length before any speed-up, which tells the page when to offer it; speeds holds
+    def preview(self, sel: Selection, speed: bool = False, target: float | None = None) -> dict:
+        """The edit.md this selection writes, and what `render` would make of it, with clips sped up to fit `target`
+        seconds (default max_duration) when `speed`. natural is the length before any speed-up, which tells the page when to offer it; speeds holds
         each sped-up clip's speed."""
         prov = {cid: v["text"] for cid, v in self.provenance().items()} or None
         text = editdoc.write_selection(self.title, sel, {cid: (self.speakers[cid], s.words) for cid, s in self.sources.items()},
                                        provenance=prov)
         cut = plan(text, self.sources, self.edit, intro=self.intro, outro=self.outro, max_duration=self.max_duration,
-                   max_speedup=self.edit.max_speedup if speed else 1.0)
+                   max_speedup=self.edit.max_speedup if speed else 1.0, target=target if speed else None)
         by_path = {s.path: cid for cid, s in self.sources.items()}
         per_clip, speeds = {cid: 0.0 for cid in self.sources}, {}
         for p in cut.pieces:
@@ -298,11 +307,11 @@ class Editor:
         threading.Thread(target=run, daemon=True).start()
         return job.dump()
 
-    def render(self, version: str, speed: bool = False) -> dict:
+    def render(self, version: str, speed: bool = False, target: float | None = None) -> dict:
         """Start rendering edit.md as saved into the next version in out/ (see Episode.render), clips sped up to
-        fit when `speed`. The page must save first: Conflict if edit.md changed since `version`."""
+        fit `target` seconds (default max_duration) when `speed`. The page must save first: Conflict if edit.md changed since `version`."""
         def work(log):
-            path, dur, notes, sc = self.episode.render(log=log, transcriber=self.transcriber, speed=speed)
+            path, dur, notes, sc = self.episode.render(log=log, transcriber=self.transcriber, speed=speed, target=target)
             return {"name": path.name, "duration": dur, "notes": notes, "score": sc}
         return self._start("render", work, version)
 
@@ -334,6 +343,118 @@ class Editor:
             notes, sc = self.episode.check(target, self.transcriber)
             return {"name": target.name if target else None, "notes": notes, "score": sc}
         return self._start("check", work)
+
+    def _ai(self, kind, work, ask=None) -> dict:
+        """Start work(log, ask) as the one job, on the local model unless `ask` is given; the job fails with how
+        to set it up when the local AI is not available."""
+        def run(log):
+            if ask is None and (reason := localai.ensure(log)):
+                raise ValueError(f"local AI not available: {reason}. Set it up under Settings on the projects page")
+            return work(log, ask or contentorder._ollama_ask)
+        return self._start(kind, run)
+
+    def retakes(self, sel: Selection, ask=None) -> dict:
+        """Start the local model's search for retakes and production talk in each kept clip. Proposals only:
+        it never writes edit.md."""
+        def work(log, ask):
+            cuts, notes = [], []
+            for cid in sel.order:
+                if cid in sel.dropped:
+                    continue
+                words = self.sources[cid].words
+                keep = set(range(len(words))) - sel.cut.get(cid, set())
+                log(f"{cid}: asking {contentorder.MODEL}")
+                try:
+                    cuts += aiassist.retakes(cid, words, keep, ask)
+                except contentorder.Unavailable as e:
+                    notes.append(f"{cid}: not checked ({e})")
+            return {"proposals": [c.dump() for c in cuts], "notes": notes}
+        return self._ai("retakes", work, ask)
+
+    def _vocabulary(self) -> str:
+        return ", ".join(v for v in (self.episode.fmt.vocabulary, self.episode.meta.get("vocabulary")) if v)
+
+    def suggest_names(self, ask=None) -> dict:
+        """Start the local model's search for proper names in the transcripts that the vocabulary lacks. Proposals only."""
+        def work(log, ask):
+            found, notes = [], []
+            for cid, src in self.sources.items():
+                log(f"{cid}: asking {contentorder.MODEL}")
+                try:
+                    found += aiassist.names(" ".join(w.text.strip() for w in src.words), ask)
+                except contentorder.Unavailable as e:
+                    notes.append(f"{cid}: not read ({e})")
+            return {"names": aiassist.new_names(found, self._vocabulary()), "notes": notes}
+        return self._ai("names", work, ask)
+
+    def add_vocabulary(self, names: list) -> dict:
+        """Append the names not yet there to `vocabulary` in episode.yaml. Busy while a job runs (prepare writes it too)."""
+        if not self.episode:
+            raise ValueError("no episode open")
+        if not isinstance(names, list) or not all(isinstance(n, str) for n in names):
+            raise TypeError("names must be a list of strings")
+        if not self._busy.acquire(blocking=False):
+            raise Busy("a job is running; wait for it")
+        try:
+            meta = self.episode.meta
+            added = aiassist.new_names([n.replace(",", " ").strip() for n in names if n.strip()], self._vocabulary())
+            if added:
+                meta["vocabulary"] = ", ".join(v for v in ((meta.get("vocabulary") or "").strip(), *added) if v)
+                self.episode.save_meta()
+            return {"vocabulary": meta.get("vocabulary") or "", "added": added}
+        finally:
+            self._busy.release()
+
+    def fit_cuts(self, sel: Selection, ask=None) -> dict:
+        """Start the local model's picks of whole lines to cut so the edit fits max_duration. Proposals only."""
+        if not self.max_duration:
+            raise ValueError("this format has no max_duration")
+        over = self.preview(sel)["duration"] - self.max_duration
+        if over <= 0:
+            raise ValueError("the edit already fits max_duration")
+
+        def work(log, ask):
+            log(f"asking {contentorder.MODEL} for {over:.0f}s of cuts")
+            clips = [(cid, self.sources[cid].words, set(range(len(self.sources[cid].words))) - sel.cut.get(cid, set()))
+                     for cid in sel.order if cid not in sel.dropped]
+            cuts, saved = aiassist.fit_cuts(clips, over, ask)
+            notes = [f"the AI's cuts save {saved:.0f}s of the {over:.0f}s over; Speed up to fit or cut more by hand"] if saved < over else []
+            return {"proposals": [c.dump() for c in cuts], "notes": notes, "over": over}
+        return self._ai("fitcuts", work, ask)
+
+    def episode_text(self, sel: Selection, ask=None) -> dict:
+        """Start the local model's title, description and topics from the kept text; written to out/<name>-notes.md."""
+        text = aiassist.kept_text([(self.speakers[c], self.sources[c].words,
+                                    set(range(len(self.sources[c].words))) - sel.cut.get(c, set()))
+                                   for c in sel.order if c not in sel.dropped])
+        if not text:
+            raise ValueError("nothing kept to describe")
+
+        def work(log, ask):
+            log(f"asking {contentorder.MODEL} for the episode text")
+            md = aiassist.episode_text(self.title, text, ask)
+            f = self.episode.notes_file
+            f.parent.mkdir(exist_ok=True)
+            if f.exists():
+                f.with_name(f.name + ".bak").write_text(f.read_text())   # hand edits survive one regeneration
+            f.write_text(md)
+            return {"name": f.name, "text": md}
+        return self._ai("eptext", work, ask)
+
+    def check_order(self, ask=None) -> dict:
+        """Start the local model's order check (see Episode.check_order): notes when it disagrees with the
+        numbering, and the Sorting options with its order added. Fails when the local AI is not set up."""
+        ep = self.episode
+
+        def work(log):
+            if ask is None and (reason := localai.ensure(log)):
+                raise ValueError(f"local AI not available: {reason}. Set it up under Settings on the projects page")
+            log(f"asking {contentorder.MODEL} for the order")
+            store = ep.prepared(self.transcriber)
+            notes = ep.check_order([store.get(c, build=False) for c in ep.clips()[0]], ask)
+            self.auto = ep.auto_order
+            return {"notes": notes, "sorting": self.sorting()}
+        return self._start("order", work)
 
     def prepare(self, version: str, rebuild: bool = False, reset_edit: bool = False,
                 vocabulary: str | None = None) -> dict:
@@ -406,12 +527,23 @@ class Editor:
         if key not in self._timelines:
             kept = read_score(f) or {}
             cut = self.episode.played(cut_list(f).read_text(), kept.get("fixed", False), kept.get("max_speedup", 1.0),
-                                      self.transcriber)
+                                      self.transcriber, kept.get("target"))
             self._timelines[key] = [[round(a, 3), round(b, 3), cid, i] for a, b, cid, i in word_times(cut, self.sources)]
         return self._timelines[key]
 
     def output_file(self, name: str) -> Path | None:
         return output_file(self.out_dir, name) if self.out_dir else None
+
+    def waveform(self, name: str) -> dict:
+        """The waveform and long silences of render `name` (see waveform.peaks). Raises LookupError if it is not a
+        render, ValueError if ffmpeg cannot read it."""
+        f = next((f for f in renders(self.out_dir) if f.name == name) if self.out_dir else (), None)
+        if not f:
+            raise LookupError(f"{name} is not a render")
+        try:
+            return waveform.peaks(f)
+        except (RuntimeError, OSError) as e:
+            raise ValueError(f"cannot read {name}: {e}") from None
 
 
 def output_file(out_dir: Path, name: str) -> Path | None:
@@ -457,7 +589,9 @@ class Workspace:
     def projects(self) -> dict:
         dirs = [d for d in self.root.iterdir() if (d / "episode.yaml").is_file()] if self.root.is_dir() else []
         dirs.sort(key=lambda d: (d / "episode.yaml").stat().st_mtime, reverse=True)
-        return {"formats": [{"name": f.stem, "label": load_format(f).name} for f in sorted(FORMATS_DIR.glob("*.yaml"))],
+        fmts = [load_format(f) for f in sorted(config.FORMATS_DIR.glob("*.yaml"))]
+        return {"formats": [{"name": f.path.stem, "label": f.name, "settings": _settings(f)} for f in fmts],
+                "defaults": _settings(config._build(config.FORMATS_DIR / "defaults.yaml", config.DEFAULTS)),
                 "projects": [self.summary(d.name) for d in dirs]}
 
     def summary(self, name: str) -> dict:
@@ -477,21 +611,57 @@ class Workspace:
             outdated = stage in ("edit", "done") and ep.outdated(self.transcriber)
         except (OSError, ValueError, KeyError) as e:
             return {"name": name, "title": name, "error": str(e) or type(e).__name__}
-        return {"name": name, "title": ep.title, "format": ep.fmt.name, "stage": stage, "outdated": outdated,
+        return {"name": name, "title": ep.title, "date": episode_date(ep), "format": ep.fmt.name, "stage": stage, "outdated": outdated,
                 "busy": self._lock(name).locked(), "job": job.dump() if job else None,
                 "clips": [{"id": c.id, "speaker": c.speaker, "file": c.src.name} for c in clips],
                 "renders": [{"name": f.name, "mtime": f.stat().st_mtime, "score": (read_score(f) or {}).get("overall")}
                             for f in renders(ep.out)]}
 
-    def create(self, title: str, fmt: str) -> dict:
-        """A new, empty project named after its title. Raises ValueError for a format not in formats/."""
-        if not (FORMATS_DIR / f"{fmt}.yaml").is_file() or not NAME.fullmatch(fmt):
+    def create(self, title: str, fmt: str, day: str = "") -> dict:
+        """A new, empty project named after its title and date (YYYY-MM-DD, default today), kept in episode.yaml.
+        Raises ValueError for a format not in formats/ or a bad date."""
+        if not NAME.fullmatch(fmt) or not (config.FORMATS_DIR / f"{fmt}.yaml").is_file():
             raise ValueError(f"no format {fmt!r}")
-        base = re.sub(r"[^a-z0-9]+", "-", unicodedata.normalize("NFKD", title).encode("ascii", "ignore").decode().lower())
-        base = base.strip("-")[:60].strip("-") or f"{fmt}-{date.today()}"
+        d = date.fromisoformat(day) if day else date.today()
+        base = f"{_slug(title) or fmt}-{d:%d-%m-%Y}"
         name = next(n for i in range(1, 1000) if not (self.root / (n := base if i == 1 else f"{base}-{i}")).exists())
-        Episode.create(self.root / name, fmt, [], title.strip() or None)
+        ep = Episode.create(self.root / name, fmt, [], title.strip() or None)
+        ep.meta["date"] = d.isoformat()
+        ep.save_meta()
         return self.summary(name)
+
+    def create_format(self, body: dict) -> dict:
+        """A new show format (what the page calls a project) in formats/: `base`'s YAML (another format, or none for
+        the defaults) with `name` and the FORMAT_FIELDS in body over it. An empty max_duration means no limit.
+        Raises ValueError for a taken name or a value the format would not load with; then nothing is written."""
+        label = str(body.get("name") or "").strip()
+        stem, base = _slug(label), str(body.get("base") or "")
+        if not stem:
+            raise ValueError("give the project a name")
+        dst = config.FORMATS_DIR / f"{stem}.yaml"
+        if dst.exists() or label in (load_format(f).name for f in config.FORMATS_DIR.glob("*.yaml")):
+            raise ValueError(f"there is already a project named {label!r}")
+        if base and (not NAME.fullmatch(base) or not (config.FORMATS_DIR / f"{base}.yaml").is_file()):
+            raise ValueError(f"no format {base!r}")
+        d = yaml.safe_load((config.FORMATS_DIR / f"{base}.yaml").read_text()) if base else {}
+        d["name"] = label
+        for key, typ in FORMAT_FIELDS.items():
+            if key not in body:
+                continue
+            v = str(body[key]).strip()
+            if not v and key not in ("vocabulary", "max_duration"):
+                raise ValueError(f"{key} cannot be empty")
+            v = None if key == "max_duration" and not v else typ(v)   # a bad number raises ValueError
+            v = int(v) if isinstance(v, float) and v.is_integer() else v
+            *sect, k = key.split(".")
+            (d.setdefault(sect[0], {}) if sect else d)[k] = v
+        dst.write_text(yaml.safe_dump(d, allow_unicode=True, sort_keys=False))
+        try:
+            fmt = load_format(dst)
+        except Exception:
+            dst.unlink()
+            raise
+        return {"name": stem, "label": fmt.name, "settings": _settings(fmt)}
 
     def upload(self, name: str, filename: str, body, length: int) -> dict:
         """Keep one uploaded file in the project's .upload/ until add_uploads places the batch."""
@@ -530,10 +700,10 @@ class Workspace:
                                  if not w.startswith("edit.md already exists")]}
         return self._start(name, "prepare", work)
 
-    def export(self, name: str, speed: bool = False) -> dict:
+    def export(self, name: str, speed: bool = False, target: float | None = None) -> dict:
         """Render edit.md as saved into the next version in out/ (see Episode.render)."""
         def work(ep, log):
-            path, dur, notes, sc = ep.render(log=log, transcriber=self.transcriber, speed=speed)
+            path, dur, notes, sc = ep.render(log=log, transcriber=self.transcriber, speed=speed, target=target)
             return {"name": path.name, "duration": dur, "notes": notes, "score": sc}
         return self._start(name, "export", work)
 
@@ -558,6 +728,40 @@ class Workspace:
         return job.dump()
 
 
+def _slug(text: str) -> str:
+    s = re.sub(r"[^a-z0-9]+", "-", unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode().lower())
+    return s.strip("-")[:60].strip("-")
+
+
+def _settings(f: Format) -> dict:
+    """The FORMAT_FIELDS of a format, to prefill the New project form."""
+    return {"language": f.language, "vocabulary": f.vocabulary, "max_duration": f.max_duration,
+            "edit.gap": f.edit.gap, "edit.max_pause": f.edit.max_pause, "edit.pad": f.edit.pad,
+            "edit.max_speedup": f.edit.max_speedup, "output.format": f.output.format,
+            "output.bitrate": f.output.bitrate, "output.loudness": f.output.loudness}
+
+
+DMY = re.compile(r"(\d{1,2})[/-](\d{1,2})[/-](\d{4})")
+
+
+def episode_date(ep: Episode) -> str:
+    """YYYY-MM-DD the home page files a project under: episode.yaml's date, else a dd/mm/yyyy in its title or folder
+    name (projects made before the date field), else the day episode.yaml was last written."""
+    if d := ep.meta.get("date"):
+        return str(d)
+    for s in (ep.title, ep.root.name):
+        if (m := DMY.search(s)) and (d := _day(int(m[3]), int(m[2]), int(m[1]))):
+            return d
+    return date.fromtimestamp((ep.root / "episode.yaml").stat().st_mtime).isoformat()
+
+
+def _day(y: int, m: int, d: int) -> str | None:
+    try:
+        return date(y, m, d).isoformat()
+    except ValueError:
+        return None
+
+
 def _place(order: list[str], source: str, ids: list[str], fill: bool) -> list[str]:
     """The play order with `source` replaced by its pieces: sub-clips (002.1, 002.2) where it stood; gap-filling
     pieces each right after the last clip numbered below it, so they land between the clips around them."""
@@ -569,6 +773,12 @@ def _place(order: list[str], source: str, ids: list[str], fill: bool) -> list[st
         below = [k for k, c in enumerate(out) if clip_key(c) < clip_key(cid)]
         out.insert(below[-1] + 1 if below else 0, cid)
     return out
+
+
+def _target(body: dict) -> float | None:
+    """The speed-to-fit target in seconds the page sent, if any."""
+    t = body.get("target")
+    return None if t in (None, "") else float(t)
 
 
 def _split_args(body: dict) -> dict:
@@ -661,10 +871,10 @@ def _handler(editor: Editor | None = None, ws: Workspace | None = None):
                 return self._json(editor.job.dump() if editor.job else None)
             if path.startswith("/audio/") and (src := editor.sources.get(path[len("/audio/"):])):
                 return self._file(src.path, "audio/wav")
-            if m := re.fullmatch(r"/api/(cuts|timeline)/(.+)", path):
+            if m := re.fullmatch(r"/api/(cuts|timeline|waveform)/(.+)", path):
                 try:
                     name = unquote(m[2])
-                    return self._json(editor.cuts_of(name) if m[1] == "cuts" else editor.timeline(name))
+                    return self._json({"cuts": editor.cuts_of, "timeline": editor.timeline, "waveform": editor.waveform}[m[1]](name))
                 except LookupError as e:
                     return self._json({"error": str(e)}, 404)
                 except ValueError as e:
@@ -699,15 +909,23 @@ def _handler(editor: Editor | None = None, ws: Workspace | None = None):
                 if ws is not None and (m := re.fullmatch(r"/api/projects/([^/]+)/upload", path)):
                     return self._json(ws.upload(unquote(m[1]), unquote(self.headers.get("X-Filename", "")), self.rfile, length))
                 body = json.loads(self.rfile.read(length) or "{}")
+                if path == "/api/quit":   # stops Ollama and the server; asks first (409) while jobs run
+                    if (busy := running(self._editor, ws)) and not body.get("force"):
+                        return self._json({"error": "still running: " + ", ".join(busy), "running": busy}, 409)
+                    localai.stop()
+                    self._json({"stopped": True})
+                    return threading.Thread(target=self.server.shutdown, daemon=True).start()
                 if ws is not None:
                     if path == "/api/local-ai":
                         return self._json(localai.start())
+                    if path == "/api/formats":
+                        return self._json(ws.create_format(body))
                     if path == "/api/projects":
-                        return self._json(ws.create(str(body.get("title") or ""), str(body.get("format") or "")))
+                        return self._json(ws.create(str(body.get("title") or ""), str(body.get("format") or ""), str(body.get("date") or "")))
                     if m := re.fullmatch(r"/api/projects/([^/]+)/(audio|prepare|export)", path):
                         name = unquote(m[1])
                         return self._json(ws.add_uploads(name) if m[2] == "audio" else ws.prepare(name)
-                                          if m[2] == "prepare" else ws.export(name, bool(body.get("speed"))))
+                                          if m[2] == "prepare" else ws.export(name, bool(body.get("speed")), _target(body)))
                     m = re.fullmatch(r"/p/([^/]+)(/.*)", path)
                     if not m:
                         return self._json({"error": "not found"}, 404)
@@ -718,18 +936,30 @@ def _handler(editor: Editor | None = None, ws: Workspace | None = None):
                 if self.path == "/api/split":
                     return self._json(editor.split(version=body.get("version", ""), **_split_args(body)))
                 if self.path == "/api/render":
-                    return self._json(editor.render(str(body.get("version", "")), bool(body.get("speed"))))
+                    return self._json(editor.render(str(body.get("version", "")), bool(body.get("speed")), _target(body)))
                 if self.path == "/api/fix":
                     return self._json(editor.fix(str(body.get("name", ""))))
                 if self.path == "/api/check":
                     return self._json(editor.check(body.get("name") or None))
+                if self.path == "/api/order":
+                    return self._json(editor.check_order())
                 if self.path == "/api/prepare":
                     vocab = body.get("vocabulary")
                     return self._json(editor.prepare(str(body.get("version", "")), bool(body.get("rebuild")),
                                                      bool(body.get("resetEdit")), None if vocab is None else str(vocab)))
+                if self.path == "/api/names":
+                    return self._json(editor.suggest_names())
+                if self.path == "/api/vocabulary":
+                    return self._json(editor.add_vocabulary(body.get("names")))
                 sel = _load(body, editor.sources)
+                if self.path == "/api/fit-cuts":
+                    return self._json(editor.fit_cuts(sel))
+                if self.path == "/api/episode-text":
+                    return self._json(editor.episode_text(sel))
+                if self.path == "/api/retakes":
+                    return self._json(editor.retakes(sel))
                 if self.path == "/api/preview":
-                    return self._json(editor.preview(sel, bool(body.get("speed"))))
+                    return self._json(editor.preview(sel, bool(body.get("speed")), _target(body)))
                 if self.path == "/api/save":
                     return self._json({"version": editor.save(sel, body.get("version", "")), "savedAt": editor.saved_at()})
                 self._json({"error": "not found"}, 404)
@@ -743,6 +973,14 @@ def _handler(editor: Editor | None = None, ws: Workspace | None = None):
                 self._json({"error": str(e)}, 404)
 
     return H
+
+
+def running(editor: Editor | None, ws: Workspace | None) -> list[str]:
+    """What a quit would cut short: each project with a job (render, AI, prepare...) and the local AI setup."""
+    busy = [n for n, lock in ws._locks.items() if lock.locked()] if ws else []
+    if editor is not None and editor._busy.locked():
+        busy.append(editor.title)
+    return busy + (["local AI setup"] if localai.JOB["running"] else [])
 
 
 def server(editor: Editor | None = None, port: int = 8765, ws: Workspace | None = None) -> ThreadingHTTPServer:

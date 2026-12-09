@@ -61,6 +61,7 @@ class Tags:
 
 def test_llm_without_ollama_is_unavailable_and_never_asked(monkeypatch):
     monkeypatch.setattr(contentorder, "llm_unavailable", REAL_UNAVAILABLE)
+    monkeypatch.setattr(contentorder, "OLLAMA", "http://127.0.0.1:1")
     def down(*a, **k):
         raise OSError("refused")
 
@@ -73,6 +74,7 @@ def test_llm_without_ollama_is_unavailable_and_never_asked(monkeypatch):
 
 def test_llm_model_not_pulled_is_unavailable(monkeypatch):
     monkeypatch.setattr(contentorder, "llm_unavailable", REAL_UNAVAILABLE)
+    monkeypatch.setattr(contentorder, "OLLAMA", "http://127.0.0.1:1")
     monkeypatch.setattr(contentorder.urllib.request, "urlopen", lambda *a, **k: Tags(["qwen3:4b"]))
     assert propose(ITEMS, {"001"}).unavailable["llm"] == f"model not pulled (ollama pull {contentorder.MODEL})"
     monkeypatch.setattr(contentorder.urllib.request, "urlopen", lambda *a, **k: Tags([contentorder.MODEL]))

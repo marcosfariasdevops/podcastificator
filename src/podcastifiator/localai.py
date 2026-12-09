@@ -5,7 +5,9 @@ The answer is kept in ~/.config/podcastifiator/local-ai. The web UI's Settings v
 
 from __future__ import annotations
 
+import atexit
 import os
+import socket
 import shutil
 import subprocess
 import sys
@@ -35,6 +37,91 @@ def first_run(confirm, log=print, run=subprocess.run) -> None:
     log(f"Local AI ready: {contentorder.MODEL} via Ollama.")
 
 
+NOT_RUNNING = "ollama not running (ollama serve)"
+
+
+def startable(reason: str | None) -> bool:
+    """True when the only thing missing is a running Ollama, which ensure() can start."""
+    return reason == NOT_RUNNING and bool(shutil.which("ollama"))
+
+
+PROC: subprocess.Popen | None = None   # our own `ollama serve`, stopped by stop() and when podcastifiator exits
+
+
+def models_dir() -> Path | None:
+    """A models folder that already holds contentorder.MODEL: OLLAMA_MODELS, the user's, or a system service's
+    (dnf: /var/lib/ollama, install.sh: /usr/share/ollama). None: the default ~/.ollama/models, where pull goes."""
+    name, _, tag = contentorder.MODEL.partition(":")
+    for d in (os.environ.get("OLLAMA_MODELS"), Path.home() / ".ollama/models", "/var/lib/ollama/.ollama/models",
+              "/usr/share/ollama/.ollama/models"):
+        try:
+            if d and (Path(d) / "manifests/registry.ollama.ai/library" / name / (tag or "latest")).is_file() \
+                    and os.access(Path(d) / "blobs", os.R_OK | os.X_OK):
+                return Path(d)
+        except OSError:   # a service's folder we may not read
+            pass
+    return None
+
+
+def _env() -> dict:
+    """Points `ollama` at our instance (contentorder.OLLAMA), on the models already downloaded when there are some."""
+    env = {**os.environ, "OLLAMA_HOST": contentorder.OLLAMA.split("://")[-1]}
+    if d := models_dir():
+        env["OLLAMA_MODELS"] = str(d)
+        if not os.access(d, os.W_OK):
+            env["OLLAMA_NOPRUNE"] = "1"   # another user's folder: read it, never clean it up
+    return env
+
+
+def _free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def serve(log=print) -> None:
+    global PROC
+    if not os.environ.get("PODCASTIFIATOR_OLLAMA"):
+        # shortcut: the port is free when picked but could be taken before ollama binds it; serve then fails once
+        contentorder.OLLAMA = f"http://127.0.0.1:{_free_port()}"
+    log("Starting ollama serve...")
+    PROC = subprocess.Popen(["ollama", "serve"], env=_env(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                            start_new_session=True)   # own session: Ctrl+C reaches podcastifiator, which then stops it
+    for _ in range(30):
+        time.sleep(1)
+        if PROC.poll() is not None:
+            raise RuntimeError(f"ollama serve exited with {PROC.returncode}")
+        if contentorder.llm_unavailable() != NOT_RUNNING:
+            return
+    stop()
+    raise RuntimeError("ollama serve did not start")
+
+
+def ensure(log=print) -> str | None:
+    """Why the local AI cannot run, after starting Ollama when it is installed but not running; None when ready."""
+    reason = contentorder.llm_unavailable()
+    if startable(reason):
+        serve(log)
+        reason = contentorder.llm_unavailable()
+    return reason
+
+
+def stop() -> None:
+    """Stop our `ollama serve`, if it runs; any other Ollama on the machine is left alone."""
+    if PROC is not None and PROC.poll() is None:
+        PROC.terminate()
+        try:
+            PROC.wait(10)
+        except subprocess.TimeoutExpired:
+            PROC.kill()
+            PROC.wait()
+    if not os.environ.get("PODCASTIFIATOR_OLLAMA"):
+        contentorder.OLLAMA = None   # the next ensure() starts a fresh one
+
+
+atexit.register(stop)
+
+
 def install(log=print, run=subprocess.run) -> None:
     if not shutil.which("ollama"):
         log("Installing Ollama...")
@@ -42,18 +129,11 @@ def install(log=print, run=subprocess.run) -> None:
             run(["sudo", "dnf", "install", "-y", "ollama"], check=True)
         else:
             run(["sh", "-c", "curl -fsSL https://ollama.com/install.sh | sh"], check=True)
-    if contentorder.llm_unavailable() == "ollama not running (ollama serve)":
-        log("Starting ollama serve...")
-        subprocess.Popen(["ollama", "serve"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-        for _ in range(30):
-            time.sleep(1)
-            if contentorder.llm_unavailable() != "ollama not running (ollama serve)":
-                break
-        else:
-            raise RuntimeError("ollama serve did not start")
+    if contentorder.llm_unavailable() == NOT_RUNNING:
+        serve(log)
     if contentorder.llm_unavailable():
         log(f"Downloading {contentorder.MODEL}...")
-        run(["ollama", "pull", contentorder.MODEL], check=True)
+        run(["ollama", "pull", contentorder.MODEL], check=True, env=_env())
 
 
 def _save(answer: str) -> None:
