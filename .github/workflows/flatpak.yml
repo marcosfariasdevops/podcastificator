@@ -71,6 +71,10 @@ jobs:
           run podcastificator --version
           run sh -c 'command -v ffmpeg ffprobe' | tee /dev/stderr | grep -qx /app/bin/ffprobe
           run ffmpeg -hide_banner -encoders | grep -q libmp3lame
+          # a real transcription: the tiny model loads, the VAD (onnxruntime) and ctranslate2 run, on a clip the
+          # bundled ffmpeg makes and podcastificator decodes itself (faster-whisper never decodes, so PyAV is unused)
+          run sh -c 'ffmpeg -v error -f lavfi -i "sine=frequency=220:duration=3" -ac 1 "$XDG_CACHE_HOME/smoke.wav"'
+          run python3 -c "import os; from pathlib import Path; from podcastificator.transcribe import Whisper; words = Whisper('pt', 'tiny', 'int8')(Path(os.environ['XDG_CACHE_HOME'], 'smoke.wav'), None); print('transcribed', len(words), 'words')"
           run python3 -c "import gi; gi.require_version('Gtk', '3.0'); gi.require_version('WebKit2', '4.1'); from gi.repository import WebKit2; import webview, faster_whisper, ctranslate2, onnxruntime; from compression import zstd; print('imports ok')"
         shell: bash
       - if: github.event_name != 'pull_request'
