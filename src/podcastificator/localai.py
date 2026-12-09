@@ -1,23 +1,31 @@
 """First run: ask once whether to set up the local AI (Ollama + contentorder.MODEL) and install it on yes.
 
 The answer is kept in ~/.config/podcastificator/local-ai. The web UI's Settings view runs the setup again (start()).
+In the Flatpak, Ollama is the official release, downloaded into the app's data folder (fetch()), as Alpaca does.
 """
 
 from __future__ import annotations
 
 import atexit
 import os
+import platform
 import socket
 import shutil
 import subprocess
 import sys
+import tarfile
 import threading
 import time
+import urllib.request
 from pathlib import Path
 
 from . import contentorder
 
 MARKER = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "podcastificator" / "local-ai"
+FLATPAK = bool(os.environ.get("FLATPAK_ID"))
+# Where fetch() puts Ollama: the Flatpak's own data folder (~/.var/app/<id>/data/ollama).
+OWN = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "ollama"
+RELEASE = "https://github.com/ollama/ollama/releases/latest/download/ollama-linux-{arch}.tar.zst"
 
 
 def first_run(confirm, log=print, run=subprocess.run) -> None:
@@ -42,7 +50,13 @@ NOT_RUNNING = "ollama not running (ollama serve)"
 
 def startable(reason: str | None) -> bool:
     """True when the only thing missing is a running Ollama, which ensure() can start."""
-    return reason == NOT_RUNNING and bool(shutil.which("ollama"))
+    return reason == NOT_RUNNING and bool(binary())
+
+
+def binary() -> str | None:
+    """The `ollama` on PATH, else the one fetch() downloaded."""
+    own = OWN / "bin/ollama"
+    return shutil.which("ollama") or (str(own) if own.is_file() else None)
 
 
 PROC: subprocess.Popen | None = None   # our own `ollama serve`, stopped by stop() and when podcastificator exits
@@ -70,6 +84,8 @@ def _env() -> dict:
         env["OLLAMA_MODELS"] = str(d)
         if not os.access(d, os.W_OK):
             env["OLLAMA_NOPRUNE"] = "1"   # another user's folder: read it, never clean it up
+    elif FLATPAK:
+        env["OLLAMA_MODELS"] = str(OWN / "models")   # the sandbox cannot write ~/.ollama
     return env
 
 
@@ -85,7 +101,7 @@ def serve(log=print) -> None:
         # shortcut: the port is free when picked but could be taken before ollama binds it; serve then fails once
         contentorder.OLLAMA = f"http://127.0.0.1:{_free_port()}"
     log("Starting ollama serve...")
-    PROC = subprocess.Popen(["ollama", "serve"], env=_env(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    PROC = subprocess.Popen([binary() or "ollama", "serve"], env=_env(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                             start_new_session=True)   # own session: Ctrl+C reaches podcastificator, which then stops it
     for _ in range(30):
         time.sleep(1)
@@ -122,10 +138,58 @@ def stop() -> None:
 atexit.register(stop)
 
 
+def _unzstd(raw):
+    try:
+        from compression import zstd   # Python 3.14
+        return zstd.ZstdFile(raw)
+    except ImportError:
+        import zstandard
+        return zstandard.ZstdDecompressor().stream_reader(raw)
+
+
+class _Progress:
+    """Reads through to raw, logging every 10% of total."""
+
+    def __init__(self, raw, total: int, log):
+        self.raw, self.total, self.log, self.done, self.shown = raw, total, log, 0, 0
+
+    def read(self, n=-1):
+        chunk = self.raw.read(n)
+        self.done += len(chunk)
+        if self.total and (pct := self.done * 100 // self.total // 10 * 10) > self.shown:
+            self.shown = pct
+            self.log(f"Downloading Ollama... {pct}%")
+        return chunk
+
+
+def fetch(log=print, url: str | None = None, unzstd=_unzstd) -> Path:
+    """Download the official Ollama release into OWN, unpacking as it streams (no 1.7 GB file on disk first)."""
+    arch = {"x86_64": "amd64", "aarch64": "arm64"}.get(platform.machine(), platform.machine())
+    url = url or RELEASE.format(arch=arch)
+    tmp = OWN.with_name(OWN.name + ".part")
+    shutil.rmtree(tmp, ignore_errors=True)
+    log(f"Downloading Ollama from {url}")
+    with urllib.request.urlopen(url) as r:
+        stream = unzstd(_Progress(r, int(r.headers.get("Content-Length") or 0), log))
+        with tarfile.open(fileobj=stream, mode="r|") as tar:
+            tar.extractall(tmp, filter="data")
+    if not (tmp / "bin/ollama").is_file():
+        shutil.rmtree(tmp, ignore_errors=True)
+        raise RuntimeError(f"no bin/ollama in {url}")
+    (tmp / "bin/ollama").chmod(0o755)
+    if (OWN / "models").is_dir():   # keep the models already pulled
+        (OWN / "models").rename(tmp / "models")
+    shutil.rmtree(OWN, ignore_errors=True)
+    tmp.rename(OWN)
+    return OWN / "bin/ollama"
+
+
 def install(log=print, run=subprocess.run) -> None:
-    if not shutil.which("ollama"):
+    if not binary():
         log("Installing Ollama...")
-        if shutil.which("dnf"):
+        if FLATPAK:
+            fetch(log)
+        elif shutil.which("dnf"):
             run(["sudo", "dnf", "install", "-y", "ollama"], check=True)
         else:
             run(["sh", "-c", "curl -fsSL https://ollama.com/install.sh | sh"], check=True)
@@ -133,7 +197,7 @@ def install(log=print, run=subprocess.run) -> None:
         serve(log)
     if contentorder.llm_unavailable():
         log(f"Downloading {contentorder.MODEL}...")
-        run(["ollama", "pull", contentorder.MODEL], check=True, env=_env())
+        run([binary() or "ollama", "pull", contentorder.MODEL], check=True, env=_env())
 
 
 def _save(answer: str) -> None:
@@ -153,7 +217,8 @@ def status() -> dict:
 def start() -> dict:
     """Run the setup in a thread; a second call while it runs does nothing."""
     if not JOB["running"]:
-        JOB.update(running=True, log=["sudo may ask for your password in the terminal running podcastificator web."], error="")
+        first = [] if FLATPAK else ["sudo may ask for your password in the terminal running podcastificator web."]
+        JOB.update(running=True, log=first, error="")
 
         def run():
             try:
