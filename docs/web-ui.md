@@ -56,3 +56,14 @@ when a clip is out of date; `podcastificator web` creates episodes and prepares 
 The **Sorting** selector offers "Off (as received)" plus one entry per method; methods that could not run are greyed
 with the reason. Choosing one reorders the page only: Save writes it, Ctrl+Z undoes. Each clip has a badge for how it
 got its place, in the warning colour for guesses.
+
+## Install as an app
+
+The web UI is a PWA: in Chrome, Chromium or Edge, open `http://localhost:8765/` and choose **Install** in the
+address bar (or the menu). It opens in its own window with the podcastificator icon, from the app launcher.
+Firefox on Linux does not install web apps.
+
+The app is still the local server: start `podcastificator web` first. When it is not running, the window shows
+how to start it and opens the app as soon as the server answers. The service worker (`/sw.js`) caches nothing
+else; the manifest, icons and that page are in `src/podcastificator/app/`. The installed app is tied to its port,
+so keep the default 8765.
