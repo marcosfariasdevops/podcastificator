@@ -41,6 +41,9 @@ copy of the bundled ones. `podcastificator web` keeps episodes in `./episodes` w
 podcastificator web          # http://localhost:8765/ over ~/Podcasts: create, add audio, prepare, edit, export
 ```
 
+To have the same page in its own window, with a launcher entry:
+`uv tool install 'podcastificator[app]'`, then `podcastificator app --install` (or just `podcastificator app`).
+
 Or from the command line:
 
 ```bash

@@ -33,6 +33,13 @@ dependencies = [
     "typer>=0.29.1",
 ]
 
+[project.optional-dependencies]
+# The `podcastificator app` window. Qt's web engine installs from wheels anywhere; where PyGObject and
+# WebKit2GTK 4.1 are importable (a system Python, the Flatpak), pywebview uses GTK instead.
+app = [
+    "pywebview[qt]>=6.2",
+]
+
 [project.urls]
 Homepage = "https://github.com/marcosfariasdevops/podcastificator"
 Documentation = "https://github.com/marcosfariasdevops/podcastificator/tree/main/docs"

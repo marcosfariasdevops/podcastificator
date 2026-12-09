@@ -147,6 +147,26 @@ def web(
         con.print("stopped")
 
 
+@app.command("app")
+def app_window(
+    root: Path = typer.Argument(None, help="Folder holding the episodes (default: ./episodes if it exists, "
+                                           "else ~/Podcasts)", show_default=False),
+    install: bool = typer.Option(False, "--install", help="Add Podcastificator to your app launcher, then exit"),
+    uninstall: bool = typer.Option(False, "--uninstall", help="Remove it from your app launcher, then exit"),
+):
+    """The web UI in its own window, with no browser or terminal; closing it stops the server.
+    Needs the app extra: pip install 'podcastificator[app]'."""
+    from . import desktop
+
+    if install or uninstall:
+        for f in desktop.install() if install else desktop.uninstall():
+            con.print(f"{'wrote' if install else 'removed'} {f}", highlight=False)
+        return
+    root = root or default_episodes()
+    root.mkdir(parents=True, exist_ok=True)
+    desktop.run(root)
+
+
 @app.command()
 def render(
     episode: Path,

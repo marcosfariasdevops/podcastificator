@@ -59,6 +59,19 @@ got its place, in the warning colour for guesses.
 
 ## Install as an app
 
+`podcastificator app` opens the web UI in its own window, with no browser or terminal. It serves the same pages
+on a free port, only while the window is open: closing it stops the server and the `ollama serve` it started.
+The window comes from [pywebview](https://pywebview.flowrl.com/), an optional dependency:
+`uv tool install 'podcastificator[app]'` (or `pipx install 'podcastificator[app]'`). That pulls Qt's web engine
+from wheels; where PyGObject and WebKit2GTK 4.1 can be imported (a system Python, the Flatpak), pywebview uses GTK
+instead. pywebview's GTK backend is GTK 3 with WebKit2GTK 4.1 (4.0 as a fallback); it does not use WebKitGTK 6.
+
+`podcastificator app --install` adds it to the app launcher: `io.github.marcosfariasdevops.Podcastificator.desktop`
+in `~/.local/share/applications` and the icon in `~/.local/share/icons` (`$XDG_DATA_HOME` when set). The entry
+runs this install of podcastificator by its full path. `--uninstall` removes both. The code is in `desktop.py`.
+
+### From the browser
+
 The web UI is a PWA: in Chrome, Chromium or Edge, open `http://localhost:8765/` and choose **Install** in the
 address bar (or the menu). It opens in its own window with the podcastificator icon, from the app launcher.
 Firefox on Linux does not install web apps.
