@@ -175,11 +175,7 @@ def test_date_falls_back_to_the_title_then_the_folder_name(web):
 
 
 def test_new_project_writes_a_format_from_a_base_and_the_form(web, tmp_path, monkeypatch):
-    import shutil
     from podcastifiator import config
-    fmts = tmp_path / "formats"
-    shutil.copytree(config.FORMATS_DIR, fmts)
-    monkeypatch.setattr(config, "FORMATS_DIR", fmts)
     call, ws, tmp = web
     base = next(f for f in call("/api/projects")[1]["formats"] if f["name"] == "bom-dia-cuite")
     assert base["settings"]["max_duration"] == 720 and base["settings"]["output.format"] == "mp3"
@@ -201,7 +197,7 @@ def test_new_project_writes_a_format_from_a_base_and_the_form(web, tmp_path, mon
     assert call("/api/formats", {"name": "Y", "edit.gap": "abc"})[0] == 400
     assert call("/api/formats", {"name": "Z", "base": "../x"})[0] == 400
     assert call("/api/formats", {"name": " "})[0] == 400
-    assert sorted(f.stem for f in fmts.glob("*.yaml")) == ["bom-dia-cuite", "entrevistas-da-semana"]
+    assert sorted(f.stem for f in config.FORMATS_DIR.glob("*.yaml")) == ["bom-dia-cuite", "entrevistas-da-semana"]
     code, f = call("/api/formats", {"name": "Bare", "max_duration": ""})                # no base: the defaults
     assert code == 200 and config.load_format("bare").max_duration is None
 

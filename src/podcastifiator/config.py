@@ -7,7 +7,9 @@ before any audio is touched.
 from __future__ import annotations
 
 import copy
+import os
 import re
+import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -42,7 +44,18 @@ CODECS = {
     "wav": lambda o: ["-c:a", "pcm_s16le"],
 }
 
-FORMATS_DIR = Path(__file__).resolve().parents[2] / "formats"
+# The formats shipped in the package, copied to FORMATS_DIR the first time it is used.
+BUNDLED_FORMATS = Path(__file__).with_name("formats")
+# The user's formats, where the web UI writes new ones: $PODCASTIFIATOR_FORMATS, or the XDG config dir.
+FORMATS_DIR = Path(os.environ.get("PODCASTIFIATOR_FORMATS")
+                   or Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "podcastifiator" / "formats")
+
+
+def formats_dir() -> Path:
+    """FORMATS_DIR, created with a copy of the bundled formats when it does not exist yet."""
+    if not FORMATS_DIR.exists():
+        shutil.copytree(BUNDLED_FORMATS, FORMATS_DIR)
+    return FORMATS_DIR
 
 
 class FormatError(ValueError):
@@ -282,9 +295,9 @@ def _build(path: Path, d: dict) -> Format:
 def load_format(name_or_path: str | Path) -> Format:
     p = Path(name_or_path)
     if not p.suffix:
-        p = FORMATS_DIR / f"{name_or_path}.yaml"
+        p = formats_dir() / f"{name_or_path}.yaml"
     if not p.exists():
-        known = ", ".join(f.stem for f in FORMATS_DIR.glob("*.yaml"))
+        known = ", ".join(f.stem for f in formats_dir().glob("*.yaml"))
         raise FileNotFoundError(f"format {name_or_path!r} not found (known: {known})")
     try:
         return _build(p.resolve(), _merge(DEFAULTS, yaml.safe_load(p.read_text()), ""))

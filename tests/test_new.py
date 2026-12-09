@@ -8,10 +8,10 @@ from typer.testing import CliRunner
 from podcastifiator import audio  # noqa: F401  (puts the bundled ffmpeg on PATH)
 from podcastifiator import cli
 from podcastifiator.clips import discover
-from podcastifiator.config import FORMATS_DIR, load_format
+from podcastifiator.config import BUNDLED_FORMATS, load_format
 from podcastifiator.episode import Episode
 
-BDC = str(FORMATS_DIR / "bom-dia-cuite.yaml")
+BDC = str(BUNDLED_FORMATS / "bom-dia-cuite.yaml")
 
 
 def ffmpeg(path, *meta):

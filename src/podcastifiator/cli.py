@@ -8,7 +8,7 @@ from pathlib import Path
 import typer
 from rich.console import Console
 
-from .config import FORMATS_DIR, load_format
+from .config import formats_dir, load_format
 from .editdoc import mmss, parse_mmss
 from . import audio, autoorder, localai
 from .episode import Episode, expand_sources
@@ -33,6 +33,12 @@ def _root(
     """Raw clips in, edited podcast out."""
 
 
+def default_episodes() -> Path:
+    """./episodes when it exists (a checkout), else ~/Podcasts."""
+    here = Path("episodes")
+    return here if here.is_dir() else Path.home() / "Podcasts"
+
+
 def _warn(msgs):
     for m in msgs:
         con.print(f"[yellow]! {m}[/]")
@@ -40,8 +46,8 @@ def _warn(msgs):
 
 @app.command()
 def formats():
-    """List show formats in formats/."""
-    for f in sorted(FORMATS_DIR.glob("*.yaml")):
+    """List the show formats (~/.config/podcastifiator/formats, or $PODCASTIFIATOR_FORMATS)."""
+    for f in sorted(formats_dir().glob("*.yaml")):
         fmt = load_format(f)
         con.print(f"[bold]{f.stem}[/]  {fmt.name}  max {fmt.max_duration}s")
 
@@ -50,7 +56,7 @@ def formats():
 def new(
     episode: Path = typer.Argument(..., help="Episode folder to create, e.g. episodes/bdc-2026-11-06"),
     sources: list[Path] = typer.Argument(..., help="Raw audio files or a folder of them"),
-    format: str = typer.Option(..., "--format", "-f", help="Format name from formats/"),
+    format: str = typer.Option(..., "--format", "-f", help="Format name (see podcastifiator formats)"),
     title: str = typer.Option(None, help="Episode title"),
     dry_run: bool = typer.Option(False, "--dry-run", help="Only show the order and names new would use"),
 ):
@@ -118,7 +124,8 @@ def edit(
 
 @app.command()
 def web(
-    root: Path = typer.Argument(Path("episodes"), help="Folder holding the episodes"),
+    root: Path = typer.Argument(None, help="Folder holding the episodes (default: ./episodes if it exists, "
+                                           "else ~/Podcasts)", show_default=False),
     port: int = typer.Option(8765, help="Local port for the page"),
     browser: bool = typer.Option(True, help="Open the page in a browser"),
 ):
@@ -127,6 +134,7 @@ def web(
 
     from .webui import Workspace, server
 
+    root = root or default_episodes()
     root.mkdir(parents=True, exist_ok=True)
     srv = server(port=port, ws=Workspace(root))
     url = f"http://localhost:{srv.server_address[1]}/"

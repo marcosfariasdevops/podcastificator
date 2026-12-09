@@ -594,9 +594,9 @@ class Workspace:
     def projects(self) -> dict:
         dirs = [d for d in self.root.iterdir() if (d / "episode.yaml").is_file()] if self.root.is_dir() else []
         dirs.sort(key=lambda d: (d / "episode.yaml").stat().st_mtime, reverse=True)
-        fmts = [load_format(f) for f in sorted(config.FORMATS_DIR.glob("*.yaml"))]
+        fmts = [load_format(f) for f in sorted(config.formats_dir().glob("*.yaml"))]
         return {"formats": [{"name": f.path.stem, "label": f.name, "settings": _settings(f)} for f in fmts],
-                "defaults": _settings(config._build(config.FORMATS_DIR / "defaults.yaml", config.DEFAULTS)),
+                "defaults": _settings(config._build(config.formats_dir() / "defaults.yaml", config.DEFAULTS)),
                 "projects": [self.summary(d.name) for d in dirs]}
 
     def summary(self, name: str) -> dict:
@@ -638,7 +638,7 @@ class Workspace:
     def _format_file(fmt: str) -> Path:
         """formats/<fmt>.yaml. ValueError unless fmt names a format there."""
         try:
-            p = _inside(config.FORMATS_DIR, fmt, ".yaml")
+            p = _inside(config.formats_dir(), fmt, ".yaml")
         except LookupError:
             p = None
         if not p or not p.is_file():
@@ -653,8 +653,8 @@ class Workspace:
         stem, base = _slug(label), str(body.get("base") or "")
         if not stem:
             raise ValueError("give the project a name")
-        dst = config.FORMATS_DIR / f"{stem}.yaml"
-        if dst.exists() or label in (load_format(f).name for f in config.FORMATS_DIR.glob("*.yaml")):
+        dst = config.formats_dir() / f"{stem}.yaml"
+        if dst.exists() or label in (load_format(f).name for f in config.formats_dir().glob("*.yaml")):
             raise ValueError(f"there is already a project named {label!r}")
         d = yaml.safe_load(self._format_file(base).read_text()) if base else {}
         d["name"] = label
