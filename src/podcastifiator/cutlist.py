@@ -7,7 +7,7 @@ silence between them, the total duration, and every note the user should see abo
 
     fit(cut, max_duration, max_speedup, target) -> CutList
 
-When the episode runs over its goal (target when given, at most max_duration; else max_duration), fit speeds up
+When the episode runs over its goal (target when given, which may be above max_duration; else max_duration), fit speeds up
 clips (tempo, not pitch) until it fits, slowest-paced
 first: a clip's pace is the syllables it keeps per second, and the target pace rises until the episode fits, so a
 clip is sped up only as far as it is slower than that target, never past max_speedup. Brisk clips stay as recorded.
@@ -101,9 +101,10 @@ def plan(edit_md: str, clips: dict[str, Source], edit: EditSettings, *, intro: S
 def fit(cut: CutList, max_duration: float | None, max_speedup: float = 1.0, target: float | None = None) -> CutList:
     """`cut` with each clip's speed set so the episode fits its goal, slowest pace first (see the module doc), plus
     a note naming the clips sped up, or one saying how far over it still is. Speeds already set are redone.
-    The goal is `target` seconds when given (ValueError if it is not positive or is past max_duration), else max_duration."""
-    if target is not None and (target <= 0 or (max_duration and target > max_duration)):
-        raise ValueError(f"the target must be above 0 and within max_duration ({max_duration}), got {target}")
+    The goal is `target` seconds when given (ValueError if it is not positive; it may be above max_duration, and one at or past the
+    natural length changes nothing), else max_duration."""
+    if target is not None and target <= 0:
+        raise ValueError(f"the target must be above 0, got {target}")
     goal = target or max_duration
     pieces = [replace(p, speed=1.0) for p in cut.pieces]
     over = lambda ps: CutList(tuple(ps), cut.gap, ()).duration - goal  # noqa: E731

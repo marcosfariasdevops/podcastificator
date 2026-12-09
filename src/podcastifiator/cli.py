@@ -133,7 +133,7 @@ def render(
     speed_to_fit: bool = typer.Option(False, "--speed-to-fit",
                                       help="Over max_duration, speed the slowest-paced clips up to fit (to edit.max_speedup)"),
     target: str = typer.Option(None, "--target", metavar="MM:SS",
-                               help="With --speed-to-fit, the length to aim for, at most max_duration (default: max_duration)"),
+                               help="With --speed-to-fit, the length to aim for (default: max_duration; may be above it)"),
 ):
     """Apply edit.md and write the finished episode."""
     if target and not speed_to_fit:

@@ -101,11 +101,19 @@ def test_target_out_of_reach_says_how_much_is_missing():
     assert any(n.startswith("OVER target 0:17 by ") and "even at ×1.05" in n for n in out.notes)
 
 
-def test_target_past_the_limit_or_not_positive_is_refused():
+def test_target_not_positive_is_refused():
     c = cut(Piece(SLOW, ((0, 10),), 20))
-    for bad in (25, 0, -3):
+    for bad in (0, -3):
         with pytest.raises(ValueError):
             fit(c, 20, 1.2, target=bad)
+
+
+def test_target_above_the_limit_speeds_up_less_and_one_past_the_length_not_at_all():
+    c = cut(Piece(SLOW, ((0, 10),), 20), Piece(BRISK, ((0, 10),), 50))   # 20 s as recorded
+    out = fit(c, 18, 1.2, target=19)
+    assert out.duration == pytest.approx(19, abs=0.01) and not any(n.startswith("OVER") for n in out.notes)
+    assert speeds(fit(c, 18, 1.2, target=25)) == {"001_Host": 1.0, "002_Guest": 1.0}
+    assert any(n.startswith("OVER target 0:19 by ") for n in fit(c, 18, 1.02, target=19).notes)
 
 
 def test_parse_mmss():

@@ -628,8 +628,9 @@ def test_preview_speeds_up_to_the_target_not_the_limit(editor):
     assert to_limit["duration"] == pytest.approx(natural - 0.5, abs=0.01)
     assert aimed["duration"] == pytest.approx(natural - 1.0, abs=0.01)
     assert editor.preview(sel, target=natural - 1.0)["duration"] == natural      # a target means nothing without speed
-    with pytest.raises(ValueError):
-        editor.preview(sel, speed=True, target=natural)
+    above = editor.preview(sel, speed=True, target=natural - 0.2)                  # above the limit, below the recorded length
+    assert natural - 0.5 < above["duration"] == pytest.approx(natural - 0.2, abs=0.01) and above["speeds"]
+    assert editor.preview(sel, speed=True, target=natural + 5)["duration"] == natural   # past it: no speed-up
 
 
 def test_render_and_fix_keep_the_speed_target(tmp_path):

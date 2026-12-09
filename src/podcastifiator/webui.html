@@ -532,7 +532,7 @@ function fitToggle(p) {   // speed to fit, off until the user turns it on
   return `<label class="fit"><input type="checkbox" id="speed-fit" ${S.speed ? 'checked' : ''}><span>Speed up to fit<small>${
     S.speed ? `${n} clip${n === 1 ? '' : 's'} sped up, slowest-paced first, same pitch (as recorded ${fmt(p.natural)}). Render plays it this way.`
             : `Plays the slowest-paced clips faster, at the same pitch, up to ×${S.maxSpeedup}, until the episode fits. Brisk clips stay as recorded.`}</small></span></label>${
-    S.speed ? `<label class="fit-target">Target <input id="fit-target" type="text" inputmode="numeric" size="5" value="${fmt(S.target ?? S.max)}" title="Length to speed up to, mm:ss, at most the ${fmt(S.max)} limit" aria-label="Target length (mm:ss)"></label>` : ''}`;
+    S.speed ? `<label class="fit-target">Target <input id="fit-target" type="text" inputmode="numeric" size="5" value="${fmt(S.target ?? S.max)}" title="Length to speed up to, mm:ss. Defaults to the ${fmt(S.max)} limit; a longer target speeds up less. A target at or past the recorded length changes nothing" aria-label="Target length (mm:ss)"></label>` : ''}`;
 }
 function textPanel() {
   if (!S.canRun) return '';
@@ -1160,8 +1160,11 @@ document.addEventListener('change', e => {
   if (e.target.id === 'speed-fit') { S.speed = e.target.checked; return changed(); }
   if (e.target.id === 'fit-target') {
     const t = parseTarget(e.target.value);
-    if (!(t > 0 && t <= S.max)) { S.msg = `Target must be a time like ${fmt(S.max)}, at most the limit`; return render(); }
-    S.target = t === S.max ? null : t; S.msg = ''; return changed();
+    setTimeout(() => {   // not while the input is being blurred: render replaces it
+      if (!(t > 0)) { S.msg = `Target must be a time like ${fmt(S.max)}`; return render(); }
+      S.target = t === S.max ? null : t; S.msg = ''; changed();
+    });
+    return;
   }
   if (e.target.dataset.name !== undefined) { const on = S.names.on, k = +e.target.dataset.name; on.has(k) ? on.delete(k) : on.add(k); return render(); }
   if (e.target.id !== 'sort') return;
