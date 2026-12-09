@@ -1,0 +1,61 @@
+name: Bug report
+description: podcastifiator does something wrong, or does not start.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. A security problem goes through [private vulnerability reporting](https://github.com/marcosfariasdevops/podcastificator/security/advisories/new), not here.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected and what podcastifiator did instead. A screenshot helps for anything in the web UI.
+      placeholder: |
+        1. New episode with two WhatsApp audios
+        2. Prepare
+        3. ...
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where
+      options:
+        - Web UI (podcastifiator web or edit)
+        - Command line
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: podcastifiator version
+      description: The commit of your checkout, `git rev-parse --short HEAD`.
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System
+      placeholder: Fedora 45, Firefox 140
+    validations:
+      required: true
+  - type: dropdown
+    id: localai
+    attributes:
+      label: Local AI
+      description: Settings in the web UI shows it; `python3 scripts/status.py` checks the model.
+      options:
+        - On, and the model answers
+        - On, but the model does not answer
+        - Off
+        - I don't know
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: |
+        What the command printed, or for the web UI what the terminal running `podcastifiator web` printed, while you reproduced the problem. Check it first: it can show file names, guest names and what was said in the episode.
+      render: text

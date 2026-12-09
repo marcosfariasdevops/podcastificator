@@ -1,0 +1,21 @@
+# Security
+
+podcastifiator runs a web UI on your computer that can rewrite your episodes, passes the filter chains of show formats to ffmpeg, and can install Ollama (with `sudo dnf` or Ollama's install script) and run its own `ollama serve`. A flaw in it can let a web page, another user of the machine or a shared format file read or change your files. Please report one privately.
+
+## Reporting a vulnerability
+
+Use GitHub's [private vulnerability reporting](https://github.com/marcosfariasdevops/podcastificator/security/advisories/new) (the repository's Security tab, "Report a vulnerability"). Do not open a public issue or pull request for it.
+
+Say what an attacker can do, on which commit, and how to reproduce it. The fix and the advisory are published together, and you are credited unless you ask not to be. Expect an answer within a week; this is a one-person project, so a fix takes as long as its size asks for, and the advisory says when one is out.
+
+These are in scope:
+- the web UI (`podcastifiator web` and `podcastifiator edit`): it listens on 127.0.0.1 only and refuses requests that name another host (DNS rebinding) or come from another origin. A way for a web page, or a process of another user, to read or change episodes, formats or `edit.md` through it;
+- paths: a project name, a file name, an upload or an `edit.md` that makes podcastifiator read, write or delete outside the episode's folder and `formats/`;
+- show formats and `episode.yaml`: a file that makes podcastifiator run a program, or makes ffmpeg read or write files beyond the episode's audio;
+- the local AI setup (`localai.py`): the setup doing more than install Ollama and pull the model, or the `ollama serve` it starts answering beyond localhost.
+
+A flaw in ffmpeg, faster-whisper or Ollama goes to that project.
+
+## Supported versions
+
+The project is before 1.0 and has no releases: fixes go to `dev` and then `main`. Only the latest `main` gets security fixes.
