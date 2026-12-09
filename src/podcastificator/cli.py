@@ -21,7 +21,7 @@ con = Console()
 
 def _version(value: bool):
     if value:
-        con.print(f"podcastifiator {version('podcastifiator')}", highlight=False)
+        con.print(f"podcastificator {version('podcastificator')}", highlight=False)
         raise typer.Exit()
 
 
@@ -46,7 +46,7 @@ def _warn(msgs):
 
 @app.command()
 def formats():
-    """List the show formats (~/.config/podcastifiator/formats, or $PODCASTIFIATOR_FORMATS)."""
+    """List the show formats (~/.config/podcastificator/formats, or $PODCASTIFICATOR_FORMATS)."""
     for f in sorted(formats_dir().glob("*.yaml")):
         fmt = load_format(f)
         con.print(f"[bold]{f.stem}[/]  {fmt.name}  max {fmt.max_duration}s")
@@ -56,7 +56,7 @@ def formats():
 def new(
     episode: Path = typer.Argument(..., help="Episode folder to create, e.g. episodes/bdc-2026-11-06"),
     sources: list[Path] = typer.Argument(..., help="Raw audio files or a folder of them"),
-    format: str = typer.Option(..., "--format", "-f", help="Format name (see podcastifiator formats)"),
+    format: str = typer.Option(..., "--format", "-f", help="Format name (see podcastificator formats)"),
     title: str = typer.Option(None, help="Episode title"),
     dry_run: bool = typer.Option(False, "--dry-run", help="Only show the order and names new would use"),
 ):
@@ -75,7 +75,7 @@ def new(
         for c in clips:
             con.print(f"  {c.id:>6}  {c.speaker:<8} {c.src.name}")
     _warn(ep.auto.warnings + warnings)
-    con.print(f"next: [bold]podcastifiator prepare {episode}[/]")
+    con.print(f"next: [bold]podcastificator prepare {episode}[/]")
 
 
 def _show_order(auto):
@@ -94,8 +94,8 @@ def prepare(
     ep = Episode.open(episode)
     notes = ep.prepare(log=lambda m: con.print(f"[dim]{m}[/]"), rebuild=rebuild, reset_edit=reset_edit)
     _warn(notes)
-    con.print(f"edit [bold]{ep.edit_md}[/] (or [bold]podcastifiator edit {episode}[/]), then: "
-              f"[bold]podcastifiator render {episode}[/]")
+    con.print(f"edit [bold]{ep.edit_md}[/] (or [bold]podcastificator edit {episode}[/]), then: "
+              f"[bold]podcastificator render {episode}[/]")
 
 
 @app.command()
@@ -119,7 +119,7 @@ def edit(
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
-        con.print(f"stopped. next: [bold]podcastifiator render {episode}[/]")
+        con.print(f"stopped. next: [bold]podcastificator render {episode}[/]")
 
 
 @app.command()
@@ -238,9 +238,9 @@ def split(
     written = ep.split(sp)
     con.print(f"[green]wrote {len(written)} pieces; {source.src.name} is kept in {ep.raw / 'original'}[/]")
     if ep.edit_md.exists():
-        con.print(f"next: [bold]podcastifiator prepare --reset-edit {episode}[/] (edit.md still lists the old clip)")
+        con.print(f"next: [bold]podcastificator prepare --reset-edit {episode}[/] (edit.md still lists the old clip)")
     else:
-        con.print(f"next: [bold]podcastifiator prepare {episode}[/]")
+        con.print(f"next: [bold]podcastificator prepare {episode}[/]")
 
 
 def _exit_on_signals():

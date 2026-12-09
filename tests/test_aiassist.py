@@ -1,8 +1,8 @@
 import pytest
 
-from podcastifiator import aiassist
-from podcastifiator.aiassist import Cut
-from podcastifiator.contentorder import Unavailable
+from podcastificator import aiassist
+from podcastificator.aiassist import Cut
+from podcastificator.contentorder import Unavailable
 from test_editing import words
 
 

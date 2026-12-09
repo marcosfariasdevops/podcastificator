@@ -5,11 +5,11 @@ import pytest
 import yaml
 from typer.testing import CliRunner
 
-from podcastifiator import audio  # noqa: F401  (puts the bundled ffmpeg on PATH)
-from podcastifiator import cli
-from podcastifiator.clips import discover
-from podcastifiator.config import BUNDLED_FORMATS, load_format
-from podcastifiator.episode import Episode
+from podcastificator import audio  # noqa: F401  (puts the bundled ffmpeg on PATH)
+from podcastificator import cli
+from podcastificator.clips import discover
+from podcastificator.config import BUNDLED_FORMATS, load_format
+from podcastificator.episode import Episode
 
 BDC = str(BUNDLED_FORMATS / "bom-dia-cuite.yaml")
 
@@ -130,7 +130,7 @@ def test_cli_prints_expected_errors_as_one_line(tmp_path, monkeypatch, capsys):
     src.mkdir()
     mp3(src / "001_Host.mp3")
     Episode.create(tmp_path / "ep", BDC, [src], None)
-    monkeypatch.setattr("sys.argv", ["podcastifiator", "new", str(tmp_path / "ep"), str(src), "-f", BDC])
+    monkeypatch.setattr("sys.argv", ["podcastificator", "new", str(tmp_path / "ep"), str(src), "-f", BDC])
     with pytest.raises(SystemExit) as e:
         cli.main()
     assert e.value.code == 1 and "already an episode" in capsys.readouterr().out

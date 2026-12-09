@@ -1,4 +1,4 @@
-"""podcastifiator runs its own `ollama serve` and stops it when it quits or exits. Uses a fake `ollama` on PATH,
+"""podcastificator runs its own `ollama serve` and stops it when it quits or exits. Uses a fake `ollama` on PATH,
 and the real one when it is installed."""
 
 import json
@@ -14,8 +14,8 @@ from pathlib import Path
 
 import pytest
 
-from podcastifiator import contentorder, localai
-from podcastifiator.webui import Workspace, server
+from podcastificator import contentorder, localai
+from podcastificator.webui import Workspace, server
 
 REAL_SERVE, REAL_UNAVAILABLE = localai.serve, contentorder.llm_unavailable   # conftest stubs them per test
 
@@ -30,7 +30,7 @@ http.server.HTTPServer((host, int(port)), H).serve_forever()
 """
 
 CHILD = """import sys, time
-from podcastifiator import cli, localai
+from podcastificator import cli, localai
 cli._exit_on_signals()
 assert localai.ensure(lambda m: None) != localai.NOT_RUNNING
 print(localai.PROC.pid, flush=True)
@@ -50,7 +50,7 @@ def _gone(pid: int) -> bool:
 
 @pytest.fixture(params=["fake", "real"])
 def env(request, tmp_path):
-    e = {k: v for k, v in os.environ.items() if k not in ("PODCASTIFIATOR_OLLAMA", "OLLAMA_MODELS")}
+    e = {k: v for k, v in os.environ.items() if k not in ("PODCASTIFICATOR_OLLAMA", "OLLAMA_MODELS")}
     e["HOME"] = str(tmp_path)   # ours picks a free port itself
     if request.param == "fake":
         (tmp_path / "ollama").write_text(FAKE)
@@ -62,14 +62,14 @@ def env(request, tmp_path):
 
 
 @pytest.mark.parametrize("how", ["exit", "SIGTERM", "SIGHUP"])
-def test_own_ollama_stops_when_podcastifiator_ends(env, how):
+def test_own_ollama_stops_when_podcastificator_ends(env, how):
     p = subprocess.Popen([sys.executable, "-c", CHILD, "exit" if how == "exit" else "wait"], env=env,
                          stdout=subprocess.PIPE, text=True)
     pid = int(p.stdout.readline())
     if how != "exit":
         p.send_signal(getattr(signal, how))
     p.wait(20)
-    assert _gone(pid), f"ollama serve {pid} still runs after podcastifiator ended ({how})"
+    assert _gone(pid), f"ollama serve {pid} still runs after podcastificator ended ({how})"
 
 
 def test_quit_stops_our_ollama(monkeypatch, env):

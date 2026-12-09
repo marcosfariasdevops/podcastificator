@@ -21,20 +21,20 @@ may edit); any CLI command.
 
 ## Files
 
-- `src/podcastifiator/aiassist.py`
-- `src/podcastifiator/episode.py`
-- `src/podcastifiator/webui.py`
-- `src/podcastifiator/webui.html`
+- `src/podcastificator/aiassist.py`
+- `src/podcastificator/episode.py`
+- `src/podcastificator/webui.py`
+- `src/podcastificator/webui.html`
 - `tests/test_aiassist.py`
 - `tests/test_webui.py`
 - `README.md`
 
 ## Steps
 
-Read first: `src/podcastifiator/aiassist.py` (`answer_json`, `lines`), `Editor._ai`, `Editor.state`, `Editor.retakes`
-and `_handler.do_POST` in `src/podcastifiator/webui.py`; `Episode.out`, `Episode.next_output` and `renders()` in
-`src/podcastifiator/episode.py` (renders only lists audio suffixes, so a `.md` in out/ is not a render); in
-`src/podcastifiator/webui.html` `steps`, `aiButton`, `aiOff`, `VERB`, `jobBody`, `jobDone`, `load`, the click handler.
+Read first: `src/podcastificator/aiassist.py` (`answer_json`, `lines`), `Editor._ai`, `Editor.state`, `Editor.retakes`
+and `_handler.do_POST` in `src/podcastificator/webui.py`; `Episode.out`, `Episode.next_output` and `renders()` in
+`src/podcastificator/episode.py` (renders only lists audio suffixes, so a `.md` in out/ is not a render); in
+`src/podcastificator/webui.html` `steps`, `aiButton`, `aiOff`, `VERB`, `jobBody`, `jobDone`, `load`, the click handler.
 `tests/conftest.py` has no local model: tests pass `ask`.
 
 1. **aiassist.py**
@@ -96,9 +96,9 @@ Commit after each step. Run `uv run pytest -q` before finishing.
 ```sh
 uv run pytest -q tests/test_aiassist.py tests/test_webui.py
 uv run pytest -q
-grep -q 'data-ai-text' src/podcastifiator/webui.html
-grep -q 'def episode_text' src/podcastifiator/aiassist.py
-grep -q 'notes_file' src/podcastifiator/episode.py
+grep -q 'data-ai-text' src/podcastificator/webui.html
+grep -q 'def episode_text' src/podcastificator/aiassist.py
+grep -q 'notes_file' src/podcastificator/episode.py
 ```
 
 ## Risks

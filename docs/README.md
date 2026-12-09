@@ -1,14 +1,14 @@
 # Documentation
 
-How podcastifiator works, step by step. The [README](../README.md) has the setup and a quick start.
+How podcastificator works, step by step. The [README](../README.md) has the setup and a quick start.
 
 | page | covers |
 |---|---|
 | [Making an episode](episodes.md) | the commands, the `prepare` cache, render versions, editing `edit.md` |
-| [The web UI](web-ui.md) | the projects page (`podcastifiator web`) and the editor (`podcastifiator edit`), local AI buttons |
+| [The web UI](web-ui.md) | the projects page (`podcastificator web`) and the editor (`podcastificator edit`), local AI buttons |
 | [Ordering and splitting clips](ordering.md) | files without numbers, one long file cut into pieces |
 | [Quality checks](quality.md) | the checks, auto fix, speed to fit, the score |
-| [Show formats](formats.md) | the YAML in `~/.config/podcastifiator/formats/` |
+| [Show formats](formats.md) | the YAML in `~/.config/podcastificator/formats/` |
 | [Code map](code-map.md) | which module does what |
 | [Releasing](releasing.md) | versions, the changelog and cutting a release |
 

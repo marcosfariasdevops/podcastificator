@@ -1,4 +1,4 @@
-"""`podcastifiator edit`: pick cuts in a web page instead of a text editor. `podcastifiator web`: every project in
+"""`podcastificator edit`: pick cuts in a web page instead of a text editor. `podcastificator web`: every project in
 the episodes folder on one page (projects.html), where a project is created, given its audio, prepared and exported,
 and opened in this editor.
 
@@ -271,7 +271,7 @@ class Editor:
                 self._reload()
             except Exception as e:
                 raise PrepareFailed(f"the pieces are in raw/, but preparing them failed: {e}. Run "
-                                    "`podcastifiator prepare`, then restart `podcastifiator edit`") from e
+                                    "`podcastificator prepare`, then restart `podcastificator edit`") from e
             ids = [p.clip_id for p in sp.pieces]
             dropped = sel.dropped - {clip_id} | (set(ids) if clip_id in sel.dropped else set())
             cut = {cid: v for cid, v in sel.cut.items() if cid != clip_id}
@@ -557,7 +557,7 @@ def output_file(out_dir: Path, name: str) -> Path | None:
 
 
 class Workspace:
-    """The episodes folder behind `podcastifiator web`: every project, creating one, adding its audio, and prepare
+    """The episodes folder behind `podcastificator web`: every project, creating one, adding its audio, and prepare
     and export as a background Job per project. Each project's Editor opens on first use, at /p/<name>/, and
     shares the project's lock, so a job started from either page waits for the other."""
 

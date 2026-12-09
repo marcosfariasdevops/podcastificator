@@ -6,12 +6,12 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from podcastifiator import audio, check, score
-from podcastifiator.clips import Clip
-from podcastifiator.config import CheckSettings
-from podcastifiator.cutlist import CutList, Piece
-from podcastifiator.prepared import PreparedClip
-from podcastifiator.transcribe import Word
+from podcastificator import audio, check, score
+from podcastificator.clips import Clip
+from podcastificator.config import CheckSettings
+from podcastificator.cutlist import CutList, Piece
+from podcastificator.prepared import PreparedClip
+from podcastificator.transcribe import Word
 
 SR = 8000
 SETTINGS = CheckSettings(silence_db=-50, silence_min=1.5, loudness_tolerance=1.0, clip_spread=3.0, lra_max=10,

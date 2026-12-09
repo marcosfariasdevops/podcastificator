@@ -3,13 +3,13 @@
 ## The command line
 
 ```bash
-uv run podcastifiator new episodes/bdc-2026-11-06 ~/Downloads/0*_* -f bom-dia-cuite \
+uv run podcastificator new episodes/bdc-2026-11-06 ~/Downloads/0*_* -f bom-dia-cuite \
     --title "Bom dia Cuité — Palmas Paraíba (06/11/2026)"
 # optional: add guest names to episodes/bdc-2026-11-06/episode.yaml → vocabulary: so Whisper spells them right
-uv run podcastifiator prepare episodes/bdc-2026-11-06     # enhance + transcribe + edit.md
+uv run podcastificator prepare episodes/bdc-2026-11-06     # enhance + transcribe + edit.md
 $EDITOR episodes/bdc-2026-11-06/edit.md                  # cut by deleting text
-uv run podcastifiator render episodes/bdc-2026-11-06      # → out/bdc-2026-11-06-v1.mp3, then -v2, ...; warns if over max duration
-uv run podcastifiator check episodes/bdc-2026-11-06       # re-run every quality check without rendering
+uv run podcastificator render episodes/bdc-2026-11-06      # → out/bdc-2026-11-06-v1.mp3, then -v2, ...; warns if over max duration
+uv run podcastificator check episodes/bdc-2026-11-06       # re-run every quality check without rendering
 ```
 
 `new` numbers and names clips that came without numbers, and `split` cuts one long file into pieces: see

@@ -21,18 +21,18 @@ Not in: changing `cutlist.fit` or the speed toggle; partial-line cuts; any CLI c
 
 ## Files
 
-- `src/podcastifiator/aiassist.py`
-- `src/podcastifiator/webui.py`
-- `src/podcastifiator/webui.html`
+- `src/podcastificator/aiassist.py`
+- `src/podcastificator/webui.py`
+- `src/podcastificator/webui.html`
 - `tests/test_aiassist.py`
 - `tests/test_webui.py`
 - `README.md`
 
 ## Steps
 
-Read first: `src/podcastifiator/aiassist.py` (`answer_json`, `lines`, `Cut`, `retakes`, made by 001.1),
-`Editor._ai`, `Editor.retakes` and `Editor.preview` in `src/podcastifiator/webui.py` (`preview(sel)["duration"]` with
-`speed=False` is the length as recorded), and in `src/podcastifiator/webui.html` `fitToggle`, `canFit`, `steps`,
+Read first: `src/podcastificator/aiassist.py` (`answer_json`, `lines`, `Cut`, `retakes`, made by 001.1),
+`Editor._ai`, `Editor.retakes` and `Editor.preview` in `src/podcastificator/webui.py` (`preview(sel)["duration"]` with
+`speed=False` is the length as recorded), and in `src/podcastificator/webui.html` `fitToggle`, `canFit`, `steps`,
 `aiButton`, `PROPS_TITLE`, `jobBody`, `jobDone`, the click handler. `tests/conftest.py` has no local model: tests pass `ask`.
 
 1. **`aiassist.fit_cuts(clips: list[tuple[str, list[Word], set[int]]], over: float, ask) -> tuple[list[Cut], float]`**
@@ -86,8 +86,8 @@ Commit after each step. Run `uv run pytest -q` before finishing.
 ```sh
 uv run pytest -q tests/test_aiassist.py tests/test_webui.py
 uv run pytest -q
-grep -q 'data-ai-fit' src/podcastifiator/webui.html
-grep -q 'def fit_cuts' src/podcastifiator/aiassist.py
+grep -q 'data-ai-fit' src/podcastificator/webui.html
+grep -q 'def fit_cuts' src/podcastificator/aiassist.py
 ```
 
 ## Risks

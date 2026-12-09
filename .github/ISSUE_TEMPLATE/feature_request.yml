@@ -1,5 +1,5 @@
 name: Feature request
-description: Something podcastifiator should do, or do differently.
+description: Something podcastificator should do, or do differently.
 labels: [enhancement]
 body:
   - type: textarea
@@ -13,7 +13,7 @@ body:
     id: idea
     attributes:
       label: What you would like
-      description: How podcastifiator could help, if you have an idea.
+      description: How podcastificator could help, if you have an idea.
   - type: textarea
     id: alternatives
     attributes:

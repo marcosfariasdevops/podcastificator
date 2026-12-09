@@ -11,8 +11,8 @@ import time
 from itertools import combinations
 from pathlib import Path
 
-from podcastifiator import contentorder
-from podcastifiator.episode import Episode
+from podcastificator import contentorder
+from podcastificator.episode import Episode
 
 
 def pairwise(got: list[str], truth: list[str]) -> float:

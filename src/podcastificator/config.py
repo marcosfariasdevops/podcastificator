@@ -46,9 +46,9 @@ CODECS = {
 
 # The formats shipped in the package, copied to FORMATS_DIR the first time it is used.
 BUNDLED_FORMATS = Path(__file__).with_name("formats")
-# The user's formats, where the web UI writes new ones: $PODCASTIFIATOR_FORMATS, or the XDG config dir.
-FORMATS_DIR = Path(os.environ.get("PODCASTIFIATOR_FORMATS")
-                   or Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "podcastifiator" / "formats")
+# The user's formats, where the web UI writes new ones: $PODCASTIFICATOR_FORMATS, or the XDG config dir.
+FORMATS_DIR = Path(os.environ.get("PODCASTIFICATOR_FORMATS")
+                   or Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "podcastificator" / "formats")
 
 
 def formats_dir() -> Path:

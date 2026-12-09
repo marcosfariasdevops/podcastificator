@@ -1,5 +1,5 @@
 [project]
-name = "podcastifiator"
+name = "podcastificator"
 version = "0.1.0"
 description = "Podcast production tooling: transcribe, cut, order and render episodes"
 readme = "README.md"
@@ -40,7 +40,7 @@ Changelog = "https://github.com/marcosfariasdevops/podcastificator/blob/main/CHA
 Issues = "https://github.com/marcosfariasdevops/podcastificator/issues"
 
 [project.scripts]
-podcastifiator = "podcastifiator:main"
+podcastificator = "podcastificator:main"
 
 [build-system]
 requires = ["uv_build>=0.13.7,<0.14.0"]

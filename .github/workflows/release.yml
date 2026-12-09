@@ -59,7 +59,7 @@ jobs:
     # why: PyPI's trusted publisher is bound to this workflow and environment
     environment:
       name: pypi
-      url: https://pypi.org/project/podcastifiator/
+      url: https://pypi.org/project/podcastificator/
     permissions:
       id-token: write
     steps:

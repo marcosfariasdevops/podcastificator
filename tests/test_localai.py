@@ -1,4 +1,4 @@
-from podcastifiator import localai
+from podcastificator import localai
 
 
 def _tty(monkeypatch, tmp_path, tty=True):
