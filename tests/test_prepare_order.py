@@ -3,7 +3,7 @@
 import yaml
 
 from podcastifiator import editdoc, autoorder, contentorder
-from podcastifiator.config import FORMATS_DIR
+from podcastifiator.config import BUNDLED_FORMATS
 from podcastifiator.episode import Episode
 from podcastifiator.transcribe import Word
 from test_prepared import tone

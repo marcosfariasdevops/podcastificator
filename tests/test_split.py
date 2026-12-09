@@ -7,11 +7,11 @@ from typer.testing import CliRunner
 
 from podcastifiator import audio, cli
 from podcastifiator.clips import Clip
-from podcastifiator.config import FORMATS_DIR
+from podcastifiator.config import BUNDLED_FORMATS
 from podcastifiator.episode import Episode
 from podcastifiator.split import cut_points, gaps, pauses, plan, sub_ids
 
-BDC = str(FORMATS_DIR / "bom-dia-cuite.yaml")
+BDC = str(BUNDLED_FORMATS / "bom-dia-cuite.yaml")
 SR = 16000
 
 

@@ -1,6 +1,6 @@
 import pytest
 
-from podcastifiator.config import FORMATS_DIR, FormatError, load_format
+from podcastifiator.config import BUNDLED_FORMATS, FormatError, load_format
 
 
 def write(tmp_path, text):
@@ -10,7 +10,7 @@ def write(tmp_path, text):
 
 
 def test_shipped_formats_load():
-    for f in FORMATS_DIR.glob("*.yaml"):
+    for f in BUNDLED_FORMATS.glob("*.yaml"):
         fmt = load_format(f)
         assert fmt.output.codec_args and fmt.chain_for("Anyone", lambda: {"snr": 60, "clipped": 0})
 
@@ -57,7 +57,7 @@ def test_conditional_steps_follow_the_raw_measurements(tmp_path):
 
 
 def test_shipped_format_treats_only_noisy_or_clipped_clips():
-    fmt = load_format(FORMATS_DIR / "bom-dia-cuite.yaml")
+    fmt = load_format(BUNDLED_FORMATS / "bom-dia-cuite.yaml")
     clean, noisy = fmt.chain_for("Host", lambda: {"snr": 50, "clipped": 2}), fmt.chain_for("Guest", lambda: {"snr": 26, "clipped": 9})
     assert not any(f.startswith(("afftdn", "adeclip")) for f in clean)
     assert any(f.startswith("afftdn") for f in noisy) and "adeclip" in noisy
@@ -65,7 +65,7 @@ def test_shipped_format_treats_only_noisy_or_clipped_clips():
 
 def test_shipped_format_has_speaker_rules():
     from podcastifiator.audio import Probe
-    fmt = load_format(FORMATS_DIR / "bom-dia-cuite.yaml")
+    fmt = load_format(BUNDLED_FORMATS / "bom-dia-cuite.yaml")
     assert fmt.guess_speaker(Probe("aac", "Core Media Audio", None)) == "Host"
     assert fmt.guess_speaker(Probe("mp3", None, None)) == "Guest"
 
@@ -73,6 +73,6 @@ def test_shipped_format_has_speaker_rules():
 def test_shipped_format_suggests_cutting_production_talk():
     from podcastifiator.autocut import suggest
     from podcastifiator.transcribe import Word
-    fmt = load_format(FORMATS_DIR / "bom-dia-cuite.yaml")
+    fmt = load_format(BUNDLED_FORMATS / "bom-dia-cuite.yaml")
     words = [Word(i * 0.4, i * 0.4 + 0.3, f" {t}", 0) for i, t in enumerate("vou começar o primeiro áudio agora bom dia".split())]
     assert suggest(words, list(fmt.edit.autocut_phrases), fmt.edit.edge_window) == {0, 1, 2, 3, 4, 5}

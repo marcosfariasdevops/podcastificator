@@ -17,13 +17,14 @@ raw/004_Guest.mp3 ─┘   suggest cuts ("vou começar o primeiro áudio agora")
 
 ## Setup
 
-The host needs [uv](https://docs.astral.sh/uv/); it brings Python 3.12 and a static ffmpeg.
+The host needs [uv](https://docs.astral.sh/uv/); it brings a Python podcastifiator runs on and a static ffmpeg.
 
 ```bash
-git clone https://github.com/marcosfariasdevops/podcastificator.git && cd podcastificator
-uv sync            # Python deps + a bundled static ffmpeg (no system install needed)
-sudo dnf install ollama   # optional local AI; the first run (or Settings in podcastifiator web) pulls the model into its own ollama serve on a free port, stopped on exit
+uv tool install podcastifiator   # or: pipx install podcastifiator
 ```
+
+To run the latest code instead, from a checkout: `git clone https://github.com/marcosfariasdevops/podcastificator.git`,
+`uv sync`, and `uv run podcastifiator …` in it.
 
 On the first interactive run, `podcastifiator` asks whether to use the local AI features and, on yes,
 installs Ollama (dnf, or the official script elsewhere), starts it and pulls `llama3.2:3b`. To run that setup again, open **Settings** in
@@ -31,19 +32,22 @@ installs Ollama (dnf, or the official script elsewhere), starts it and pulls `ll
 
 The first `prepare` downloads the Whisper model (~500 MB for `small`). Everything runs on CPU.
 
+Show formats live in `~/.config/podcastifiator/formats` (`$PODCASTIFIATOR_FORMATS` to move them), which starts with a
+copy of the bundled ones. `podcastifiator web` keeps episodes in `./episodes` when that folder exists, else in `~/Podcasts`.
+
 ## Quick start
 
 ```bash
-uv run podcastifiator web          # http://localhost:8765/ over episodes/: create, add audio, prepare, edit, export
+podcastifiator web          # http://localhost:8765/ over ~/Podcasts: create, add audio, prepare, edit, export
 ```
 
 Or from the command line:
 
 ```bash
-uv run podcastifiator new episodes/my-show-2026-11-06 ~/Downloads/0*_* -f bom-dia-cuite --title "My show"
-uv run podcastifiator prepare episodes/my-show-2026-11-06    # enhance + transcribe + edit.md
-$EDITOR episodes/my-show-2026-11-06/edit.md                 # cut by deleting text
-uv run podcastifiator render episodes/my-show-2026-11-06     # → out/my-show-2026-11-06-v1.mp3
+podcastifiator new ~/Podcasts/my-show-2026-11-06 ~/Downloads/0*_* -f bom-dia-cuite --title "My show"
+podcastifiator prepare ~/Podcasts/my-show-2026-11-06    # enhance + transcribe + edit.md
+$EDITOR ~/Podcasts/my-show-2026-11-06/edit.md           # cut by deleting text
+podcastifiator render ~/Podcasts/my-show-2026-11-06     # → out/my-show-2026-11-06-v1.mp3
 ```
 
 ## Documentation
@@ -54,7 +58,7 @@ and the [code map](docs/code-map.md).
 
 ## Status
 
-Before 1.0 and without releases: run it from a checkout of `main`. It is made for one show's workflow (Portuguese speech, WhatsApp audios), and the formats, commands and files still change. What is planned is in the [issues](https://github.com/marcosfariasdevops/podcastificator/issues).
+Before 1.0: releases are on [PyPI](https://pypi.org/project/podcastifiator/) and [GitHub](https://github.com/marcosfariasdevops/podcastificator/releases), with what changed in [CHANGELOG.md](CHANGELOG.md). It is made for one show's workflow (Portuguese speech, WhatsApp audios), and the formats, commands and files still change between minor versions. What is planned is in the [issues](https://github.com/marcosfariasdevops/podcastificator/issues).
 
 ## Contributing and security
 

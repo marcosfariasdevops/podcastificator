@@ -1,6 +1,6 @@
 # Show formats
 
-Each show is one YAML file in `formats/`. See `formats/bom-dia-cuite.yaml`. It sets the file-name pattern,
+Each show is one YAML file in `~/.config/podcastifiator/formats/` (or `$PODCASTIFIATOR_FORMATS`). The first run copies the bundled formats there, from `src/podcastifiator/formats/`; see `bom-dia-cuite.yaml`. It sets the file-name pattern,
 the per-speaker filter chains (plain ffmpeg filters; a step can apply only to clips whose raw recording is
 noisy or clipped, e.g. `{filter: afftdn, when: snr < 35}`), cut phrases, pause handling, max duration, output
 encoding and loudness, plus optional intro and outro music. To add a show, copy that file and change it.
