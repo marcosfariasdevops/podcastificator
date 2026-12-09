@@ -2,7 +2,7 @@
   "name": "python-deps",
   "buildsystem": "simple",
   "build-commands": [
-    "pip3 install --verbose --no-index --find-links=\"file://${PWD}\" --prefix=${FLATPAK_DEST} --no-build-isolation annotated-doc annotated-types anyio av bottle click ctranslate2 faster-whisper filelock flatbuffers fsspec h11 hf-xet httpcore2 httpx2 huggingface-hub idna markdown-it-py mdurl numpy onnxruntime packaging protobuf proxy-tools pydantic pydantic-core pygments pywebview pyyaml rich shellingham tokenizers tqdm truststore typer typing-extensions typing-inspection uv-build"
+    "pip3 install --verbose --no-index --find-links=\"file://${PWD}\" --prefix=${FLATPAK_DEST} --no-build-isolation --no-deps annotated-doc annotated-types anyio bottle click ctranslate2 faster-whisper filelock flatbuffers fsspec h11 hf-xet httpcore2 httpx2 huggingface-hub idna markdown-it-py mdurl numpy onnxruntime packaging protobuf proxy-tools pydantic pydantic-core pygments pywebview pyyaml rich shellingham tokenizers tqdm truststore typer typing-extensions typing-inspection uv-build"
   ],
   "sources": [
     {
@@ -19,11 +19,6 @@
       "type": "file",
       "url": "https://files.pythonhosted.org/packages/a9/16/7757fb84c819accc7d7e9af5291b261e4abb8627ee040f99e7d35ef2457a/anyio-4.16.0-py3-none-any.whl",
       "sha256": "c66ae634e0b8228396b801741beb3294326d4b6102f7bba4041c0dfb58c29026"
-    },
-    {
-      "type": "file",
-      "url": "https://files.pythonhosted.org/packages/e1/7f/9f1237feb894afa472ef834aa1fbfe4d6398f28dc7e86a1b418650204c36/av-19.0.2-cp312-abi3-manylinux_2_28_x86_64.whl",
-      "sha256": "9c1da7aad0fa6c13b4a5c1e7985be0d13f8526a96284573acaf3d55ead6d3fe8"
     },
     {
       "type": "file",
