@@ -6,6 +6,8 @@ import tomllib
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+import yaml
+
 from podcastificator import desktop
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -22,6 +24,12 @@ def test_the_metainfo_names_the_app_and_its_newest_release_is_the_package_versio
     assert root.find("launchable").text == f"{desktop.APP_ID}.desktop"
     version = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["version"]
     assert root.find("releases/release").get("version") == version
+
+
+def test_the_manifest_parses_and_every_build_command_is_a_string():
+    manifest = yaml.safe_load((PF / f"{desktop.APP_ID}.yml").read_text())
+    commands = [c for m in manifest["modules"] if isinstance(m, dict) for c in m.get("build-commands", [])]
+    assert commands and all(isinstance(c, str) for c in commands)
 
 
 def test_python_deps_pin_every_package_by_hash():
