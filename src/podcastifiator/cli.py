@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import signal
 import sys
+from importlib.metadata import version
 from pathlib import Path
 
 import typer
@@ -16,6 +17,20 @@ from .split import free_numbers, gaps, pauses, piece_count, plan, seconds, sub_i
 
 app = typer.Typer(no_args_is_help=True, add_completion=False, help="Raw clips in, edited podcast out.")
 con = Console()
+
+
+def _version(value: bool):
+    if value:
+        con.print(f"podcastifiator {version('podcastifiator')}", highlight=False)
+        raise typer.Exit()
+
+
+@app.callback()
+def _root(
+    show_version: bool = typer.Option(False, "--version", callback=_version, is_eager=True,
+                                      help="Print the version and exit."),
+):
+    """Raw clips in, edited podcast out."""
 
 
 def _warn(msgs):
@@ -230,7 +245,8 @@ def _exit_on_signals():
 def main():
     """Expected failures (a stale clip, a broken edit.md or format, a file in the way) print one red line."""
     _exit_on_signals()
-    localai.first_run(typer.confirm, con.print)
+    if "--version" not in sys.argv[1:]:
+        localai.first_run(typer.confirm, con.print)
     try:
         app()
     except (ValueError, FileNotFoundError, FileExistsError, StaleClip) as e:
