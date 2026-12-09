@@ -9,6 +9,7 @@ formats, commands and files.
 ### Added
 
 - Releases go to PyPI: `uv tool install podcastificator`.
+- `podcastificator app` opens the web UI in its own window (pywebview, from `podcastificator[app]`) and stops the server when it closes; `podcastificator app --install` adds it to the app launcher.
 - The web UI installs as an app (PWA) from Chrome, Chromium or Edge, with its own icon and window, and a page that says how to start the server when it is not running.
 
 ### Changed
