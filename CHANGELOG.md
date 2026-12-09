@@ -1,0 +1,24 @@
+# Changelog
+
+What changed in each release. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
+and the versions follow [Semantic Versioning](https://semver.org/); before 1.0 a minor version can break
+formats, commands and files.
+
+## [Unreleased]
+
+## [0.1.0] - 2026-12-09
+
+The first release: what the project does before it had releases.
+
+### Added
+
+- `new`, `prepare`, `render` and `edit`: raw clips in, `edit.md` to cut by deleting text, a loudness-mastered MP3 out.
+- Audio enhancement with the show's ffmpeg chain and Whisper transcription with word timestamps, cached per clip.
+- Ordering of unnumbered WhatsApp audios, splitting one long answer into pieces, speed to fit a length.
+- Quality checks (dead air, cuts on speech, fillers, loudness), auto fix and a 0–100 score per render, with its waveform.
+- The web UI (`podcastifiator web`): projects by format, year and month, new projects and show formats, editing and export.
+- Optional local AI with its own Ollama: retakes, cuts to fit, order check, proper names and episode text.
+- `podcastifiator --version`.
+
+[Unreleased]: https://github.com/marcosfariasdevops/podcastificator/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/marcosfariasdevops/podcastificator/releases/tag/v0.1.0
