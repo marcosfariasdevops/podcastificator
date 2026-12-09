@@ -14,7 +14,7 @@ import numpy as np
 from .config import OutputSettings
 
 if not (shutil.which("ffmpeg") and shutil.which("ffprobe")):
-    # no system ffmpeg: download the static build. The Flatpak has its own and leaves static-ffmpeg out.
+    # no system ffmpeg: download the static build. The Flatpak uses its runtime's.
     import static_ffmpeg
     static_ffmpeg.add_paths(weak=True)
 

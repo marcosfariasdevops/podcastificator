@@ -25,7 +25,7 @@ PYTHON = (3, 14)          # org.gnome.Platform//51 (freedesktop-sdk 26.08): Pyth
 GLIBC = (2, 40)           # the runtime's glibc is newer; uv's newest manylinux target is 2_40
 ARCH = "x86_64"
 EXTRA = ["pywebview>=6.2"]   # the app window; the [app] extra pulls Qt instead
-LEFT_OUT = {"static-ffmpeg"}   # the manifest's ffmpeg module puts ffmpeg on PATH, so audio.py never imports it
+LEFT_OUT = {"static-ffmpeg"}   # the runtime has ffmpeg on PATH, so audio.py never imports it
 # The manifest installs packaging/flatpak/av_stub.py as av: faster-whisper only imports it, transcribe.py decodes
 STUBBED = {"av"}
 
