@@ -188,15 +188,15 @@ class Editor:
                       for cid, s in self.sources.items()},
         }
 
-    def preview(self, sel: Selection, speed: bool = False) -> dict:
-        """The edit.md this selection writes, and what `render` would make of it, with clips sped up to fit when
-        `speed`. natural is the length before any speed-up, which tells the page when to offer it; speeds holds
+    def preview(self, sel: Selection, speed: bool = False, target: float | None = None) -> dict:
+        """The edit.md this selection writes, and what `render` would make of it, with clips sped up to fit `target`
+        seconds (default max_duration) when `speed`. natural is the length before any speed-up, which tells the page when to offer it; speeds holds
         each sped-up clip's speed."""
         prov = {cid: v["text"] for cid, v in self.provenance().items()} or None
         text = editdoc.write_selection(self.title, sel, {cid: (self.speakers[cid], s.words) for cid, s in self.sources.items()},
                                        provenance=prov)
         cut = plan(text, self.sources, self.edit, intro=self.intro, outro=self.outro, max_duration=self.max_duration,
-                   max_speedup=self.edit.max_speedup if speed else 1.0)
+                   max_speedup=self.edit.max_speedup if speed else 1.0, target=target if speed else None)
         by_path = {s.path: cid for cid, s in self.sources.items()}
         per_clip, speeds = {cid: 0.0 for cid in self.sources}, {}
         for p in cut.pieces:
@@ -307,11 +307,11 @@ class Editor:
         threading.Thread(target=run, daemon=True).start()
         return job.dump()
 
-    def render(self, version: str, speed: bool = False) -> dict:
+    def render(self, version: str, speed: bool = False, target: float | None = None) -> dict:
         """Start rendering edit.md as saved into the next version in out/ (see Episode.render), clips sped up to
-        fit when `speed`. The page must save first: Conflict if edit.md changed since `version`."""
+        fit `target` seconds (default max_duration) when `speed`. The page must save first: Conflict if edit.md changed since `version`."""
         def work(log):
-            path, dur, notes, sc = self.episode.render(log=log, transcriber=self.transcriber, speed=speed)
+            path, dur, notes, sc = self.episode.render(log=log, transcriber=self.transcriber, speed=speed, target=target)
             return {"name": path.name, "duration": dur, "notes": notes, "score": sc}
         return self._start("render", work, version)
 
@@ -527,7 +527,7 @@ class Editor:
         if key not in self._timelines:
             kept = read_score(f) or {}
             cut = self.episode.played(cut_list(f).read_text(), kept.get("fixed", False), kept.get("max_speedup", 1.0),
-                                      self.transcriber)
+                                      self.transcriber, kept.get("target"))
             self._timelines[key] = [[round(a, 3), round(b, 3), cid, i] for a, b, cid, i in word_times(cut, self.sources)]
         return self._timelines[key]
 
@@ -700,10 +700,10 @@ class Workspace:
                                  if not w.startswith("edit.md already exists")]}
         return self._start(name, "prepare", work)
 
-    def export(self, name: str, speed: bool = False) -> dict:
+    def export(self, name: str, speed: bool = False, target: float | None = None) -> dict:
         """Render edit.md as saved into the next version in out/ (see Episode.render)."""
         def work(ep, log):
-            path, dur, notes, sc = ep.render(log=log, transcriber=self.transcriber, speed=speed)
+            path, dur, notes, sc = ep.render(log=log, transcriber=self.transcriber, speed=speed, target=target)
             return {"name": path.name, "duration": dur, "notes": notes, "score": sc}
         return self._start(name, "export", work)
 
@@ -773,6 +773,12 @@ def _place(order: list[str], source: str, ids: list[str], fill: bool) -> list[st
         below = [k for k, c in enumerate(out) if clip_key(c) < clip_key(cid)]
         out.insert(below[-1] + 1 if below else 0, cid)
     return out
+
+
+def _target(body: dict) -> float | None:
+    """The speed-to-fit target in seconds the page sent, if any."""
+    t = body.get("target")
+    return None if t in (None, "") else float(t)
 
 
 def _split_args(body: dict) -> dict:
@@ -919,7 +925,7 @@ def _handler(editor: Editor | None = None, ws: Workspace | None = None):
                     if m := re.fullmatch(r"/api/projects/([^/]+)/(audio|prepare|export)", path):
                         name = unquote(m[1])
                         return self._json(ws.add_uploads(name) if m[2] == "audio" else ws.prepare(name)
-                                          if m[2] == "prepare" else ws.export(name, bool(body.get("speed"))))
+                                          if m[2] == "prepare" else ws.export(name, bool(body.get("speed")), _target(body)))
                     m = re.fullmatch(r"/p/([^/]+)(/.*)", path)
                     if not m:
                         return self._json({"error": "not found"}, 404)
@@ -930,7 +936,7 @@ def _handler(editor: Editor | None = None, ws: Workspace | None = None):
                 if self.path == "/api/split":
                     return self._json(editor.split(version=body.get("version", ""), **_split_args(body)))
                 if self.path == "/api/render":
-                    return self._json(editor.render(str(body.get("version", "")), bool(body.get("speed"))))
+                    return self._json(editor.render(str(body.get("version", "")), bool(body.get("speed")), _target(body)))
                 if self.path == "/api/fix":
                     return self._json(editor.fix(str(body.get("name", ""))))
                 if self.path == "/api/check":
@@ -953,7 +959,7 @@ def _handler(editor: Editor | None = None, ws: Workspace | None = None):
                 if self.path == "/api/retakes":
                     return self._json(editor.retakes(sel))
                 if self.path == "/api/preview":
-                    return self._json(editor.preview(sel, bool(body.get("speed"))))
+                    return self._json(editor.preview(sel, bool(body.get("speed")), _target(body)))
                 if self.path == "/api/save":
                     return self._json({"version": editor.save(sel, body.get("version", "")), "savedAt": editor.saved_at()})
                 self._json({"error": "not found"}, 404)

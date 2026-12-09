@@ -45,6 +45,14 @@ def mmss(t: float) -> str:
     return f"{int(t // 60)}:{int(t % 60):02d}"
 
 
+def parse_mmss(text: str) -> float:
+    """Seconds in "12:10" (minutes:seconds), or in a plain number of seconds. Raises ValueError for anything else."""
+    m = re.fullmatch(r"\s*(?:(\d+):([0-5]?\d(?:\.\d+)?)|(\d+(?:\.\d+)?))\s*", text)
+    if not m:
+        raise ValueError(f"{text!r} is not a time like 12:10")
+    return int(m[1]) * 60 + float(m[2]) if m[1] is not None else float(m[3])
+
+
 def _comment_text(s: str) -> str:
     return s.replace("--", "-")  # a "--" in the text could end the HTML comment early
 

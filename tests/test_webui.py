@@ -616,3 +616,31 @@ def test_suggest_names_and_add_vocabulary(tmp_path):
         ed.add_vocabulary(["Y"])
     page = webui.PAGE.read_text()
     assert "data-ai-names" in page and "data-names-add" in page
+
+
+def test_preview_speeds_up_to_the_target_not_the_limit(editor):
+    import dataclasses
+    sel = Selection(["001", "002", "003"], set(), {"001": set(), "002": set(), "003": set()})
+    natural = editor.preview(sel)["duration"]
+    editor.max_duration, editor.edit = natural - 0.5, dataclasses.replace(EDIT, max_speedup=1.5)
+    to_limit = editor.preview(sel, speed=True)
+    aimed = editor.preview(sel, speed=True, target=natural - 1.0)
+    assert to_limit["duration"] == pytest.approx(natural - 0.5, abs=0.01)
+    assert aimed["duration"] == pytest.approx(natural - 1.0, abs=0.01)
+    assert editor.preview(sel, target=natural - 1.0)["duration"] == natural      # a target means nothing without speed
+    above = editor.preview(sel, speed=True, target=natural - 0.2)                  # above the limit, below the recorded length
+    assert natural - 0.5 < above["duration"] == pytest.approx(natural - 0.2, abs=0.01) and above["speeds"]
+    assert editor.preview(sel, speed=True, target=natural + 5)["duration"] == natural   # past it: no speed-up
+
+
+def test_render_and_fix_keep_the_speed_target(tmp_path):
+    import dataclasses
+    ep, ed = split_editor(tmp_path)
+    natural = ep.plan(ed.transcriber).duration
+    ep.fmt = dataclasses.replace(ep.fmt, max_duration=natural - 0.5, edit=dataclasses.replace(ep.fmt.edit, max_speedup=1.5))
+    ed.max_duration = ep.fmt.max_duration
+    j = finish(ed, ed.render(ed.state()["version"], speed=True, target=natural - 1.0))
+    assert j["error"] is None and ed.renders()[0]["score"]["target"] == pytest.approx(natural - 1.0)
+    assert j["result"]["duration"] < natural - 0.4                                    # sped up, not left at the natural length
+    j = finish(ed, ed.fix("ep-v1.mp3"))
+    assert j["error"] is None and {r["name"]: r["score"]["target"] for r in ed.renders()}["ep-v2.mp3"] == pytest.approx(natural - 1.0)

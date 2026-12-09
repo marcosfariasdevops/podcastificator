@@ -5,9 +5,10 @@
 A CutList is the ordered pieces of the finished episode (intro, kept spans of each clip, outro), the
 silence between them, the total duration, and every note the user should see about their edit.
 
-    fit(cut, max_duration, max_speedup) -> CutList
+    fit(cut, max_duration, max_speedup, target) -> CutList
 
-When the episode runs over max_duration, fit speeds up clips (tempo, not pitch) until it fits, slowest-paced
+When the episode runs over its goal (target when given, which may be above max_duration; else max_duration), fit speeds up
+clips (tempo, not pitch) until it fits, slowest-paced
 first: a clip's pace is the syllables it keeps per second, and the target pace rises until the episode fits, so a
 clip is sped up only as far as it is slower than that target, never past max_speedup. Brisk clips stay as recorded.
 Intro and outro are never sped up.
@@ -79,10 +80,10 @@ def syllables(text: str) -> int:
 
 def plan(edit_md: str, clips: dict[str, Source], edit: EditSettings, *, intro: Source | None = None,
          outro: Source | None = None, max_duration: float | None = None, fit_length: bool = True,
-         max_speedup: float = 1.0) -> CutList:
+         max_speedup: float = 1.0, target: float | None = None) -> CutList:
     """clips: clip id -> its enhanced audio and transcript. Raises ValueError for a section naming no clip.
-    With fit_length, the result is fitted to max_duration with clips sped up to max_speedup times (see fit; 1, the
-    default, only notes how far over it is); without, the caller fits it later (after auto fix, which changes the length)."""
+    With fit_length, the result is fitted to target (default max_duration) with clips sped up to max_speedup times
+    (see fit; 1, the default, only notes how far over it is); without, the caller fits it later (after auto fix, which changes the length)."""
     edits, notes = editdoc.read(edit_md, {cid: s.words for cid, s in clips.items()})
     notes += [n for e in edits for n in e.notes]
     pieces = [Piece(intro.path, ((0.0, intro.duration),))] if intro else []
@@ -94,16 +95,21 @@ def plan(edit_md: str, clips: dict[str, Source], edit: EditSettings, *, intro: S
     if outro:
         pieces.append(Piece(outro.path, ((0.0, outro.duration),)))
     cut = CutList(tuple(pieces), edit.gap, tuple(notes))
-    return fit(cut, max_duration, max_speedup) if fit_length else cut
+    return fit(cut, max_duration, max_speedup, target) if fit_length else cut
 
 
-def fit(cut: CutList, max_duration: float | None, max_speedup: float = 1.0) -> CutList:
-    """`cut` with each clip's speed set so the episode fits max_duration, slowest pace first (see the module doc),
-    plus a note naming the clips sped up, or one saying how far over it still is. Speeds already set are redone."""
+def fit(cut: CutList, max_duration: float | None, max_speedup: float = 1.0, target: float | None = None) -> CutList:
+    """`cut` with each clip's speed set so the episode fits its goal, slowest pace first (see the module doc), plus
+    a note naming the clips sped up, or one saying how far over it still is. Speeds already set are redone.
+    The goal is `target` seconds when given (ValueError if it is not positive; it may be above max_duration, and one at or past the
+    natural length changes nothing), else max_duration."""
+    if target is not None and target <= 0:
+        raise ValueError(f"the target must be above 0, got {target}")
+    goal = target or max_duration
     pieces = [replace(p, speed=1.0) for p in cut.pieces]
-    over = lambda ps: CutList(tuple(ps), cut.gap, ()).duration - max_duration  # noqa: E731
+    over = lambda ps: CutList(tuple(ps), cut.gap, ()).duration - goal  # noqa: E731
     notes = list(cut.notes)
-    if not max_duration or over(pieces) <= 0:
+    if not goal or over(pieces) <= 0:
         return CutList(tuple(pieces), cut.gap, tuple(notes))
     speech = [k for k, p in enumerate(pieces) if p.syllables and p.length]
     if max_speedup > 1 and speech:
@@ -125,10 +131,13 @@ def fit(cut: CutList, max_duration: float | None, max_speedup: float = 1.0) -> C
             notes.append("sped up to fit max duration, slowest first: "
                          + ", ".join(f"{p.source.stem} ×{p.speed:.2f}" for p in fast))
     d = CutList(tuple(pieces), cut.gap, ()).duration
-    if d > max_duration + 0.05:
+    if d > goal + 0.05:
         even = f" even at ×{max_speedup:g}" if max_speedup > 1 and speech else ""
-        notes.append(f"OVER max duration by {d - max_duration:.0f}s{even} "
-                     f"({d / 60:.1f} min > {max_duration / 60:.0f} min)")
+        if target:
+            notes.append(f"OVER target {editdoc.mmss(target)} by {d - target:.0f}s{even}")
+        else:
+            notes.append(f"OVER max duration by {d - max_duration:.0f}s{even} "
+                         f"({d / 60:.1f} min > {max_duration / 60:.0f} min)")
     return CutList(tuple(pieces), cut.gap, tuple(notes))
 
 
