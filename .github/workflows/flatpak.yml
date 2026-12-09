@@ -31,6 +31,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+      # The image ships the runtimes in /var/lib/flatpak on the container's overlayfs; flatpak-builder updates them,
+      # which renames directories from the image layer and fails with EXDEV ("Invalid cross-device link") where the
+      # host's overlay module has redirect_dir off (some runners). There, move the installation to the runner's disk.
+      - name: Move the flatpak installation off overlayfs
+        run: |
+          if [ "$(cat /sys/module/overlay/parameters/redirect_dir 2>/dev/null)" = Y ]; then
+            echo "overlay redirect_dir is on: nothing to do"
+            exit 0
+          fi
+          cp -a /var/lib/flatpak "$RUNNER_TEMP/flatpak-system"
+          mount --bind "$RUNNER_TEMP/flatpak-system" /var/lib/flatpak
       - uses: flatpak/flatpak-github-actions/flatpak-builder@79327416609af08178ad73b352877e51450790b3 # v6.8
         with:
           bundle: podcastificator.flatpak
