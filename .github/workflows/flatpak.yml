@@ -19,6 +19,11 @@ on:
 
 permissions: {}
 
+# why: a newer push of a pull request makes its running build stale
+concurrency:
+  group: flatpak-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   flatpak:
     runs-on: ubuntu-24.04
@@ -46,7 +51,9 @@ jobs:
         with:
           bundle: podcastificator.flatpak
           manifest-path: packaging/flatpak/io.github.marcosfariasdevops.Podcastificator.yml
-          cache-key: flatpak-builder-${{ hashFiles('packaging/flatpak/**') }}
+          # why: saving the 500 MiB build cache took ~5 min and no run ever restored it (a pull request's cache
+          # is scoped to its ref, which no later run shares); building from scratch takes ~1.5 min
+          cache: false
           upload-artifact: false
       - name: Smoke test
         run: |
