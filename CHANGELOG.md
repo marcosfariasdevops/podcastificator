@@ -6,6 +6,10 @@ formats, commands and files.
 
 ## [Unreleased]
 
+### Changed
+
+- The Flatpak is less than half the size (821 MB → 298 MB installed): it uses the GNOME runtime's ffmpeg instead of a prebuilt one, and leaves out PyAV, which faster-whisper imports but podcastificator never calls.
+
 ## [0.2.0] - 2026-12-09
 
 ### Added
