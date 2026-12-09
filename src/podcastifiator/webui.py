@@ -34,7 +34,7 @@ from urllib.parse import quote, unquote
 
 import yaml
 
-from . import aiassist, audio, autocut, autoorder, config, contentorder, editdoc, localai, split
+from . import aiassist, audio, autocut, autoorder, config, contentorder, editdoc, localai, split, waveform
 from .clips import AUDIO_EXT, clip_key
 from .episode import Episode, cut_list, read_score, renders
 from .config import EditSettings, Format, load_format
@@ -534,6 +534,17 @@ class Editor:
     def output_file(self, name: str) -> Path | None:
         return output_file(self.out_dir, name) if self.out_dir else None
 
+    def waveform(self, name: str) -> dict:
+        """The waveform and long silences of render `name` (see waveform.peaks). Raises LookupError if it is not a
+        render, ValueError if ffmpeg cannot read it."""
+        f = next((f for f in renders(self.out_dir) if f.name == name) if self.out_dir else (), None)
+        if not f:
+            raise LookupError(f"{name} is not a render")
+        try:
+            return waveform.peaks(f)
+        except (RuntimeError, OSError) as e:
+            raise ValueError(f"cannot read {name}: {e}") from None
+
 
 def output_file(out_dir: Path, name: str) -> Path | None:
     """A file a page may fetch from out_dir: a listed render or its cut list, nothing else."""
@@ -854,10 +865,10 @@ def _handler(editor: Editor | None = None, ws: Workspace | None = None):
                 return self._json(editor.job.dump() if editor.job else None)
             if path.startswith("/audio/") and (src := editor.sources.get(path[len("/audio/"):])):
                 return self._file(src.path, "audio/wav")
-            if m := re.fullmatch(r"/api/(cuts|timeline)/(.+)", path):
+            if m := re.fullmatch(r"/api/(cuts|timeline|waveform)/(.+)", path):
                 try:
                     name = unquote(m[2])
-                    return self._json(editor.cuts_of(name) if m[1] == "cuts" else editor.timeline(name))
+                    return self._json({"cuts": editor.cuts_of, "timeline": editor.timeline, "waveform": editor.waveform}[m[1]](name))
                 except LookupError as e:
                     return self._json({"error": str(e)}, 404)
                 except ValueError as e:
