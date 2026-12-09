@@ -57,3 +57,9 @@ def test_the_cli_installs_under_xdg_data_home(tmp_path, monkeypatch):
     r = CliRunner().invoke(cli.app, ["app", "--install"])
     assert r.exit_code == 0, r.output
     assert (tmp_path / "applications" / f"{desktop.APP_ID}.desktop").exists()
+
+
+def test_the_flatpak_does_not_install_a_second_launcher_entry(tmp_path, monkeypatch):
+    monkeypatch.setenv("FLATPAK_ID", desktop.APP_ID)
+    with pytest.raises(ValueError, match="Flatpak"):
+        desktop.install(tmp_path)

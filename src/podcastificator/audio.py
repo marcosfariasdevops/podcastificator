@@ -3,17 +3,20 @@
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
 import numpy as np
-import static_ffmpeg
 
 from .config import OutputSettings
 
-static_ffmpeg.add_paths(weak=True)  # use system ffmpeg if present, else the bundled static build
+if not (shutil.which("ffmpeg") and shutil.which("ffprobe")):
+    # no system ffmpeg: download the static build. The Flatpak has its own and leaves static-ffmpeg out.
+    import static_ffmpeg
+    static_ffmpeg.add_paths(weak=True)
 
 SR = 44100  # internal working rate
 

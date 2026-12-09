@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Podcastificator
+Comment=Raw clips in, edited podcast out
+Exec=podcastificator app
+Icon=io.github.marcosfariasdevops.Podcastificator
+Terminal=false
+Categories=AudioVideo;Audio;AudioVideoEditing;
+Keywords=podcast;audio;transcription;editing;
+StartupWMClass=io.github.marcosfariasdevops.Podcastificator

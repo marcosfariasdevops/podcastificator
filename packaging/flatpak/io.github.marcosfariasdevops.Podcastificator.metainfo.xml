@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.marcosfariasdevops.Podcastificator</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>Podcastificator</name>
+  <summary>Raw clips in, edited podcast out</summary>
+  <developer id="io.github.marcosfariasdevops">
+    <name>Marcos Farias</name>
+  </developer>
+  <description>
+    <p>
+      Podcastificator turns the raw audio clips of an episode into a finished podcast. It cleans up the audio,
+      transcribes it with Whisper, suggests cuts, and lets you edit the episode by striking words in its transcript.
+    </p>
+    <ul>
+      <li>Create a project per episode and add its clips</li>
+      <li>Cut by text: strike words, drop or reorder clips, and listen as edited</li>
+      <li>Export to MP3, M4A or WAV at the show's loudness, with a quality score</li>
+      <li>Optional local AI with Ollama: retakes, names and episode text, all on your computer</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">io.github.marcosfariasdevops.Podcastificator.desktop</launchable>
+  <url type="homepage">https://github.com/marcosfariasdevops/podcastificator</url>
+  <url type="bugtracker">https://github.com/marcosfariasdevops/podcastificator/issues</url>
+  <url type="vcs-browser">https://github.com/marcosfariasdevops/podcastificator</url>
+  <categories>
+    <category>AudioVideo</category>
+    <category>Audio</category>
+  </categories>
+  <content_rating type="oars-1.1"/>
+  <requires>
+    <display_length compare="ge">720</display_length>
+  </requires>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+  <releases>
+    <release version="0.1.0" date="2026-12-09"/>
+  </releases>
+</component>

@@ -23,6 +23,9 @@ The host needs [uv](https://docs.astral.sh/uv/); it brings a Python podcastifica
 uv tool install podcastificator   # or: pipx install podcastificator
 ```
 
+Or the app as a Flatpak: download `podcastificator.flatpak` from a release and `flatpak install --user podcastificator.flatpak`
+([details](docs/flatpak.md)).
+
 To run the latest code instead, from a checkout: `git clone https://github.com/marcosfariasdevops/podcastificator.git`,
 `uv sync`, and `uv run podcastificator …` in it.
 

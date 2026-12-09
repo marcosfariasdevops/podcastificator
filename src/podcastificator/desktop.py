@@ -76,6 +76,8 @@ def desktop_entry(command: str) -> str:
 
 def install(data_home: Path | None = None, command: str | None = None) -> list[Path]:
     """Add the app to the user's launcher: a .desktop entry and the icon, under $XDG_DATA_HOME."""
+    if os.environ.get("FLATPAK_ID"):
+        raise ValueError("the Flatpak adds Podcastificator to the launcher itself")
     data = data_home or _data_home()
     entry = data / "applications" / f"{APP_ID}.desktop"
     icon = data / "icons/hicolor/scalable/apps" / f"{APP_ID}.svg"

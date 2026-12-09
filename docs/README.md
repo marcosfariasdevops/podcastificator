@@ -10,6 +10,7 @@ How podcastificator works, step by step. The [README](../README.md) has the setu
 | [Quality checks](quality.md) | the checks, auto fix, speed to fit, the score |
 | [Show formats](formats.md) | the YAML in `~/.config/podcastificator/formats/` |
 | [Code map](code-map.md) | which module does what |
+| [Flatpak](flatpak.md) | the package, what is in it, its permissions and its CI build |
 | [Releasing](releasing.md) | versions, the changelog and cutting a release |
 
 [features/](features/) holds the plans of features built in batches.
