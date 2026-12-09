@@ -68,6 +68,7 @@ jobs:
             flatpak install --user -y --noninteractive build io.github.marcosfariasdevops.Podcastificator
           fi
           run() { flatpak run --command="$1" io.github.marcosfariasdevops.Podcastificator "${@:2}"; }
+          flatpak info --user io.github.marcosfariasdevops.Podcastificator | grep -i installed
           run podcastificator --version
           run sh -c 'command -v ffmpeg ffprobe' | tee /dev/stderr | grep -qx /app/bin/ffprobe
           run ffmpeg -hide_banner -encoders | grep -q libmp3lame
@@ -75,7 +76,7 @@ jobs:
           # bundled ffmpeg makes and podcastificator decodes itself (faster-whisper never decodes, so PyAV is unused)
           run sh -c 'ffmpeg -v error -f lavfi -i "sine=frequency=220:duration=3" -ac 1 "$XDG_CACHE_HOME/smoke.wav"'
           run python3 -c "import os; from pathlib import Path; from podcastificator.transcribe import Whisper; words = Whisper('pt', 'tiny', 'int8')(Path(os.environ['XDG_CACHE_HOME'], 'smoke.wav'), None); print('transcribed', len(words), 'words')"
-          run python3 -c "import gi; gi.require_version('Gtk', '3.0'); gi.require_version('WebKit2', '4.1'); from gi.repository import WebKit2; import webview, faster_whisper, ctranslate2, onnxruntime; from compression import zstd; print('imports ok')"
+          run python3 -c "import gi; gi.require_version('Gtk', '3.0'); gi.require_version('WebKit2', '4.1'); from gi.repository import WebKit2; import webview, faster_whisper, ctranslate2, onnxruntime; from compression import zstd; import av; assert not hasattr(av, 'open'), 'PyAV is back: the av stub was meant to replace it'; print('imports ok')"
         shell: bash
       - if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
