@@ -14,7 +14,7 @@ anywhere in a clip. The answer comes back as **proposals**: highlighted lines in
 writes it to edit.md as usual.
 
 This plan also builds the pieces the later plans in this batch reuse, so build them generically:
-- `src/podcastifiator/aiassist.py`: a new module for every local-model suggestion on an edit (later: fit cuts,
+- `src/podcastificator/aiassist.py`: a new module for every local-model suggestion on an edit (later: fit cuts,
   episode text, vocabulary names). Pure apart from the injectable `ask(prompt) -> str` seam, like `contentorder.llm`.
 - `Editor._ai(kind, work, ask)` in webui.py: starts a model job, failing with a setup hint when there is no model.
 - In webui.html: `aiButton()` / `aiOff()` helpers and the shared proposed-cut panel (`S.props`, `propsPanel()`,
@@ -28,18 +28,18 @@ line) proposals; saving proposals across page reloads (they live in the page unt
 
 ## Files
 
-- `src/podcastifiator/aiassist.py` (new)
-- `src/podcastifiator/webui.py`
-- `src/podcastifiator/webui.html`
+- `src/podcastificator/aiassist.py` (new)
+- `src/podcastificator/webui.py`
+- `src/podcastificator/webui.html`
 - `tests/test_aiassist.py` (new)
 - `tests/test_webui.py`
 - `README.md`
 
 ## Steps
 
-Read first: `src/podcastifiator/contentorder.py` (`Unavailable`, `llm_unavailable`, `_ollama_ask`, the `llm()` prompt
-and parse pattern), `src/podcastifiator/webui.py` (`Editor._start`, `Editor.check_order`, `_load`, `_handler.do_POST`),
-`src/podcastifiator/webui.html` (`sortSelect`, `steps`, `jobBody`, `jobDone`, `VERB`, `startJob`, `body()`, `change()`,
+Read first: `src/podcastificator/contentorder.py` (`Unavailable`, `llm_unavailable`, `_ollama_ask`, the `llm()` prompt
+and parse pattern), `src/podcastificator/webui.py` (`Editor._start`, `Editor.check_order`, `_load`, `_handler.do_POST`),
+`src/podcastificator/webui.html` (`sortSelect`, `steps`, `jobBody`, `jobDone`, `VERB`, `startJob`, `body()`, `change()`,
 the click handler near the end, `load()`), `tests/conftest.py` (autouse `no_local_model`: `llm_unavailable` always
 returns "ollama not running (ollama serve)", so tests must pass `ask`).
 
@@ -141,8 +141,8 @@ Commit after each step. Run `uv run pytest -q` before finishing.
 ```sh
 uv run pytest -q tests/test_aiassist.py tests/test_webui.py
 uv run pytest -q
-grep -q 'data-ai-retakes' src/podcastifiator/webui.html
-grep -q 'function acceptProps' src/podcastifiator/webui.html
+grep -q 'data-ai-retakes' src/podcastificator/webui.html
+grep -q 'function acceptProps' src/podcastificator/webui.html
 grep -q 'aiassist.py' README.md
 ```
 

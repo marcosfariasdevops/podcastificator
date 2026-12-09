@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from podcastifiator import cli, config
+from podcastificator import cli, config
 
 
 def test_formats_dir_starts_with_a_copy_of_the_bundled_formats():

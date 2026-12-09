@@ -8,12 +8,13 @@ formats, commands and files.
 
 ### Added
 
-- Releases go to PyPI: `uv tool install podcastifiator`.
+- Releases go to PyPI: `uv tool install podcastificator`.
 
 ### Changed
 
-- Show formats live in `~/.config/podcastifiator/formats` (or `$PODCASTIFIATOR_FORMATS`), seeded from the bundled ones; the web UI writes new formats there instead of the checkout's `formats/`.
-- `podcastifiator web` keeps episodes in `./episodes` when it exists, else in `~/Podcasts`.
+- Renamed from `podcastifiator` to `podcastificator`, the project's name: the package (`uv tool install podcastificator`), the `podcastificator` command, `~/.config/podcastificator/` and the `PODCASTIFICATOR_*` environment variables.
+- Show formats live in `~/.config/podcastificator/formats` (or `$PODCASTIFICATOR_FORMATS`), seeded from the bundled ones; the web UI writes new formats there instead of the checkout's `formats/`.
+- `podcastificator web` keeps episodes in `./episodes` when it exists, else in `~/Podcasts`.
 - Python 3.12 to 3.14: faster-whisper's onnxruntime has no 3.15 wheels yet.
 
 ## [0.1.0] - 2026-12-09

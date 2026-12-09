@@ -56,7 +56,7 @@ class Episode:
     def create(cls, root: Path, fmt_name: str | Path, sources: list[Path], title: str | None,
                probe=audio.probe) -> "Episode":
         if (root / "episode.yaml").exists():
-            raise FileExistsError(f"{root} is already an episode; add files with `podcastifiator web` or copy them "
+            raise FileExistsError(f"{root} is already an episode; add files with `podcastificator web` or copy them "
                                   f"into {root / 'raw'} by hand")
         fmt = load_format(fmt_name)
         ep = cls(root, {"format": fmt.path.stem, "title": title or f"{fmt.name} — {root.name}", "vocabulary": ""}, fmt)
@@ -184,7 +184,7 @@ class Episode:
                 rows.sort(key=lambda r: order.index(r[0]) if r[0] in order else len(order))
                 label = autoorder.METHOD_LABELS[method]
                 note = (f"Section order guessed from content ({label}); "
-                        "check it, or pick another order under Sorting in `podcastifiator edit`.")
+                        "check it, or pick another order under Sorting in `podcastificator edit`.")
                 self.meta["auto_order"] = auto.to_yaml()
                 self.save_meta()
                 warnings.append(f"edit.md sections ordered by {label}, check the order")

@@ -2,8 +2,8 @@
 
 import os
 
-from podcastifiator.config import BUNDLED_FORMATS, load_format
-from podcastifiator.episode import Episode, cut_list, read_score, renders, score_file
+from podcastificator.config import BUNDLED_FORMATS, load_format
+from podcastificator.episode import Episode, cut_list, read_score, renders, score_file
 
 
 def episode(tmp_path):

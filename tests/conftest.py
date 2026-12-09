@@ -1,6 +1,6 @@
 import pytest
 
-from podcastifiator import config, contentorder, localai
+from podcastificator import config, contentorder, localai
 
 
 @pytest.fixture(autouse=True)

@@ -10,7 +10,7 @@ All answers below: user accepted the recommendation ("sim", 2026-11-16).
 
 ## Questions and answers
 
-- Q1 Where: web UI only (`podcastifiator web` editor). No new CLI commands.
+- Q1 Where: web UI only (`podcastificator web` editor). No new CLI commands.
 - Q2 Retakes run on demand: a "Find retakes" button in the editor, as a background job. autocut regex keeps running at prepare as today.
 - Q3 Cut suggestions (retakes and fit-to-length) are proposals only: highlighted lines with accept / accept all; nothing is struck until accepted.
 - Q4 Fit-to-length cuts: the model picks whole sentences/lines, least essential first, summing to at least the overage. Shown next to "Speed up to fit" only when the edit is over max_duration; both can be combined (cuts recompute the overage the speed-up then covers).

@@ -12,7 +12,7 @@
 | `prepared.py` | the `work/` cache: enhanced WAV, transcript and per-clip check results, rebuilt when its inputs change |
 | `autocut.py` | regex suggestions for production talk at clip edges |
 | `editdoc.py` | write `edit.md`, diff your edits back to word indices |
-| `webui.py` | `podcastifiator edit`: `edit.md` as a web page (`webui.html`), saved back as a selection; `podcastifiator web`: every project (`projects.html`), created, given audio, prepared and exported |
+| `webui.py` | `podcastificator edit`: `edit.md` as a web page (`webui.html`), saved back as a selection; `podcastificator web`: every project (`projects.html`), created, given audio, prepared and exported |
 | `cutlist.py` | `plan()`: `edit.md` + transcripts → the episode's pieces in seconds (pure, the main test surface) |
 | `render.py` | play a cut list: decode, splice, master |
 | `fix.py` | auto fix: cut edges moved to quiet moments, hidden pauses shortened, before render and check |

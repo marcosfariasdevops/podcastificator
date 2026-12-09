@@ -1,5 +1,5 @@
 name: Bug report
-description: podcastifiator does something wrong, or does not start.
+description: podcastificator does something wrong, or does not start.
 labels: [bug]
 body:
   - type: markdown
@@ -10,7 +10,7 @@ body:
     id: what
     attributes:
       label: What happened
-      description: What you did, what you expected and what podcastifiator did instead. A screenshot helps for anything in the web UI.
+      description: What you did, what you expected and what podcastificator did instead. A screenshot helps for anything in the web UI.
       placeholder: |
         1. New episode with two WhatsApp audios
         2. Prepare
@@ -22,14 +22,14 @@ body:
     attributes:
       label: Where
       options:
-        - Web UI (podcastifiator web or edit)
+        - Web UI (podcastificator web or edit)
         - Command line
     validations:
       required: true
   - type: input
     id: version
     attributes:
-      label: podcastifiator version
+      label: podcastificator version
       description: The commit of your checkout, `git rev-parse --short HEAD`.
     validations:
       required: true
@@ -57,5 +57,5 @@ body:
     attributes:
       label: Log
       description: |
-        What the command printed, or for the web UI what the terminal running `podcastifiator web` printed, while you reproduced the problem. Check it first: it can show file names, guest names and what was said in the episode.
+        What the command printed, or for the web UI what the terminal running `podcastificator web` printed, while you reproduced the problem. Check it first: it can show file names, guest names and what was said in the episode.
       render: text

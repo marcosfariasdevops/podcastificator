@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for helping with podcastifiator. Bugs and ideas go in the [issues](https://github.com/marcosfariasdevops/podcastificator/issues); security problems go through [SECURITY.md](SECURITY.md). Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
+Thanks for helping with podcastificator. Bugs and ideas go in the [issues](https://github.com/marcosfariasdevops/podcastificator/issues); security problems go through [SECURITY.md](SECURITY.md). Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Before you start
 
@@ -12,7 +12,7 @@ The host needs [uv](https://docs.astral.sh/uv/); it brings Python 3.12 and a sta
 
 ```sh
 uv sync                                    # the dependencies and a bundled ffmpeg
-uv run podcastifiator web                  # the web UI on http://localhost:8765/
+uv run podcastificator web                  # the web UI on http://localhost:8765/
 uv run pytest                              # the tests CI runs
 python3 scripts/status.py                  # is the web UI up, and the local model
 ```

@@ -1,6 +1,6 @@
 """First run: ask once whether to set up the local AI (Ollama + contentorder.MODEL) and install it on yes.
 
-The answer is kept in ~/.config/podcastifiator/local-ai. The web UI's Settings view runs the setup again (start()).
+The answer is kept in ~/.config/podcastificator/local-ai. The web UI's Settings view runs the setup again (start()).
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ from pathlib import Path
 
 from . import contentorder
 
-MARKER = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "podcastifiator" / "local-ai"
+MARKER = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "podcastificator" / "local-ai"
 
 
 def first_run(confirm, log=print, run=subprocess.run) -> None:
@@ -26,7 +26,7 @@ def first_run(confirm, log=print, run=subprocess.run) -> None:
         return
     if not confirm(f"Use the local AI features? This installs Ollama and the {contentorder.MODEL} model (~2 GB)."):
         _save("no")
-        log("Skipped. Turn it on later in Settings (podcastifiator web).")
+        log("Skipped. Turn it on later in Settings (podcastificator web).")
         return
     try:
         install(log, run)
@@ -45,7 +45,7 @@ def startable(reason: str | None) -> bool:
     return reason == NOT_RUNNING and bool(shutil.which("ollama"))
 
 
-PROC: subprocess.Popen | None = None   # our own `ollama serve`, stopped by stop() and when podcastifiator exits
+PROC: subprocess.Popen | None = None   # our own `ollama serve`, stopped by stop() and when podcastificator exits
 
 
 def models_dir() -> Path | None:
@@ -81,12 +81,12 @@ def _free_port() -> int:
 
 def serve(log=print) -> None:
     global PROC
-    if not os.environ.get("PODCASTIFIATOR_OLLAMA"):
+    if not os.environ.get("PODCASTIFICATOR_OLLAMA"):
         # shortcut: the port is free when picked but could be taken before ollama binds it; serve then fails once
         contentorder.OLLAMA = f"http://127.0.0.1:{_free_port()}"
     log("Starting ollama serve...")
     PROC = subprocess.Popen(["ollama", "serve"], env=_env(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                            start_new_session=True)   # own session: Ctrl+C reaches podcastifiator, which then stops it
+                            start_new_session=True)   # own session: Ctrl+C reaches podcastificator, which then stops it
     for _ in range(30):
         time.sleep(1)
         if PROC.poll() is not None:
@@ -115,7 +115,7 @@ def stop() -> None:
         except subprocess.TimeoutExpired:
             PROC.kill()
             PROC.wait()
-    if not os.environ.get("PODCASTIFIATOR_OLLAMA"):
+    if not os.environ.get("PODCASTIFICATOR_OLLAMA"):
         contentorder.OLLAMA = None   # the next ensure() starts a fresh one
 
 
@@ -153,7 +153,7 @@ def status() -> dict:
 def start() -> dict:
     """Run the setup in a thread; a second call while it runs does nothing."""
     if not JOB["running"]:
-        JOB.update(running=True, log=["sudo may ask for your password in the terminal running podcastifiator web."], error="")
+        JOB.update(running=True, log=["sudo may ask for your password in the terminal running podcastificator web."], error="")
 
         def run():
             try:
