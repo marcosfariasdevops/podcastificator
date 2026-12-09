@@ -1,9 +1,11 @@
 name: flatpak
 
 # Build the Flatpak bundle (packaging/flatpak) in the GNOME 51 SDK image, then smoke-test it: the CLI runs,
-# ffmpeg is the bundled one, and pywebview finds GTK 3 and WebKit2GTK 4.1. The release workflow calls it on a tag.
+# ffmpeg is the bundled one, and pywebview finds GTK 3 and WebKit2GTK 4.1. The release workflow calls it on a tag,
+# so pull requests into main (the release one from dev) skip it.
 on:
   pull_request:
+    branches: [dev]
     paths:
       - packaging/flatpak/**
       - scripts/flatpak_deps.py
