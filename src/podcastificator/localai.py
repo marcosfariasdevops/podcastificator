@@ -139,12 +139,8 @@ atexit.register(stop)
 
 
 def _unzstd(raw):
-    try:
-        from compression import zstd   # Python 3.14
-        return zstd.ZstdFile(raw)
-    except ImportError:
-        import zstandard
-        return zstandard.ZstdDecompressor().stream_reader(raw)
+    from compression import zstd   # Python 3.14, which the Flatpak runtime has
+    return zstd.ZstdFile(raw)
 
 
 class _Progress:
