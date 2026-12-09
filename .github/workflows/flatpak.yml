@@ -72,6 +72,7 @@ jobs:
           run podcastificator --version
           run sh -c 'command -v ffmpeg ffprobe' | tee /dev/stderr | grep -qx /app/bin/ffprobe
           run ffmpeg -hide_banner -encoders | grep -q libmp3lame
+          run bash -s < packaging/flatpak/smoke-audio.sh
           # a real transcription: the tiny model loads, the VAD (onnxruntime) and ctranslate2 run, on a clip the
           # bundled ffmpeg makes and podcastificator decodes itself (faster-whisper never decodes, so PyAV is unused)
           run sh -c 'ffmpeg -v error -f lavfi -i "sine=frequency=220:duration=3" -ac 1 "$XDG_CACHE_HOME/smoke.wav"'
