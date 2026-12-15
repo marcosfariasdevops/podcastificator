@@ -25,6 +25,7 @@ OLD_MARKER = CONFIG / "local-ai"   # before settings.json: "yes" or "no"
 DEFAULTS: dict = {
     "episodes": None,     # the episodes folder; None: default_episodes()
     "appearance": None,   # "system" (None), "light" or "dark": the colour scheme of the window and the pages
+    "notifications": True,   # notify (in the app window) when a job ends while the window is in the background
     "local_ai": None,     # the first run's answer to "use the local AI?": "yes", "no", or None (not asked yet)
 }
 ENV = {"episodes": "PODCASTIFICATOR_EPISODES"}
@@ -48,6 +49,12 @@ def _answer(v) -> str | None:
     return v
 
 
+def _switch(v) -> bool | None:
+    if v is not None and not isinstance(v, bool):
+        raise ValueError(f"notifications: {v!r} is not true or false")
+    return v
+
+
 APPEARANCES = ("system", "light", "dark")
 
 
@@ -57,7 +64,7 @@ def _appearance(v) -> str | None:
     return None if v == "system" else v   # system is the default, so it is not stored
 
 
-CHECKS = {"episodes": _folder, "local_ai": _answer, "appearance": _appearance}
+CHECKS = {"episodes": _folder, "local_ai": _answer, "appearance": _appearance, "notifications": _switch}
 
 
 def appearance() -> str:
@@ -118,7 +125,7 @@ def check(change: dict) -> dict:
 def save(change: dict) -> dict:
     """Merge change (checked first) into the file; a key set to None goes back to its default. Returns load()."""
     change = check(change)
-    data = {k: v for k, v in {**load(), **change}.items() if v is not None}
+    data = {k: v for k, v in {**load(), **change}.items() if v is not None and v != DEFAULTS[k]}   # a default is not stored, so a later change of it reaches everyone
     _write(data)
     return load()
 
