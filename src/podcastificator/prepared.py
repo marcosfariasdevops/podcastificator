@@ -75,22 +75,22 @@ class PreparedClips:
                 raise StaleClip("err.stale_clip." + ("audio" if need_enhance else "transcript"), label=clip.label)
             (wav, meta_path, meta), stale, need_enhance, need_transcribe = old, True, False, False
         if need_enhance:
-            log(f"enhance    {clip.src.name}")
+            log(i18n.Note("log.enhance", name=clip.src.name))
             if props:
-                log(f"           raw snr {props['snr']:.0f} dB, {props['clipped']} clipping events -> "
-                    + ", ".join(f.split("=")[0] for f in chain))
+                log(i18n.Note("log.raw_snr", snr=f"{props['snr']:.0f}", clipped=props["clipped"],
+                              chain=", ".join(f.split("=")[0] for f in chain)))
             wav.parent.mkdir(parents=True, exist_ok=True)
             audio.enhance(clip.src, wav, chain)
             meta = {"enhance_key": ekey, "src_sha": src, "duration": audio.duration(wav)}
             self._write(meta_path, meta)  # a crash before transcription still records the WAV
         if need_transcribe:
-            log(f"transcribe {clip.label}")
+            log(i18n.Note("log.transcribe", label=clip.label))
             meta |= {"transcript_key": tkey, "words": [asdict(w) for w in self.transcriber(wav, self.vocabulary)]}
             self._write(meta_path, meta)
         ckey = _sha(meta["enhance_key"], CHECKS)
         if meta.get("checks_key") != ckey:
             if build:
-                log(f"check      {clip.label}")
+                log(i18n.Note("log.check_clip", label=clip.label))
             meta |= {"checks_key": ckey, "lufs": float(audio.measure(wav)["input_i"]),
                      "snr": check.snr(audio.load(wav), audio.SR), "raw_notes": check.raw_notes([clip])}
             self._write(meta_path, meta)

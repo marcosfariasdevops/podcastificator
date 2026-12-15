@@ -512,7 +512,9 @@ function sortSelect() {
 
 // ---- steps: prepare, edit, save, render, check, each with its state and buttons; the first one not done is Next ----
 const vOf = r => r.name.match(/-v(\d+)/)?.[1] ?? '?';
-const findings = r => (r?.score?.notes ?? []).filter(n => !/^OVER max duration/i.test(n));   // the length is shown already
+// A note's code (notesCodes, beside notes) says what it is whatever the language: the over-length notes are not listed, the length is shown already
+const isOver = (codes, i) => (codes?.[i] ?? '').startsWith('note.over_max');
+const findings = r => (r?.score?.notes ?? []).filter((n, i) => !isOver(r.score.notesCodes, i));
 const renderOld = () => !S.renders[0] || (S.savedAt ?? 0) > S.renders[0].mtime;   // edit.md saved after the newest file
 function editNotes(p) {   // what the edit itself still has: kept fillers, hand corrections, the plan's notes
   const f = keptFillers(), out = [];
@@ -521,7 +523,7 @@ function editNotes(p) {   // what the edit itself still has: kept fillers, hand 
       .sort((a, b) => b[1] - a[1]).map(([w, n]) => `${w} ×${n}`).join(', '))}</small></span>
     <button data-strike-fillers title="${th('editor.strike_all.title')}">${th('editor.strike_all')}</button></li>`);
   if (S.respelled.length) out.push(`<li>${th('editor.respelled', { clips:S.respelled.join(', ') })}</li>`);
-  for (const n of p?.notes ?? []) if (!/^OVER max duration/i.test(n)) out.push(`<li>${linkNote(n)}</li>`);
+  (p?.notes ?? []).forEach((n, i) => { if (!isOver(p.notesCodes, i)) out.push(`<li>${linkNote(n)}</li>`); });
   return out;
 }
 const canFit = () => S.max && S.maxSpeedup > 1 && (S.preview?.natural ?? 0) > S.max;   // over the limit as recorded: offer the toggle

@@ -51,8 +51,8 @@ def from_env(env=None) -> str:
     env = os.environ if env is None else env
     for var in ("LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG"):
         for tag in (env.get(var) or "").split(":"):
-            if tag and tag not in ("C", "POSIX") and not tag.startswith(("C.", "POSIX.")):
-                return normalize(tag) or DEFAULT
+            if tag and tag not in ("C", "POSIX") and not tag.startswith(("C.", "POSIX.")) and (lang := normalize(tag)):
+                return lang   # an entry with no catalogue (fr) hands over to the next one, as gettext does
     return DEFAULT
 
 
@@ -133,6 +133,88 @@ class Missing(Coded, LookupError):
     """Something that is not there (404)."""
 
 
+class Note(str):
+    """A message of the engine (a check note, a warning, a log line) that is its English text and also a catalogue
+    key with its values, so the pages can word it in the language in use (localize). Everything that reads it as a
+    string, the CLI, edit.md, score.json, the tests, sees the English."""
+
+    key: str
+    values: dict
+
+    def __new__(cls, key: str, **values):
+        self = super().__new__(cls, t(key, DEFAULT, **values))
+        self.key, self.values = key, values
+        return self
+
+    def message(self, lang: str | None = None) -> str:
+        return t(self.key, lang, **{k: v.message(lang) if isinstance(v, Note) else v for k, v in self.values.items()})
+
+    def __reduce__(self):   # copy and pickle rebuild it from its key
+        return (Note, (self.key,), None) if not self.values else (_rebuild, (self.key, self.values))
+
+    def with_values(self, **values) -> "Note":
+        return Note(self.key, **{**self.values, **values})
+
+
+def _rebuild(key: str, values: dict) -> Note:
+    return Note(key, **values)
+
+
+NOTE_PREFIXES = ("note.", "warn.", "log.", "sort.")
+
+
+@cache
+def _patterns() -> list[tuple[str, re.Pattern]]:
+    """Each engine key with the regular expression its English text makes ({name} matches anything; a name that
+    comes twice must match the same text), the most specific (most fixed text) first."""
+    english = catalogue(DEFAULT)
+    out = []
+    for key, text in english.items():
+        if not key.startswith(NOTE_PREFIXES) or len(re.sub(r"\{\w+\}", "", text).strip()) < 3:
+            continue
+        seen, parts = set(), []
+        for piece in re.split(r"(\{\w+\})", text):
+            if m := re.fullmatch(r"\{(\w+)\}", piece):
+                parts.append(f"(?P={m[1]})" if m[1] in seen else f"(?P<{m[1]}>.+?)")
+                seen.add(m[1])
+            else:
+                parts.append(re.escape(piece))
+        out.append((len(text) - 2 * len(re.findall(r"\{\w+\}", text)), key, re.compile("".join(parts), re.S)))
+    return [(key, rx) for _, key, rx in sorted(out, key=lambda x: -x[0])]
+
+
+def recognize(text: str) -> str:
+    """text as a Note when it is the English of an engine key (what a cache, score.json or the auto-order record
+    kept from an earlier run), else as it is."""
+    if isinstance(text, Note) or not isinstance(text, str):
+        return text
+    for key, rx in _patterns():
+        if m := rx.fullmatch(text):
+            return Note(key, **{k: recognize(v) for k, v in m.groupdict().items()})
+    return text
+
+
+LISTS = ("notes", "warnings", "log")   # the lists of engine messages in an API answer
+
+
+def localize(obj, lang: str | None = None):
+    """obj for the page: each list of engine messages (notes, warnings, log) worded in lang, with a sibling
+    <name>Codes list of their keys (null for a text that is no engine key)."""
+    if isinstance(obj, dict):
+        out = {}
+        for k, v in obj.items():
+            if k in LISTS and isinstance(v, list) and all(isinstance(x, str) for x in v):
+                notes = [recognize(x) for x in v]
+                out[k] = [x.message(lang) if isinstance(x, Note) else x for x in notes]
+                out[k + "Codes"] = [x.key if isinstance(x, Note) else None for x in notes]
+            else:
+                out[k] = localize(v, lang)
+        return out
+    if isinstance(obj, list):
+        return [localize(x, lang) for x in obj]
+    return obj
+
+
 def error_body(error: BaseException) -> dict:
     """The JSON of an API error: the message in the current language, and for a Coded one its stable code and values."""
     body = {"error": message(error)}
@@ -143,7 +225,7 @@ def error_body(error: BaseException) -> dict:
 
 _PLACEHOLDER = re.compile(r"\{\{([A-Za-z][\w.]*)\}\}")
 HELPERS = """const t = (k, v) => { const s = I18N[k] ?? k; return v ? s.replace(/\\{(\\w+)\\}/g, (m, n) => n in v ? v[n] : m) : s; };
-const tn = (k, n, v) => { const f = k + "." + new Intl.PluralRules(LANG).select(n); return t(f in I18N ? f : k + ".other", { n, ...v }); };"""
+const tn = (k, n, v) => { const f = k + "." + (n === 0 ? "other" : new Intl.PluralRules(LANG).select(n)); return t(f in I18N ? f : k + ".other", { n, ...v }); };"""
 
 
 def inject(page: bytes, lang: str | None = None) -> bytes:

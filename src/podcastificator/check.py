@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from . import audio
+from . import audio, i18n
 from .clips import Clip
 from . import score
 from .config import CheckSettings
@@ -183,13 +183,13 @@ def locate(cut: CutList, t: float) -> str:
             acc = t0
             for a, b in p.spans:
                 if t < acc + (b - a) / p.speed:
-                    return f"{p.source.stem} @ {at(a + (t - acc) * p.speed)}"
+                    return f"{p.source.stem} @ {at(a + (t - acc) * p.speed)}"   # a place in a clip: no words
                 acc += (b - a) / p.speed
         t0 += p.duration
         if k + 1 < len(cut.pieces) and t < t0 + cut.gap:
-            return f"gap after {p.source.stem}"
+            return i18n.Note("note.gap_after", stem=p.source.stem)
         t0 += cut.gap
-    return "end"
+    return i18n.Note("note.end")
 
 
 def raw_notes(clips: list[Clip]) -> list[str]:
@@ -197,15 +197,15 @@ def raw_notes(clips: list[Clip]) -> list[str]:
     for c in clips:
         x, sr = audio.decode(c.src)
         if ts := clipped(x, sr):
-            notes.append(f"{c.label}: raw recording clips at {_times(ts)}. Ask for a lower input level or a re-take")
+            notes.append(i18n.Note("note.raw_clips", label=c.label, times=_times(ts)))
         if ts := dropouts(x, sr):
-            notes.append(f"{c.label}: raw recording drops out at {_times(ts)}")
+            notes.append(i18n.Note("note.raw_dropout", label=c.label, times=_times(ts)))
     return notes
 
 
 def order_notes(clips: list[Clip]) -> list[str]:
     """Numbering slips: one speaker twice in a row (pieces split from one clip excepted)."""
-    return [f"{a.label} and {b.label} are both {b.speaker}: check the numbering"
+    return [i18n.Note("note.same_speaker", a=a.label, b=b.label, speaker=b.speaker)
             for a, b in zip(clips, clips[1:]) if a.speaker == b.speaker and a.key[0] != b.key[0]]
 
 
@@ -219,12 +219,11 @@ def _spread(heard: dict[str, float]) -> dict[str, float]:
 
 def clip_notes(prepared: list[PreparedClip], check: CheckSettings) -> list[str]:
     lufs = {p.clip.label: p.lufs for p in prepared}
-    notes = [f"{label}: prepared clip is silent ({v:.0f} LUFS)" for label, v in lufs.items() if v < SILENT_CLIP]
+    notes = [i18n.Note("note.clip_silent", label=label, lufs=f"{v:.0f}") for label, v in lufs.items() if v < SILENT_CLIP]
     for label, d in _spread({k: v for k, v in lufs.items() if v >= SILENT_CLIP}).items():
         if abs(d) > check.clip_spread:
-            notes.append(f"{label}: {abs(d):.1f} LU {'louder' if d > 0 else 'quieter'} than the other clips (check its chain)")
-    notes += [f"{p.clip.label}: noisy, speech only {p.snr:.0f} dB above the background (estimated; "
-              "ask for a quieter room or strengthen the denoiser)"
+            notes.append(i18n.Note("note.clip_louder" if d > 0 else "note.clip_quieter", label=label, lu=f"{abs(d):.1f}"))
+    notes += [i18n.Note("note.clip_noisy", label=p.clip.label, snr=f"{p.snr:.0f}")
               for p in prepared if p.lufs >= SILENT_CLIP and p.snr < check.snr_min]
     return notes
 
@@ -235,21 +234,19 @@ def episode(path: Path, cut: CutList, prepared: list[PreparedClip], loudness: fl
     on; those it does draw on count toward clip match and noise."""
     x = load(path)
     dead = silences(x, audio.SR, check.silence_db, check.silence_min)
-    notes = [f"dead air {b - a:.1f}s at {mmss(a)} ({locate(cut, a)})" for a, b in dead]
+    notes = [i18n.Note("note.dead_air", secs=f"{b - a:.1f}", at=mmss(a), where=locate(cut, a)) for a, b in dead]
     m = audio.measure(path)
     i, tp, lra = float(m["input_i"]), float(m["input_tp"]), float(m["input_lra"])
     if abs(i - loudness) > check.loudness_tolerance:
-        notes.append(f"episode loudness {i:.1f} LUFS, target {loudness:g} (±{check.loudness_tolerance:g})")
+        notes.append(i18n.Note("note.loudness", value=f"{i:.1f}", target=f"{loudness:g}", tol=f"{check.loudness_tolerance:g}"))
     if tp > audio.TRUE_PEAK + TP_MARGIN:
-        notes.append(f"episode true peak {tp:.1f} dBTP, above {audio.TRUE_PEAK + TP_MARGIN:g} (may distort on playback)")
+        notes.append(i18n.Note("note.true_peak", value=f"{tp:.1f}", limit=f"{audio.TRUE_PEAK + TP_MARGIN:g}"))
     if lra > check.lra_max:
-        notes.append(f"episode loudness range {lra:.1f} LU, above {check.lra_max:g}: some parts are much quieter "
-                     "than others (compress the chain harder)")
+        notes.append(i18n.Note("note.lra", value=f"{lra:.1f}", limit=f"{check.lra_max:g}"))
     n_splices, hard = hard_cuts(cut, load)
     if hard:
         where = ", ".join(f"{mmss(s.at)} ({s.source.stem} @ {at(s.src_at)})" for s in hard)   # all: each is a fix
-        notes.append(f"{len(hard)} {'cuts land' if len(hard) > 1 else 'cut lands'} on speech at {where}: "
-                     "keep or strike one more word there")
+        notes.append(i18n.Note("note.hard_cuts.other" if len(hard) > 1 else "note.hard_cuts.one", n=len(hard), where=where))
     used = {p.source for p in cut.pieces}
     clips = [p for p in prepared if p.wav in used]
     fill = kept_fillers(cut, {p.wav: p.words for p in clips}, check.fillers)
@@ -257,9 +254,10 @@ def episode(path: Path, cut: CutList, prepared: list[PreparedClip], loudness: fl
         counts: dict[str, int] = {}
         for _, w in fill:
             counts[tok(w)] = counts.get(tok(w), 0) + 1
-        notes.append(f"{len(fill)} filler word{'s' if len(fill) > 1 else ''} kept "
-                     f"({', '.join(f'{w} ×{n}' for w, n in sorted(counts.items(), key=lambda kv: -kv[1]))}) "
-                     f"at {', '.join(locate(cut, t) for t, _ in fill)}")
+        notes.append(i18n.Note(
+            "note.fillers.other" if len(fill) > 1 else "note.fillers.one", n=len(fill),
+            counts=", ".join(f"{w} ×{n}" for w, n in sorted(counts.items(), key=lambda kv: -kv[1])),
+            where=", ".join(locate(cut, t) for t, _ in fill)))
     heard = [p for p in clips if p.lufs >= SILENT_CLIP]
     spread = _spread({p.clip.label: p.lufs for p in heard})
     minutes = len(x) / audio.SR / 60

@@ -7,7 +7,7 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import audio  # noqa: F401  (puts a static ffmpeg on PATH where there is none)
+from . import audio, i18n  # noqa: F401  (audio puts a static ffmpeg on PATH where there is none)
 from .config import Format
 
 AUDIO_EXT = {".m4a", ".mp3", ".wav", ".ogg", ".opus", ".flac", ".aac", ".webm", ".mp4", ".amr", ".3gp"}
@@ -103,18 +103,18 @@ def discover(raw_dir: Path, fmt: Format) -> tuple[list[Clip], list[str]]:
             continue
         m = fmt.clip_re.match(f.stem)
         if not m:
-            warnings.append(f"ignored {f.name}: name does not match clip_pattern")
+            warnings.append(i18n.Note("warn.ignored", name=f.name))
             continue
         clips.append(Clip(m["order"], m["speaker"], f))
     clips.sort(key=lambda c: c.key)
 
     ids = [c.id for c in clips]
     for dup in {i for i in ids if ids.count(i) > 1}:
-        warnings.append(f"clip number {dup} appears more than once")
+        warnings.append(i18n.Note("warn.clip_twice", id=dup))
     for later, first in duplicates([c.src for c in clips]).items():
-        warnings.append(f"{later.name} is the same file as {first.name}; delete one")
+        warnings.append(i18n.Note("warn.same_file", later=later.name, first=first.name))
     tops = sorted({c.key[0] for c in clips})
     missing = sorted(set(range(tops[0], tops[-1] + 1)) - set(tops)) if tops else []
     if missing:
-        warnings.append("missing clip numbers: " + ", ".join(f"{n:03d}" for n in missing))
+        warnings.append(i18n.Note("warn.missing_numbers", numbers=", ".join(f"{n:03d}" for n in missing)))
     return clips, warnings

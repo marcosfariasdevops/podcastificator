@@ -128,6 +128,8 @@ def reason_text(reason: str | None, lang: str | None = None) -> str | None:
     for key, rx in _reason_patterns():
         if m := rx.fullmatch(reason[len(prefix):]):
             return prefix + i18n.t(key, lang, **m.groupdict())
+    if isinstance(note := i18n.recognize(reason), i18n.Note):   # the sorting reasons of autoorder
+        return note.message(lang)
     return reason
 
 

@@ -35,8 +35,8 @@ def test_a_coded_error_is_english_as_text_and_translated_on_request():
     e = i18n.Invalid("err.no_project", value=repr("x"))
     assert str(e) == "no project 'x'" and isinstance(e, ValueError)
     assert e.message("en") == "no project 'x'"
-    assert e.message("pt-BR") == "nenhum projeto 'x'"
-    assert i18n.message(e, "pt-BR") == "nenhum projeto 'x'" and i18n.message(ValueError("plain")) == "plain"
+    assert e.message("pt-BR") == "Projeto 'x' não encontrado"
+    assert i18n.message(e, "pt-BR") == "Projeto 'x' não encontrado" and i18n.message(ValueError("plain")) == "plain"
     assert i18n.error_body(e) == {"error": "no project 'x'", "code": "err.no_project", "values": {"value": "'x'"}}
 
 
@@ -49,14 +49,14 @@ def test_the_error_classes_keep_their_python_types():
 def test_the_api_answers_the_translated_error_and_a_stable_code(api):
     code, body = api("PUT", "/api/settings", {"appearance": "blue"}, lang="pt-BR")
     assert code == 400 and body["code"] == "err.appearance" and body["values"]["value"] == "'blue'"
-    assert body["error"] == "appearance: 'blue' não é um entre system, light, dark"
+    assert body["error"] == "appearance: 'blue' não é um destes: system, light, dark"
     code, body = api("PUT", "/api/settings", {"appearance": "blue"})
     assert code == 400 and body["error"] == "appearance: 'blue' is not one of system, light, dark" and body["code"] == "err.appearance"
     code, body = api("POST", "/api/projects/nope/prepare", {}, lang="pt-BR")
-    assert code == 404 and body["code"] == "err.no_project" and body["error"] == "nenhum projeto 'nope'"
+    assert code == 404 and body["code"] == "err.no_project" and body["error"] == "Projeto 'nope' não encontrado"
     code, body = api("POST", "/api/projects/nope/prepare", {}, lang="en-US,en;q=0.9")
     assert code == 404 and body["error"] == "no project 'nope'"
-    assert api("GET", "/api/projects/nope", lang="pt-BR") == (404, {"error": "nenhum projeto 'nope'"})   # a GET answers plain text
+    assert api("GET", "/api/projects/nope", lang="pt-BR") == (404, {"error": "Projeto 'nope' não encontrado"})   # a GET answers plain text
 
 
 def test_a_plain_error_is_wrapped_and_a_coded_one_is_not(api):
@@ -74,11 +74,11 @@ def test_quit_while_busy_asks_first_and_keeps_the_running_list(api, monkeypatch)
 
 
 def test_the_header_counts_only_when_the_setting_is_system(api):
-    assert api("POST", "/api/projects/x/prepare", {}, lang="pt-BR")[1]["error"].startswith("nenhum projeto")
+    assert api("POST", "/api/projects/x/prepare", {}, lang="pt-BR")[1]["error"].startswith("Projeto")
     settings.save({"language_ui": "en"})
     assert api("POST", "/api/projects/x/prepare", {}, lang="pt-BR")[1]["error"].startswith("no project")
     settings.save({"language_ui": "pt-BR"})
-    assert api("POST", "/api/projects/x/prepare", {}, lang="en")[1]["error"].startswith("nenhum projeto")
+    assert api("POST", "/api/projects/x/prepare", {}, lang="en")[1]["error"].startswith("Projeto")
 
 
 def test_the_reasons_the_status_gives_are_worded_in_the_language_in_use(api):
@@ -96,7 +96,7 @@ def test_notices_are_worded_in_the_language_in_use():
     assert notices.describe("render", "ep", {"score": {"overall": 92}}, None) == ("Render done", "ep: score 92", True)
     i18n._current.set("pt-BR")
     try:
-        assert notices.describe("prepare", "ep", None, "boom")[0] == "Preparação falhou"
+        assert notices.describe("prepare", "ep", None, "boom")[0] == "Preparo falhou"
         assert notices.describe("render", "ep", {"score": 92}, None)[1] == "ep: nota 92"
     finally:
         i18n._current.set(None)

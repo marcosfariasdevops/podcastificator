@@ -179,11 +179,18 @@ class Editor:
                             "reason": None if order else aiprovider.reason_text(reason)})
         return {"options": options}
 
+    @staticmethod
+    def _describe(p) -> str:
+        """Placement.describe() (English, as in edit.md) in the language in use."""
+        method = i18n.t("sort.method." + p.method)
+        key = "sort.placed" + ("_guess" if p.guess else "") + ("_clue" if p.clue else "")
+        return i18n.t(key, method=method, original=p.original, clue=p.clue or "")
+
     def provenance(self) -> dict:
         """Clip id -> how it got its place, for the badges."""
         if self.auto is None:
             return {}
-        return {cid: {"method": p.method, "guess": p.guess, "original": p.original, "clue": p.clue, "text": p.describe()}
+        return {cid: {"method": p.method, "guess": p.guess, "original": p.original, "clue": p.clue, "text": self._describe(p)}
                 for cid, p in self.auto.by_id().items() if cid in self.sources}
 
     def _selection(self, text: str) -> Selection:
@@ -307,7 +314,7 @@ class Editor:
                 cut[cid] = autocut.suggest(self.sources[cid].words, list(self.edit.autocut_phrases), self.edit.edge_window)
             text = self.preview(Selection(_place(sel.order, clip_id, ids, sp.fills_gaps), dropped, cut))["text"]
             return {"version": self._write(old, text), "pieces": ids,
-                    "warnings": [w for w in warnings if not w.startswith("edit.md already exists")]}
+                    "warnings": [w for w in warnings if not _edit_exists(w)]}
 
     def _start(self, kind: str, work, version: str | None = None) -> dict:
         """Run work(log) -> result in a thread as the one job. Raises Busy if a job or split is running,
@@ -515,7 +522,7 @@ class Editor:
             if reset_edit and old:
                 self.edit_md.with_name("edit.md.bak").write_text(old)
             self._reload()
-            return {"warnings": [w for w in warnings if not w.startswith("edit.md already exists")],
+            return {"warnings": [w for w in warnings if not _edit_exists(w)],
                     "version": _version(self._text())}
         return self._start("prepare", work, version)
 
@@ -545,10 +552,10 @@ class Editor:
         except ValueError as e:
             raise i18n.Invalid("err.cut_list_stale", name=cut_list(f).name, detail=i18n.message(e)) from None
         edits, notes = editdoc.read(text, self._words())
-        notes = [n.replace("edit.md", cut_list(f).name) for n in notes if "added after" not in n]
+        notes = [n.with_values(doc=cut_list(f).name) for n in notes if n.key != "note.clip_not_in_doc"]
         if m := editdoc.STAMPS_RE.search(text):   # clips prepared after this render
             stamped = {kv.split("=", 1)[0] for kv in m[1].split()}
-            notes += [f"clip {cid} is newer than {name}, so it loads as dropped" for cid in self.sources if cid not in stamped]
+            notes += [i18n.Note("note.clip_newer", cid=cid, name=name) for cid in self.sources if cid not in stamped]
         return {**_dump(sel), "notes": notes, "respelled": [e.clip_id for e in edits if e.respelled]}
 
     def _render(self, name: str) -> Path:
@@ -786,8 +793,7 @@ class Workspace:
 
     def prepare(self, name: str) -> dict:
         def work(ep, log):
-            return {"warnings": [w for w in ep.prepare(log=log, transcriber=self.transcriber)
-                                 if not w.startswith("edit.md already exists")]}
+            return {"warnings": [w for w in ep.prepare(log=log, transcriber=self.transcriber) if not _edit_exists(w)]}
         return self._start(name, "prepare", work)
 
     def export(self, name: str, speed: bool = False, target: float | None = None) -> dict:
@@ -940,7 +946,7 @@ def _handler(editor: Editor | None = None, ws: Workspace | None = None):
                 self.close_connection = True
 
         def _json(self, obj, code=200):
-            self._send(code, json.dumps(obj, ensure_ascii=False).encode(), "application/json")
+            self._send(code, json.dumps(i18n.localize(obj), ensure_ascii=False).encode(), "application/json")
 
         def _foreign(self) -> bool:
             """A request naming another host: a web page that DNS-rebound its own name to 127.0.0.1."""
@@ -1161,6 +1167,11 @@ def provider_models(p: str) -> dict:
         return {"models": aiprovider.models(p)}
     except aiprovider.Unavailable as e:
         raise i18n.Invalid("err.detail", detail=aiprovider.reason_text(str(e).removeprefix("llm: "))) from e
+
+
+def _edit_exists(warning: str) -> bool:
+    """The "edit.md already exists" warning of prepare, which the pages do not show."""
+    return getattr(warning, "key", None) == "warn.edit_exists"
 
 
 def running(editor: Editor | None, ws: Workspace | None) -> list[str]:

@@ -16,6 +16,7 @@ import hashlib
 import re
 from dataclasses import dataclass
 
+from . import i18n
 from .autocut import norm
 from .transcribe import Word
 
@@ -152,8 +153,7 @@ def read(text: str, words_by_clip: dict[str, list[Word]]) -> tuple[list[ClipEdit
     stamps = dict(kv.split("=", 1) for kv in m[1].split()) if m else None
     for cid in words_by_clip:
         if stamps is not None and cid not in stamps:
-            notes.append(f"clip {cid} is not in edit.md (added after it was written); add a '## {cid}' "
-                         "section by hand or regenerate with `prepare --reset-edit`")
+            notes.append(i18n.Note("note.clip_not_in_doc", cid=cid, doc="edit.md"))
     heads = list(SECTION_RE.finditer(text))
     for n, h in enumerate(heads):
         cid = h[1]
@@ -166,7 +166,7 @@ def read(text: str, words_by_clip: dict[str, list[Word]]) -> tuple[list[ClipEdit
         edited = [t for t in (tok(x) for x in body.split()) if t]
         orig_words = words_by_clip[cid]
         if stamps and cid in stamps and stamps[cid] != fingerprint(orig_words):
-            notes.append(f"{cid}: transcript changed since edit.md was written; check that section's cuts")
+            notes.append(i18n.Note("note.transcript_changed", cid=cid, doc="edit.md"))
         orig = [tok(w.text) for w in orig_words]
         keep, cnotes, respelled = [], [], False
         sm = difflib.SequenceMatcher(None, orig, edited, autojunk=False)
@@ -179,8 +179,8 @@ def read(text: str, words_by_clip: dict[str, list[Word]]) -> tuple[list[ClipEdit
                 kept, extra = _fuzzy(orig[a0:a1], edited[b0:b1])
                 keep += [a0 + k for k in kept]; respelled = respelled or bool(kept)
                 if extra:
-                    cnotes.append(f"{cid}: text with no audio ignored: {' '.join(extra)!r}")
+                    cnotes.append(i18n.Note("note.text_no_audio", cid=cid, text=repr(" ".join(extra))))
             elif op == "insert":
-                cnotes.append(f"{cid}: text with no audio ignored: {' '.join(edited[b0:b1])!r}")
+                cnotes.append(i18n.Note("note.text_no_audio", cid=cid, text=repr(" ".join(edited[b0:b1]))))
         edits.append(ClipEdit(cid, [i for i in keep if orig[i]], cnotes, respelled))
     return edits, notes
