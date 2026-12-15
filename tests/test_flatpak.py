@@ -32,6 +32,13 @@ def test_the_manifest_parses_and_every_build_command_is_a_string():
     assert commands and all(isinstance(c, str) for c in commands)
 
 
+def test_the_sandbox_reaches_only_the_default_episodes_folder():
+    """Other folders come through the portals (portal.py), so no --filesystem beyond Music/Podcastificator."""
+    manifest = yaml.safe_load((PF / f"{desktop.APP_ID}.yml").read_text())
+    assert [a for a in manifest["finish-args"] if a.startswith("--filesystem")] == \
+        ["--filesystem=xdg-music/Podcastificator:create"]
+
+
 def test_ffmpeg_is_the_runtimes():
     manifest = yaml.safe_load((PF / f"{desktop.APP_ID}.yml").read_text())
     assert "ffmpeg" not in [m["name"] for m in manifest["modules"] if isinstance(m, dict)]

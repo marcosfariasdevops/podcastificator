@@ -15,8 +15,9 @@ finish-args:
   - --socket=pulseaudio
   # Whisper models and Ollama come from the internet; Ollama serves on localhost
   - --share=network
-  # the episodes folder; audio files come in through the page's file chooser (the portal)
-  - --filesystem=~/Podcasts:create
+  # the default episodes folder only; another one is picked in Settings through the FileChooser portal, which
+  # keeps the app's access to it across restarts (portal.py), and audio comes in through the page's file chooser
+  - --filesystem=xdg-music/Podcastificator:create
 cleanup:
   - /include
   - /lib/pkgconfig

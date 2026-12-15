@@ -41,9 +41,16 @@ future (see below).
 | `--socket=wayland`, `--socket=fallback-x11`, `--share=ipc`, `--device=dri` | the window |
 | `--socket=pulseaudio` | the page plays the audio previews |
 | `--share=network` | Whisper and Ollama downloads, and the local servers on 127.0.0.1 |
-| `--filesystem=~/Podcasts:create` | the episodes folder (`podcastificator web`'s default); audio is added through the page's file chooser |
+| `--filesystem=xdg-music/Podcastificator:create` | the default episodes folder, Music/Podcastificator, and nothing else of the home folder |
 
-The configuration and formats are in `~/.var/app/io.github.marcosfariasdevops.Podcastificator/config/podcastificator`, not in `~/.config`.
+Everything else comes in through portals, so the app needs no wider `--filesystem`: audio files through the page's
+file chooser, and another episodes folder through **Settings → Library → Choose folder…**, the FileChooser portal
+(`portal.py`). The portal hands back a document portal path (`/run/user/<uid>/doc/<id>/<folder>`) that the app
+keeps access to across restarts; Settings shows the folder's real path next to it. Revoke the access in GNOME
+Settings → Apps → Podcastificator, or with `flatpak permission-reset io.github.marcosfariasdevops.Podcastificator`;
+the app then falls back to Music/Podcastificator.
+
+The configuration (`settings.json`, `ai.yaml`) and formats are in `~/.var/app/io.github.marcosfariasdevops.Podcastificator/config/podcastificator`, not in `~/.config`.
 Ollama runs on the CPU: GPU access would need `--device=all`.
 
 ## Build
