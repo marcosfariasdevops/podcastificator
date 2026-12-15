@@ -282,6 +282,38 @@ async function saveProvider(a, body, quiet) {
   catch (e) { document.getElementById("ai-err").textContent = e.message; if (quiet) throw e; }
 }
 
+// Appearance: System follows the desktop, Light and Dark override it. It applies at once: data-theme on <html> and the
+// theme-color meta change here, and the server writes the same into every page it serves, so the next page is right
+// from its first paint. The app window changes its own style (desktop.py) within a second.
+const THEME_COLORS = { light: "#eef1ea", dark: "#151a1b" };
+function applyTheme(v) {
+  const root = document.documentElement;
+  if (v === "light" || v === "dark") root.dataset.theme = v; else delete root.dataset.theme;
+  document.querySelectorAll('meta[name="theme-color"]').forEach(m => m.remove());
+  for (const [n, c] of Object.entries(THEME_COLORS)) {
+    if (v !== "system" && v !== n && THEME_COLORS[v]) continue;
+    const m = document.createElement("meta");
+    m.name = "theme-color"; m.content = c;
+    if (!THEME_COLORS[v]) m.media = `(prefers-color-scheme: ${n})`;
+    document.head.append(m);
+  }
+}
+function appearanceForm(g) {
+  const cur = g.saved.appearance || "system";
+  return `<div class="step now"><span class="n">Look</span><div><h3>Appearance</h3>
+    <p class="mute">System follows the desktop's light or dark style, also when it changes while the app is open.</p>
+    <div class="form"><label for="ap">Colour scheme</label><select id="ap">${[["system", "System"], ["light", "Light"], ["dark", "Dark"]].map(([k, v]) =>
+      `<option value="${k}" ${k === cur ? "selected" : ""}>${v}</option>`).join("")}</select>
+    <p class="err" id="ap-err"></p></div></div></div>`;
+}
+function wireAppearance() {
+  const sel = document.getElementById("ap");
+  sel.onchange = async () => {
+    try { await api("/api/settings", { method: "PUT", body: JSON.stringify({ appearance: sel.value }) }); applyTheme(sel.value); }
+    catch (e) { document.getElementById("ap-err").textContent = e.message; }
+  };
+}
+
 // Library: where the episodes live. In the app window the folder comes from the desktop's chooser (the portal,
 // which in the Flatpak also gives the app access to it); in a browser outside the Flatpak a path can be typed too.
 function libraryForm(g) {
@@ -313,7 +345,7 @@ function wireLibrary() {
 }
 
 // Local AI: which Ollama (the app's own, the system's, or a URL) and which of its models the AI features ask.
-function ollamaForm(s, g) {
+function ollamaForm(s) {
   const inst = s.instance === "own" || s.instance === "system" ? s.instance : "url";
   const url = inst === "url" ? s.instance : "";
   return `<div class="form"><label for="ol-i">Ollama instance</label>
@@ -324,7 +356,7 @@ function ollamaForm(s, g) {
     <input id="ol-url" placeholder="http://host:11434" value="${esc(url)}" ${inst === "url" && !s.instanceEnv ? "" : "hidden"}>
     ${s.instanceEnv ? `<p class="hint">Set by ${esc(s.instanceEnv)}: ${esc(s.url || "")}.</p>` : ""}
     <p><button id="ol-save" type="button" ${s.instanceEnv ? "disabled" : ""}>Save instance</button>
-      <button class="quiet" id="ol-test" type="button">Test</button> <span class="hint" id="ol-res"></span></p>
+      <button class="quiet" id="ol-test" type="button">Save and test</button> <span class="hint" id="ol-res"></span></p>
     <label for="ol-m">Model</label>
     <input id="ol-m" list="ol-models" value="${esc(s.ollamaModel)}" ${s.modelEnv ? "disabled" : ""}>
     <datalist id="ol-models"></datalist>
@@ -337,7 +369,7 @@ function ollamaForm(s, g) {
       <span class="hint">Progress shows in the log below.</span></p>
     <p class="err" id="ol-err"></p></div>`;
 }
-function wireOllama(s, g) {
+function wireOllama(s) {
   const $ = id => document.getElementById(id);
   const put = async change => {
     try { await api("/api/settings", { method: "PUT", body: JSON.stringify(change) }); await settings(); }
@@ -346,13 +378,19 @@ function wireOllama(s, g) {
   const choice = () => $("ol-i").value === "url" ? $("ol-url").value.trim() : $("ol-i").value;
   $("ol-i").onchange = () => { $("ol-url").hidden = $("ol-i").value !== "url"; };
   $("ol-save").onclick = () => put({ ollama: choice() });
-  $("ol-test").onclick = async () => {
+  $("ol-test").onclick = async () => {   // saves the choice, then tests what is saved, then shows the page for it
     $("ol-res").textContent = "Testing…";
+    let text;
     try {
-      if (!s.instanceEnv) await api("/api/settings", { method: "PUT", body: JSON.stringify({ ollama: choice() }) });   // test what is saved
+      if (!s.instanceEnv) {
+        if (!choice()) throw new Error("Type the URL of the Ollama instance first.");
+        await api("/api/settings", { method: "PUT", body: JSON.stringify({ ollama: choice() }) });
+      }
       const r = await api("/api/local-ai/test");
-      $("ol-res").textContent = r.ok ? `Reachable: Ollama ${r.version} at ${r.url}` : r.error;
-    } catch (e) { $("ol-res").textContent = e.message; }
+      text = r.ok ? `Reachable: Ollama ${r.version} at ${r.url}` : r.error;
+    } catch (e) { text = e.message; }
+    await settings();
+    document.getElementById("ol-res").textContent = text;
   };
   if ($("ol-use")) $("ol-use").onclick = () => put({ ollama_model: $("ol-m").value.trim() || null });
   $("ol-pull-go").onclick = async () => {
@@ -382,16 +420,17 @@ async function settings(setup) {
   try { [s, a, g] = await Promise.all([api("/api/local-ai", setup ? { method: "POST", body: "{}" } : undefined), api("/api/ai-provider"), api("/api/settings")]); }
   catch (e) { return main.innerHTML = `<h2>Settings</h2><p class="err">${esc(e.message)}</p>`; }
   if (location.hash !== "#settings") return;
-  main.innerHTML = `<h2>Settings</h2>${libraryForm(g)}${providerForm(a)}<div class="step ${a.provider === "ollama" ? "now" : "later"}"><span class="n">AI</span><div><h3>Local AI</h3>
+  main.innerHTML = `<h2>Settings</h2>${appearanceForm(g)}${libraryForm(g)}${providerForm(a)}<div class="step ${a.provider === "ollama" ? "now" : "later"}"><span class="n">AI</span><div><h3>Local AI</h3>
     <p class="mute">Used when the provider is Local: ${esc(s.ollamaModel)} through Ollama. With the app's own or the system's Ollama, transcripts never leave this computer.</p>
-    ${ollamaForm(s, g)}
+    ${ollamaForm(s)}
     <p>${s.ready ? `<span class="badge st-done">Ready</span>` : `<span class="badge st-prepare">${esc(s.running ? "Setting up…" : s.reason)}</span>`}
 </p>
     <p><button class="primary" id="ai-on" ${s.running ? "disabled" : ""}>${s.ready ? "Run setup again" : "Set up local AI"}</button></p>
     ${s.log.length ? `<pre class="log">${esc(s.log.join("\n"))}</pre>` : ""}${s.error ? `<p class="err">${esc(s.error)}</p>` : ""}</div></div>`;
   wireProvider(a);
   wireLibrary();
-  wireOllama(s, g);
+  wireOllama(s);
+  wireAppearance();
   document.getElementById("ai-on").onclick = () => settings(true);
   if (s.running) { clearTimeout(polling); polling = setTimeout(() => settings(), 1000); }
 }

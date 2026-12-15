@@ -25,13 +25,15 @@ OLD_MARKER = CONFIG / "local-ai"   # before settings.json: "yes" or "no"
 
 DEFAULTS: dict = {
     "episodes": None,     # the episodes folder; None: default_episodes()
+    "appearance": None,   # "system" (None), "light" or "dark": the colour scheme of the window and the pages
     "local_ai": None,     # the first run's answer to "use the local AI?": "yes", "no", or None (not asked yet)
     "ollama": None,       # the Ollama instance: None (the app's own), "system" (127.0.0.1:11434) or a http(s) URL
     "ollama_model": None,  # the Ollama model the AI features ask; None: contentorder.MODEL
-    "ollama_pulled": None,  # the models this app pulled (the only ones Settings removes); None: none
+    "ollama_pulled": None,  # {instance: [name:tag]}: what this app pulled into each instance, the only models Settings removes
 }
 ENV = {"episodes": "PODCASTIFICATOR_EPISODES", "ollama": "PODCASTIFICATOR_OLLAMA", "ollama_model": "PODCASTIFICATOR_LLM"}
 SYSTEM_OLLAMA = "http://127.0.0.1:11434"
+PRIVATE = ("ollama_pulled",)   # bookkeeping the app keeps itself: PUT /api/settings refuses it
 FOLDER_NAME = "Podcastificator"
 
 
@@ -80,15 +82,38 @@ def _model(v) -> str | None:
     return v.strip()
 
 
-def _names(v) -> list[str] | None:
-    if v is None or v == []:
+def tag(name: str) -> str:
+    """name as Ollama lists it: name:tag, with :latest when no tag was given."""
+    return name if ":" in name else f"{name}:latest"
+
+
+def _pulled(v) -> dict | None:
+    """{instance: [name:tag, ...]}: the models this app pulled into each instance ("own", "system" or the URL)."""
+    if v is None or v == {}:
         return None
-    if not isinstance(v, list) or not all(isinstance(n, str) and n for n in v):
-        raise ValueError("ollama_pulled: a list of model names")
-    return sorted(set(v))
+    if not isinstance(v, dict) or not all(isinstance(k, str) and k and isinstance(n, list)
+                                          and all(isinstance(x, str) and x for x in n) for k, n in v.items()):
+        raise ValueError("ollama_pulled: an object of instance to a list of model names")
+    out = {k: sorted({tag(x) for x in n}) for k, n in v.items() if n}
+    return out or None
 
 
-CHECKS = {"episodes": _folder, "local_ai": _answer, "ollama": _instance, "ollama_model": _model, "ollama_pulled": _names}
+APPEARANCES = ("system", "light", "dark")
+
+
+def _appearance(v) -> str | None:
+    if v not in (None, *APPEARANCES):
+        raise ValueError(f"appearance: {v!r} is not one of {', '.join(APPEARANCES)}")
+    return None if v == "system" else v   # system is the default, so it is not stored
+
+
+CHECKS = {"episodes": _folder, "local_ai": _answer, "appearance": _appearance, "ollama": _instance, "ollama_model": _model,
+          "ollama_pulled": _pulled}
+
+
+def appearance() -> str:
+    """The colour scheme chosen: "system" (the default), "light" or "dark"."""
+    return load()["appearance"] or "system"
 
 
 def _read() -> dict:

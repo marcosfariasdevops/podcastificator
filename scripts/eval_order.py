@@ -31,7 +31,7 @@ def main() -> None:
     ap.add_argument("--runs", type=int, default=3)
     a = ap.parse_args()
     why = contentorder.llm_unavailable()
-    print(f"model {contentorder.MODEL}: {why or 'ready'}")
+    print(f"model {contentorder.model()}: {why or 'ready'}")
     totals: dict[str, list[float]] = {}
     for root in a.episodes:
         clips = Episode.open(root).sources()[0]

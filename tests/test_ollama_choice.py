@@ -43,7 +43,7 @@ class Fake:
                     if body["model"] == "nope:1b":
                         return self._send([{"status": "pulling manifest"}, {"error": "pull model manifest: file does not exist"}],
                                           stream=True)
-                    fake.models[body["model"]] = 4_000_000_000
+                    fake.models[settings.tag(body["model"])] = 4_000_000_000   # Ollama adds :latest
                     steps = [{"status": "pulling manifest"}] + [
                         {"status": "pulling abc", "digest": "abc", "total": 100, "completed": c} for c in (10, 40, 100)
                     ] + [{"status": "success"}]
@@ -56,7 +56,7 @@ class Fake:
             def do_DELETE(self):
                 body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or "{}")
                 fake.seen.append(("DELETE", self.path, body))
-                if fake.models.pop(body["model"], None) is None:
+                if fake.models.pop(settings.tag(body["model"]), None) is None:
                     return self._send({"error": "not found"}, 404)
                 self._send({})
 
@@ -114,7 +114,7 @@ def test_test_reports_reachable_with_the_version_or_not(ollama):
 
 
 def test_models_lists_name_and_size_and_marks_the_ones_the_app_pulled(ollama):
-    settings.save({"ollama": ollama.url, "ollama_pulled": ["qwen2.5:7b"]})
+    settings.save({"ollama": ollama.url, "ollama_pulled": {ollama.url: ["qwen2.5:7b"], "own": ["llama3.2:3b"]}})
     assert localai.models() == [{"name": "llama3.2:3b", "size": 2_000_000_000, "pulled": False},
                                 {"name": "qwen2.5:7b", "size": 4_700_000_000, "pulled": True}]
     settings.save({"ollama": "http://127.0.0.1:1"})
@@ -128,9 +128,63 @@ def test_pull_streams_progress_into_the_log_and_remembers_what_it_added(ollama):
     localai.pull_model("phi4:14b", log.append)
     assert ("POST", "/api/pull", {"model": "phi4:14b", "stream": True}) in ollama.seen
     assert log[0].startswith("Pulling phi4:14b") and "pulling abc 40%" in log and log[-1] == "phi4:14b is ready."
-    assert settings.get("ollama_pulled") == ["phi4:14b"]
+    assert settings.get("ollama_pulled") == {ollama.url: ["phi4:14b"]}
     localai.pull_model("llama3.2:3b", log.append)                   # already there: not the app's to remove
-    assert settings.get("ollama_pulled") == ["phi4:14b"]
+    assert settings.get("ollama_pulled") == {ollama.url: ["phi4:14b"]}
+
+
+def test_a_model_pulled_without_a_tag_is_recorded_and_removed_as_name_latest(ollama):
+    settings.save({"ollama": ollama.url})
+    localai.pull_model("mistral", lambda m: None)                   # Ollama lists it as mistral:latest
+    assert settings.get("ollama_pulled") == {ollama.url: ["mistral:latest"]}
+    assert [m["pulled"] for m in localai.models() if m["name"] == "mistral:latest"] == [True]
+    settings.save({"ollama_model": "mistral"})
+    with pytest.raises(ValueError, match="in use"):
+        localai.remove_model("mistral:latest")                      # the in-use check normalises too
+    settings.save({"ollama_model": None})
+    localai.remove_model("mistral")
+    assert "mistral:latest" not in ollama.models and settings.get("ollama_pulled") is None
+
+
+def test_the_pulled_record_is_per_instance_so_another_instances_copy_is_never_removed(ollama):
+    other = Fake({"qwen2.5:7b": 1})
+    try:
+        settings.save({"ollama": ollama.url})
+        localai.pull_model("qwen2.5:7b", lambda m: None)            # already on this one: not recorded
+        settings.save({"ollama": other.url, "ollama_pulled": {ollama.url: ["qwen2.5:7b"]}})
+        assert [m["pulled"] for m in localai.models()] == [False]   # other's own copy is not offered for Remove
+        with pytest.raises(ValueError, match="not pulled by podcastificator"):
+            localai.remove_model("qwen2.5:7b")
+        assert not [r for r in other.seen if r[0] == "DELETE"]
+    finally:
+        other.close()
+
+
+def test_the_pulled_record_cannot_be_set_through_the_settings_api():
+    from podcastificator import webui
+    with pytest.raises(ValueError, match="kept by the app"):
+        webui.save_settings(None, {"ollama_pulled": {"own": ["x:1"]}})
+    assert settings.get("ollama_pulled") is None
+
+
+def test_setup_on_another_instance_installs_and_runs_nothing_and_only_pulls(ollama, monkeypatch):
+    fake = Fake({})
+    try:
+        settings.save({"ollama": fake.url})
+        monkeypatch.setattr(localai, "binary", lambda: None)        # no ollama anywhere
+        monkeypatch.setattr(localai, "FLATPAK", True)
+        monkeypatch.setattr(localai, "fetch", lambda *a, **k: pytest.fail("downloaded Ollama"))
+        monkeypatch.setattr(localai, "serve", lambda *a, **k: pytest.fail("started Ollama"))
+        ran = []
+        log = []
+        localai.install(log.append, run=lambda *a, **k: ran.append(a))
+        assert ran == [] and "Installing Ollama..." not in log
+        assert [r[1] for r in fake.seen if r[0] == "POST"] == ["/api/pull"]
+        assert fake.seen[-1][2]["model"] == contentorder.model()
+        monkeypatch.setattr(localai, "install", lambda log: None)
+        assert not any("sudo" in m for m in localai.start()["log"])
+    finally:
+        fake.close()
 
 
 def test_a_failed_pull_says_why_and_a_bad_name_is_refused(ollama):
@@ -159,7 +213,7 @@ def test_start_pull_runs_in_the_job_log(ollama):
 
 
 def test_only_a_model_the_app_pulled_can_be_removed(ollama):
-    settings.save({"ollama": ollama.url, "ollama_pulled": ["qwen2.5:7b"]})
+    settings.save({"ollama": ollama.url, "ollama_pulled": {ollama.url: ["qwen2.5:7b"]}})
     with pytest.raises(ValueError, match="not pulled by podcastificator"):
         localai.remove_model("llama3.2:3b")
     settings.save({"ollama_model": "qwen2.5:7b"})

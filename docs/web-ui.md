@@ -25,7 +25,7 @@ there, and a file already in `raw/` is skipped. **Prepare** runs `prepare`. **Op
 uv run podcastificator edit episodes/bdc-2026-11-06       # opens http://localhost:8765/
 ```
 
-**Settings → Local AI** chooses the Ollama instance (the app's own, started on a free port; the system's, `127.0.0.1:11434`; or another URL, with a **Test** button that shows the version) and the model: the instance's models are listed with their size, any model can be pulled by name (progress in the log) and a model the app pulled can be removed. A note says when the model is small or large for the features. The choice applies to the next AI job with no restart; `PODCASTIFICATOR_OLLAMA` and `PODCASTIFICATOR_LLM` still override it and are shown as such. The AI buttons ask the provider chosen under **Settings → AI provider**: the local Ollama model, or the Claude or
+**Settings → Local AI** chooses the Ollama instance (the app's own, started on a free port; the system's, `127.0.0.1:11434`; or another URL, with a **Save and test** button that saves the choice and shows the version) and the model: the instance's models are listed with their size, any model can be pulled by name (progress in the log) and a model the app pulled can be removed. A note says when the model is small or large for the features. The choice applies to the next AI job with no restart; `PODCASTIFICATOR_OLLAMA` and `PODCASTIFICATOR_LLM` still override it and are shown as such. The AI buttons ask the provider chosen under **Settings → AI provider**: the local Ollama model, or the Claude or
 OpenAI API (see the README).
 
 **Find retakes** (Edit step) asks the AI for false starts and production talk inside clips, shown underlined
@@ -68,6 +68,7 @@ on the page, stops the server and the `ollama serve` it started. The code is in 
 
 - It follows the desktop's light or dark style and accent colour, and the page gets the style as
   `prefers-color-scheme`.
+- **Settings → Appearance** picks System, Light or Dark. The server writes the choice into each page (`data-theme` on `<html>` and the `theme-color` meta) so a browser shows it from the first paint; System leaves it to `prefers-color-scheme`. The window follows the setting within a second through `Adw.StyleManager`.
 - The header bar has Back (Alt+←) and the main menu: **Settings** (Ctrl+,), **About** and **Quit** (Ctrl+Q).
   F5 reloads the page.
 - A link that leaves the local server opens in the default browser.

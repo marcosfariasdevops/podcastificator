@@ -303,6 +303,7 @@ def test_settings_choose_the_ollama_instance_and_model_and_the_api_lists_pulls_a
             time.sleep(0.02)
         assert [m["name"] for m in call("/api/local-ai/models")[1]["models"]] == ["llama3.2:3b", "phi4:14b"]
         assert call("/api/local-ai/delete", {"model": "llama3.2:3b"})[0] == 400      # not pulled by the app
+        assert put({"ollama_pulled": {"own": ["x:1"]}})[0] == 400                    # the app's own bookkeeping
         code, r = call("/api/local-ai/delete", {"model": "phi4:14b"})
         assert code == 200 and [m["name"] for m in r["models"]] == ["llama3.2:3b"]
     finally:
