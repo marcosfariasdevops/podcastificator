@@ -24,7 +24,7 @@ DEFAULTS: dict = {
     "speakers": {},
     "speaker_rules": [],
     "chains": {"voice": ["highpass=f=80", "afftdn=nf=-25:tn=1", "loudnorm=I=-18:TP=-2:LRA=7"]},
-    "edit": {"gap": 0.35, "max_pause": 0.9, "pad": 0.06, "autocut_phrases": [], "edge_window": 8, "auto_fix": True,
+    "edit": {"gap": 0.35, "max_pause": 0.9, "pad": 0.06, "autocut_phrases": None, "edge_window": 8, "auto_fix": True,
              "max_speedup": 1.0},
     "output": {
         "format": "mp3", "bitrate": "128k", "sample_rate": 44100, "channels": 1,
@@ -33,8 +33,44 @@ DEFAULTS: dict = {
     "transcription": {"model": "small", "compute_type": "int8"},
     "check": {"silence_db": -50, "silence_min": 1.5, "loudness_tolerance": 1.0, "clip_spread": 3.0,
               "lra_max": 10, "snr_min": 20,
-              "fillers": ["hã", "ãh", "ã", "hum", "humm", "hmm", "eh", "ah", "uh", "éé", "ééé"]},
+              "fillers": None},
 }
+# None for edit.autocut_phrases and check.fillers: the format's language picks them (LANGUAGES).
+
+# Per language: the hesitation words check counts when kept, and the spoken production talk autocut marks when it
+# opens or closes a clip (regexes over the lowercased text with punctuation and apostrophes removed). The phrase
+# lists are deliberately small: "ready?" right after another question, and "are we recording?" style questions
+# that open a clip, which ordinary speech seldom starts with. Verb and object talk ("I'm going to start the
+# audio") is left to a format's own list, since a built-in one cuts real speech a show never meant to lose.
+LANGUAGES: dict[str, dict[str, list[str]]] = {
+    "pt": {
+        "fillers": ["hã", "ãh", "ã", "hum", "humm", "hmm", "eh", "ah", "uh", "éé", "ééé"],
+        "autocut_phrases": [
+            r"(?<=\? )pronto(?=\?)|^((oi|ol[aá]|al[oô]|ok|gente) ){0,2}(t[aá] gravando|t[aá] me ouvindo)(?=\?)",
+        ],
+    },
+    "en": {
+        "fillers": ["um", "umm", "uh", "uhh", "er", "erm", "hmm", "hm", "ah", "eh"],
+        "autocut_phrases": [
+            r"(?<=\? )ready(?=\?)|^((ok|okay|hi|hello|hey|so) ){0,2}(are we recording|is it recording|is this recording|can you hear me)(?=\?)",
+        ],
+    },
+}
+
+
+def language_defaults(language: str | None, key: str) -> list[str]:
+    """What a format of this language gets for `key` ("fillers" or "autocut_phrases") when it does not set it. A
+    regional code (pt-BR) counts as its language. For a language without a list, and for "auto" (Whisper detects it
+    per clip, so the format has no one language), the fillers are only the sounds every list shares (hmm, eh,
+    ah, uh): a word of one list can be a real word in another ("um" is Portuguese for "a"), and there are no
+    phrases, since a wrong language's phrases could cut real speech."""
+    known = LANGUAGES.get(str(language or "").lower().split("-")[0].split("_")[0])
+    if known:
+        return list(known[key])
+    if key == "fillers":
+        lists = [v[key] for v in LANGUAGES.values()]
+        return [w for w in lists[0] if all(w in other for other in lists)]
+    return []
 
 
 def defaults() -> dict:
@@ -277,7 +313,12 @@ def _build(path: Path, d: dict) -> Format:
     for k in ("gap", "max_pause", "pad", "edge_window"):
         if not isinstance(e[k], (int, float)) or e[k] < 0:
             raise FormatError(f"edit.{k} must be a number >= 0, got {e[k]!r}")
-    for pat in e["autocut_phrases"]:
+    phrases = e["autocut_phrases"]
+    if phrases is None:
+        phrases = language_defaults(d["language"], "autocut_phrases")
+    if not isinstance(phrases, list):
+        raise FormatError(f"edit.autocut_phrases must be a list of regexes, got {phrases!r}")
+    for pat in phrases:
         try:
             re.compile(pat)
         except re.error as err:
@@ -287,7 +328,7 @@ def _build(path: Path, d: dict) -> Format:
     if not isinstance(e["max_speedup"], (int, float)) or not 1 <= e["max_speedup"] <= 2:
         raise FormatError(f"edit.max_speedup must be a number from 1 (off) to 2, got {e['max_speedup']!r}")
     edit = EditSettings(float(e["gap"]), float(e["max_pause"]), float(e["pad"]),
-                        tuple(e["autocut_phrases"]), float(e["edge_window"]), e["auto_fix"], float(e["max_speedup"]))
+                        tuple(phrases), float(e["edge_window"]), e["auto_fix"], float(e["max_speedup"]))
 
     c = d["check"]
     nums = ("silence_db", "silence_min", "loudness_tolerance", "clip_spread", "lra_max", "snr_min")
@@ -299,9 +340,10 @@ def _build(path: Path, d: dict) -> Format:
     for k in ("silence_min", "loudness_tolerance", "clip_spread", "lra_max"):
         if c[k] <= 0:
             raise FormatError(f"check.{k} must be > 0, got {c[k]!r}")
-    if not isinstance(c["fillers"], list) or not all(isinstance(f, str) and f.strip() for f in c["fillers"]):
-        raise FormatError(f"check.fillers must be a list of words, got {c['fillers']!r}")
-    check = CheckSettings(*(float(c[k]) for k in nums), tuple(f.strip() for f in c["fillers"]))
+    fillers = c["fillers"] if c["fillers"] is not None else language_defaults(d["language"], "fillers")
+    if not isinstance(fillers, list) or not all(isinstance(f, str) and f.strip() for f in fillers):
+        raise FormatError(f"check.fillers must be a list of words, got {fillers!r}")
+    check = CheckSettings(*(float(c[k]) for k in nums), tuple(f.strip() for f in fillers))
 
     return Format(
         path=path, name=d["name"] or path.stem, language=d["language"], max_duration=d["max_duration"],

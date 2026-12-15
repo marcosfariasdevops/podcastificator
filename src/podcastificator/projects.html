@@ -340,7 +340,7 @@ function transcriptionForm(g, w) {
     ["fr", "French"], ["de", "German"], ["it", "Italian"]];
   if (!langs.some(l => l[0] === t.language)) langs.push([t.language, t.language]);
   return `<div class="step now"><span class="n">Tr</span><div><h3>Transcription</h3>
-    <p class="mute">The Whisper model and language the New project form starts from. Projects that already exist keep theirs; changing these does not make them outdated or transcribe them again. A format that names its own model or language wins over these when you start a project from it.</p>
+    <p class="mute">The Whisper model and language the New project form starts from. Projects that already exist keep theirs; changing these does not make them outdated or transcribe them again. A format that names its own model or a language other than auto wins over these when you start a project from it; one on auto takes the Settings language.</p>
     <div class="form"><label for="tr-model">Default model</label><select id="tr-model">${w.models.map(m =>
       `<option value="${m.name}" ${m.name === t.model ? "selected" : ""}>${m.name}: ~${MB(m.mb * 1e6)}, ${esc(m.speed)}</option>`).join("")}</select>
     <label for="tr-lang">Default language</label><select id="tr-lang">${langs.map(([c, n]) =>
