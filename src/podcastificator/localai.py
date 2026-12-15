@@ -79,11 +79,10 @@ def models_dir() -> Path | None:
     return None
 
 
-def _env() -> dict:
-    """Points `ollama` at our instance (contentorder.OLLAMA), on the models already downloaded when there are some."""
-    env = {**os.environ}
-    if contentorder.OLLAMA:   # not started yet: only the models folder is wanted (own_folder)
-        env["OLLAMA_HOST"] = contentorder.OLLAMA.split("://")[-1]
+def _models_env() -> dict:
+    """The models folder our `ollama` uses, as environment variables: the one that already holds the model in use
+    when there is one. Needs no running instance."""
+    env = {}
     if d := models_dir():
         env["OLLAMA_MODELS"] = str(d)
         if not os.access(d, os.W_OK):
@@ -93,6 +92,19 @@ def _env() -> dict:
     return env
 
 
+def _folder(env: dict) -> str:
+    return env.get("OLLAMA_MODELS") or os.environ.get("OLLAMA_MODELS") or str(Path.home() / ".ollama/models")
+
+
+def _env() -> dict:
+    """The environment of an `ollama` command for our own instance: always pointed at it (contentorder.OLLAMA), so
+    the CLI never falls back to its default, 127.0.0.1:11434, the system's. RuntimeError(NOT_RUNNING) when ours has not
+    been started: ensure_own() first."""
+    if not contentorder.OLLAMA:
+        raise RuntimeError(NOT_RUNNING)
+    return {**os.environ, **_models_env(), "OLLAMA_HOST": contentorder.OLLAMA.split("://")[-1]}
+
+
 def _free_port() -> int:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
@@ -100,23 +112,35 @@ def _free_port() -> int:
 
 
 def serve(log=print) -> None:
+    """Start our own `ollama serve` and wait until it answers (not until the AI provider can: that may be a cloud one)."""
     global PROC, OWN_FOLDER
+    if not contentorder.own_instance():
+        raise RuntimeError("serve() starts the app's own Ollama, and another instance is chosen")
     if not os.environ.get("PODCASTIFICATOR_OLLAMA"):
         # shortcut: the port is free when picked but could be taken before ollama binds it; serve then fails once
         contentorder.OLLAMA = f"http://127.0.0.1:{_free_port()}"
     log("Starting ollama serve...")
     env = _env()
-    OWN_FOLDER = env.get("OLLAMA_MODELS") or str(Path.home() / ".ollama/models")
+    OWN_FOLDER = _folder(env)
     PROC = subprocess.Popen([binary() or "ollama", "serve"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                             start_new_session=True)   # own session: Ctrl+C reaches podcastificator, which then stops it
     for _ in range(30):
         time.sleep(1)
         if PROC.poll() is not None:
             raise RuntimeError(f"ollama serve exited with {PROC.returncode}")
-        if contentorder.llm_unavailable() != NOT_RUNNING:
+        if contentorder.ollama_unavailable() != NOT_RUNNING:   # answering: the model may still be missing
             return
     stop()
     raise RuntimeError("ollama serve did not start")
+
+
+def ensure_own(log=print) -> None:
+    """The rule for anything aimed at the app's own Ollama (an `ollama` command, a pull or a removal): start it first,
+    or fail with NOT_RUNNING when it is not installed. Another instance (the system's, a URL) is left alone."""
+    if contentorder.own_instance() and contentorder.ollama_unavailable() == NOT_RUNNING:
+        if not binary():
+            raise RuntimeError(NOT_RUNNING)
+        serve(log)
 
 
 def ensure(log=print) -> str | None:
@@ -203,9 +227,8 @@ def install(log=print, run=subprocess.run) -> None:
             run(["sudo", "dnf", "install", "-y", "ollama"], check=True)
         else:
             run(["sh", "-c", "curl -fsSL https://ollama.com/install.sh | sh"], check=True)
-    if contentorder.llm_unavailable() == NOT_RUNNING:
-        serve(log)
-    if contentorder.llm_unavailable():
+    ensure_own(log)   # the Ollama just installed, or already there, answers before the model is pulled
+    if contentorder.ollama_unavailable():
         log(f"Downloading {contentorder.model()}...")
         run([binary() or "ollama", "pull", contentorder.model()], check=True, env=_env())
 
@@ -291,7 +314,7 @@ def own_folder() -> str:
     """The models folder the app's own Ollama serves from: the running one's, else the one _env() would start it on."""
     if OWN_FOLDER and PROC is not None and PROC.poll() is None:
         return OWN_FOLDER
-    return _env().get("OLLAMA_MODELS") or str(Path.home() / ".ollama/models")
+    return _folder(_models_env())
 
 
 def instance_key() -> str:
@@ -335,6 +358,7 @@ def pull_model(name: str, log=print) -> None:
     there before is remembered as pulled by the app. RuntimeError on a refusal or a broken stream."""
     if not MODEL_NAME.fullmatch(name):
         raise ValueError(f"{name!r} is not a model name such as llama3.2:3b")
+    ensure_own(log)
     url = contentorder.ollama_url()
     if url is None:
         raise RuntimeError(NOT_RUNNING)
@@ -370,15 +394,15 @@ def pull_model(name: str, log=print) -> None:
 def remove_model(name: str) -> None:
     """Remove a model this app pulled into the instance in use (never one the user had before, nor one pulled into
     another instance). ValueError for any other, or the one in use."""
-    name = settings.tag(name)
-    url = contentorder.ollama_url()
-    if url is None:
-        raise RuntimeError(NOT_RUNNING)
-    key = instance_key()
+    name, key = settings.tag(name), instance_key()
     if name not in pulled(key):
         raise ValueError(f"{name} was not pulled by podcastificator into this instance; remove it with ollama rm")
     if name == settings.tag(contentorder.model()):
         raise ValueError(f"{name} is the model in use; choose another first")
+    ensure_own()
+    url = contentorder.ollama_url()
+    if url is None:
+        raise RuntimeError(NOT_RUNNING)
     try:
         _json(url, "/api/delete", {"model": name}, method="DELETE")
     except urllib.error.HTTPError as e:
@@ -400,8 +424,6 @@ def start_pull(name: str) -> dict:
 
     def run():
         try:
-            if startable(contentorder.ollama_unavailable()):
-                serve(JOB["log"].append)
             pull_model(name, JOB["log"].append)
         except (OSError, RuntimeError, ValueError) as e:
             JOB["error"] = str(e)

@@ -179,9 +179,9 @@ def test_a_pull_is_recorded_under_the_instance_it_started_on_even_if_the_choice_
 
 
 def test_the_own_instance_is_keyed_by_its_models_folder_not_its_port(monkeypatch, tmp_path):
-    monkeypatch.setattr(localai, "_env", lambda: {"OLLAMA_MODELS": str(tmp_path / "a")})
+    monkeypatch.setattr(localai, "_models_env", lambda: {"OLLAMA_MODELS": str(tmp_path / "a")})
     a = localai.instance_key()
-    monkeypatch.setattr(localai, "_env", lambda: {"OLLAMA_MODELS": str(tmp_path / "b")})
+    monkeypatch.setattr(localai, "_models_env", lambda: {"OLLAMA_MODELS": str(tmp_path / "b")})
     assert a == f"own:{tmp_path / 'a'}" and localai.instance_key() == f"own:{tmp_path / 'b'}" != a
     monkeypatch.setattr(contentorder, "OLLAMA", "http://127.0.0.1:5555")      # another port, same folder: same key
     assert localai.instance_key() == f"own:{tmp_path / 'b'}"
@@ -194,7 +194,10 @@ def test_the_own_instance_not_started_says_not_running_instead_of_crashing(monke
     assert contentorder.ollama_url() is None
     with pytest.raises(RuntimeError, match="ollama not running"):
         localai.pull_model("phi4:14b", lambda m: None)
-    with pytest.raises(RuntimeError, match="ollama not running"):
+    with pytest.raises(ValueError, match="not pulled"):               # nothing recorded: no need to start anything
+        localai.remove_model("phi4:14b")
+    settings.save({"ollama_pulled": {localai.instance_key(): ["phi4:14b"]}})
+    with pytest.raises(RuntimeError, match="ollama not running"):    # recorded, but not installed: cannot be started
         localai.remove_model("phi4:14b")
     assert localai.instance_key().startswith("own:")                 # no crash with OLLAMA unset
     localai.start_pull("phi4:14b")
@@ -210,7 +213,7 @@ def test_a_started_own_instance_is_keyed_by_the_folder_it_was_started_on(monkeyp
 
     monkeypatch.setattr(localai, "PROC", Running())
     monkeypatch.setattr(localai, "OWN_FOLDER", str(tmp_path / "started"))
-    monkeypatch.setattr(localai, "_env", lambda: {"OLLAMA_MODELS": str(tmp_path / "now")})   # what a new start would use
+    monkeypatch.setattr(localai, "_models_env", lambda: {"OLLAMA_MODELS": str(tmp_path / "now")})   # what a new start would use
     assert localai.instance_key() == f"own:{tmp_path / 'started'}"
 
 
