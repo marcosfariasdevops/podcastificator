@@ -2,8 +2,8 @@
 
 The window serves the projects on a free port of 127.0.0.1 while it is open. Closing it, Quit in the menu or Quit on
 the page ask first while there are unsaved edits or a job runs, then stop the server and close the window. libadwaita
-follows the desktop's light or dark style and accent colour, and WebKitGTK hands the style to the page as
-prefers-color-scheme. Links that leave the local server open in the default browser; a download (an
+follows the desktop's light or dark style and accent colour while Settings -> Appearance is System (Light or Dark
+force the scheme, SCHEMES), and WebKitGTK hands the style to the page as prefers-color-scheme. Links that leave the local server open in the default browser; a download (an
 exported episode) asks where to save it through the file chooser portal. A job that ends while the window is not
 the active one shows a desktop notification (Gio.Notification, through the Notification portal in the Flatpak);
 clicking it raises the window on that episode (notices.py, Settings -> Notifications).
@@ -22,10 +22,10 @@ from .webui import Workspace, server
 APP_ID = "io.github.marcosfariasdevops.Podcastificator"
 NEEDS = "the app window needs GTK 4, libadwaita and WebKitGTK 6.0 with PyGObject: run it as the Flatpak"
 STATE = "window.json"
-# Run in the page when the window closes: the editor's unsaved-changes question, then /api/quit, which answers 409
+# Run in the page when the window closes: the editor's askQuit() (unsaved edits or an open split dialog), then /api/quit, which answers 409
 # while a job runs. Returns "stopped", "kept" (the user said no) or "failed".
 ASK_QUIT = """
-if (typeof dirty === 'function' && dirty() && !confirm('Unsaved changes are lost on quit. Quit anyway?')) return 'kept';
+if (typeof askQuit === 'function' && !askQuit()) return 'kept';
 const go = force => fetch('/api/quit', { method: 'POST', body: JSON.stringify({ force }) });
 let r = await go(false);
 if (r.status === 409) {
@@ -67,6 +67,11 @@ def color_scheme(appearance: str | None) -> str:
     return SCHEMES.get(appearance or "system", "DEFAULT")
 
 
+def _quote(name: str) -> str:
+    """The name as WebKit writes it in a URL: encodeURIComponent leaves !'()* alone, quote() would not."""
+    return quote(name, safe="!'()*")
+
+
 def is_local(uri: str, base: str) -> bool:
     """A page of our own server (or WebKit's about:blank), which the window shows; anything else goes to the browser."""
     return uri.startswith(base) or uri == "about:blank"
@@ -76,8 +81,8 @@ def episode_url(base: str, project: str | None, editor: bool = False) -> str:
     """The page that shows a project's job: its editor (/p/<name>/) for an editor job, whose result only that page
     holds, else the projects page with the folder name as the hash."""
     if project and editor:
-        return f"{base}p/{quote(project)}/"
-    return base + (f"#{quote(project)}" if project else "")
+        return f"{base}p/{_quote(project)}/"
+    return base + (f"#{_quote(project)}" if project else "")
 
 
 def target(current: str | None, base: str, project: str | None, editor: bool) -> str | None:
@@ -85,7 +90,7 @@ def target(current: str | None, base: str, project: str | None, editor: bool) ->
     editor, or the projects page on it), so nothing is lost by reloading; else episode_url."""
     if project and current:
         here = current.split("#")[0]
-        if here == f"{base}p/{quote(project)}/":
+        if here == f"{base}p/{_quote(project)}/":
             return None
         if not editor and current == episode_url(base, project):
             return None
