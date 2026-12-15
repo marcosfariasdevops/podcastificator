@@ -12,5 +12,6 @@ How podcastificator works, step by step. The [README](../README.md) has the setu
 | [Code map](code-map.md) | which module does what |
 | [Flatpak](flatpak.md) | the package, what is in it, its permissions and its CI build |
 | [Releasing](releasing.md) | versions, the changelog and cutting a release |
+| [Testing and the gate](testing.md) | what CI runs, review tiers and auto-merge |
 
 [features/](features/) holds the plans of features built in batches.
