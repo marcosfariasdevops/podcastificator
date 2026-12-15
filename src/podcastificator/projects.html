@@ -208,7 +208,8 @@ function poll(name) {
 
 function render() {
   const main = document.getElementById("main");
-  if (location.hash.startsWith("#settings")) return settings();
+  // #settings-… is a project whose title starts with "Settings", not a Settings page
+  if (location.hash === "#settings" || location.hash.startsWith("#settings/")) return settings();
   const f = folder(), p = !f && cur() ? P() : null;
   if (f) return main.innerHTML = browse(f);
   if (!cur()) return main.innerHTML = browse([]);
@@ -314,7 +315,7 @@ function providerForm(a) {
     rows += prow(esc(t("settings.provider.model")), `<span id="ai-mh"><button class="quiet" id="ai-list" type="button">${esc(t("settings.provider.list_models"))}</button></span>`,
       `<input id="ai-m" list="ai-models" value="${esc(c.model)}"><datalist id="ai-models"></datalist>`, "ai-m");
     if (a.provider === "openai") rows += expander(esc(t("settings.provider.base_url")),
-      `<input id="ai-url" value="${esc(a.baseUrl)}" placeholder="https://api.openai.com/v1"><p class="hint">${esc(t("settings.provider.base_url_hint"))}</p>`);
+      `<input id="ai-url" aria-label="${esc(t("settings.provider.base_url"))}" value="${esc(a.baseUrl)}" placeholder="https://api.openai.com/v1"><p class="hint">${esc(t("settings.provider.base_url_hint"))}</p>`);
   }
   // the local provider is saved as soon as it is picked, so only a cloud one, with its key and model, has a Save
   if (cloud) rows += prow("", "", `<button class="primary" id="ai-save" type="button">${esc(t("settings.save"))}</button>
@@ -436,8 +437,8 @@ function wireTranscription() {
 function notifyForm(g) {
   const ask = !g.window && typeof Notification !== "undefined";
   const on = ask && Notification.permission === "granted" && localStorage.notify === "1";
-  const rows = (g.window ? prow(esc(t("settings.notify.on")), "", sw('id="ntf-on"', g.saved.notifications)) : "")
-    + (ask ? prow(esc(t("settings.notify.web")), esc(t(Notification.permission === "denied" ? "settings.notify.denied" : "settings.notify.ask")), sw('id="ntf-web"', on)) : "");
+  const rows = (g.window ? prow(esc(t("settings.notify.on")), "", sw('id="ntf-on"', g.saved.notifications), "ntf-on") : "")
+    + (ask ? prow(esc(t("settings.notify.web")), esc(t(Notification.permission === "denied" ? "settings.notify.denied" : "settings.notify.ask")), sw('id="ntf-web"', on), "ntf-web") : "");
   return group(esc(t("settings.notify.title")), rows, { desc: esc(t(g.window ? "settings.notify.intro_window" : "settings.notify.intro_web")) }) + `<p class="err" id="ntf-err"></p>`;
 }
 function wireNotify() {
@@ -496,7 +497,7 @@ function ollamaForm(s) {
       `<input id="ol-m" list="ol-models" value="${esc(s.ollamaModel)}" ${s.modelEnv ? "disabled" : ""}><datalist id="ol-models"></datalist>
       ${s.modelEnv ? `<span class="hint">${esc(t("settings.set_by", { name: s.modelEnv }))}</span>` : `<button id="ol-use" type="button">${esc(t("settings.ollama.use_model"))}</button>`}`, "ol-m")
     + `<div id="ol-list">${prow(esc(t("settings.ollama.loading")), "", "")}</div>`
-    + expander(esc(t("settings.ollama.pull_label")), `<input id="ol-pull" placeholder="llama3.1:8b" autocomplete="off">
+    + expander(esc(t("settings.ollama.pull_label")), `<input id="ol-pull" aria-label="${esc(t("settings.ollama.pull_label"))}" placeholder="llama3.1:8b" autocomplete="off">
       <p><button id="ol-pull-go" type="button" ${s.running || !s.aiOn ? "disabled" : ""}>${esc(t("settings.ollama.pull"))}</button>
       <span class="hint">${esc(t("settings.ollama.pull_hint"))}</span></p>`)
     + prow("", "", `<button class="primary" id="ai-on" ${s.running || !s.aiOn ? "disabled" : ""}>${esc(t(s.ready ? "settings.local.run_again" : "settings.local.setup"))}</button>`)
@@ -557,8 +558,8 @@ function wireOllama(s) {
 // whole AI off (and stops the app's own ollama serve). They apply to every provider.
 function aiFeaturesForm(g) {
   const off = g.saved.ai_features || {};
-  const rows = prow(esc(t("settings.ai.use")), "", sw('id="aif-on"', g.saved.ai_on))
-    + Object.entries(g.aiFeatures).map(([k, label]) => prow(esc(label), "", sw(`data-aif="${esc(k)}"`, off[k] !== false, !g.saved.ai_on))).join("");
+  const rows = prow(esc(t("settings.ai.use")), "", sw('id="aif-on"', g.saved.ai_on), "aif-on")
+    + Object.entries(g.aiFeatures).map(([k, label]) => prow(esc(label), "", sw(`id="aif-${esc(k)}" data-aif="${esc(k)}"`, off[k] !== false, !g.saved.ai_on), `aif-${esc(k)}`)).join("");
   return group(esc(t("settings.ai.title")), rows, { desc: esc(t("settings.ai.hint")) }) + `<p class="err" id="aif-err"></p>`;
 }
 function wireAiFeatures(g) {

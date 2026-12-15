@@ -8,7 +8,7 @@ formats, commands and files.
 
 ### Changed
 
-- Settings is a sidebar of three pages, **General**, **Transcription** and **AI** (tabs on a narrow window), with each setting in a row (title left, control right) in boxed groups: switches instead of checkboxes, a segmented control for Appearance, and expanders for what is rarely needed (another Ollama URL, pulling a model, the setup log, the OpenAI base URL). Local AI shows only when the provider is the local one. In the app window the projects page no longer repeats the header bar menu's Settings and Quit.
+- Settings is a sidebar of three pages, **General**, **Transcription** and **AI** (tabs on a narrow window), with each setting in a row (title left, control right) in boxed groups: switches instead of checkboxes, a segmented control for Appearance, and expanders for what is rarely needed (pulling a model, the setup log, the OpenAI base URL). Local AI shows only when the provider is the local one. In the app window the projects page no longer repeats the header bar menu's Settings and Quit.
 
 ### Fixed
 
