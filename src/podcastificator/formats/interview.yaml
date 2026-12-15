@@ -1,7 +1,9 @@
 # Starter format: a host and guests, recorded as separate clips (WhatsApp voice messages, phone memos).
 # Copy it to make your show; every key not set falls back to defaults in config.py. Language, fillers and
-# production-talk phrases follow `language` (pt and en have lists), which the New project form fills from Settings → Transcription.
+# production-talk phrases follow `language` (pt and en have lists); with `auto` only the shared fillers count and no phrases are cut,
+# so set `language` for your show.
 name: Interview
+language: auto            # Whisper detects it per clip; the New project form offers the Settings language instead
 vocabulary: ""             # names and terms Whisper should spell right; guests go in episode.yaml
 max_duration: null         # seconds; render warns when the edit runs over
 
@@ -24,10 +26,10 @@ chains:
   voice:
     - highpass=f=80
     - {filter: adeclip, when: clipped >= 5}   # real clipping; Opus decode overshoot gives 1-2 events per clip
-    - {filter: "afftdn=nf=-25:tn=1", when: snr < 35}   # noisy raw only: 2026-11-16 guest phone clips 26-28 dB, host 44-52
+    - {filter: "afftdn=nf=-25:tn=1", when: snr < 35}   # noisy raw clips only
     - agate=threshold=0.003:ratio=4:range=0.05:attack=5:release=250  # mute hiss under -50 dBFS so loudnorm can't lift it ~40 dB at clip starts
     - acompressor=threshold=-21dB:ratio=3:attack=5:release=120:makeup=2
-    - loudnorm=I=-18:TP=-2:LRA=7   # level every clip the same so host/guest match
+    - loudnorm=I=-18:TP=-2:LRA=7   # level every clip the same so host and guest match
 
 edit:
   gap: 0.35                # silence inserted between clips (s)

@@ -45,7 +45,7 @@ LANGUAGES: dict[str, dict[str, list[str]]] = {
         "autocut_phrases": [
             r"vou (come[cç]ar|gravar|mandar|enviar)( (o|a|os|as))?( (primeiro|primeira|segundo|segunda|pr[oó]ximo|pr[oó]xima|[uú]ltimo|[uú]ltima))? ?(parte|[aá]udio|[aá]udios|grava[cç][aã]o|pergunta|resposta)?",
             r"(come[cç]ando|gravando|testando)( (o|a))?( (primeiro|segundo|[aá]udio|grava[cç][aã]o))?",
-            r"(pronto|t[aá] gravando|deu certo)\?",
+            r"(pronto|t[aá] gravando|deu certo)(?=\?)",   # only as a question: a bare "deu certo" is speech
             r"deixa eu (come[cç]ar|gravar|repetir|recome[cç]ar)( de novo)?",
             r"(vou|deixa eu) (repetir|recome[cç]ar)",
             r"(acabou|terminei|fim)( o| a)?( [aá]udio| grava[cç][aã]o)?",
@@ -53,13 +53,14 @@ LANGUAGES: dict[str, dict[str, list[str]]] = {
     },
     "en": {
         "fillers": ["um", "umm", "uh", "uhh", "er", "erm", "hmm", "hm", "ah", "eh"],
+        # Only talk nobody says as content: an object (audio, take, clip) or "again" after the verb, so "we should do
+        # this again" or "recording studios" stay.
         "autocut_phrases": [
-            r"(im|i am|ill|i will|lets|let us|let me|were|we are)( going to| gonna)? (start|begin|record|send|try)( (the|this|that|a|an|it))?( (first|second|next|last|final))?( (part|take|clip|audio|recording|question|answer|again|over))?",
-            r"(starting|recording|testing)( (the|this|a))?( (first|second|audio|recording|take))?",
+            r"(im|i am|ill|i will|lets|let us|let me|we are)( going to| gonna)? (start|begin|record)( (the|this|that|a|an))?( (first|second|next|last|final))? (part|take|clip|audio|recording|question|answer)",
+            r"(starting|recording|testing) (the|this|a)( (first|second|next))? (audio|recording|take|clip)",
             r"ready(?=\?)|(are we recording|is it recording|is this recording|did that work|can you hear me)",
-            r"(let me|lemme) (start|try|record|redo|repeat|restart)( (that|this))?( again| over)?",
-            r"(start|try|do) (that|this) (again|over)",
-            r"(im|i am) (done|finished)( (with )?(this|that))?|end of (the )?(audio|recording|take|clip)",
+            r"(let me|lemme|im going to|im gonna) (start|record|redo|restart|repeat)( (that|this|it))? (again|over)",
+            r"(im|i am) (done|finished) with (this|that) (take|clip|audio|recording)|end of (the )?(audio|recording|take|clip)",
         ],
     },
 }
@@ -68,13 +69,15 @@ LANGUAGES: dict[str, dict[str, list[str]]] = {
 def language_defaults(language: str | None, key: str) -> list[str]:
     """What a format of this language gets for `key` ("fillers" or "autocut_phrases") when it does not set it. A
     regional code (pt-BR) counts as its language. For a language without a list, and for "auto" (Whisper detects it
-    per clip, so the format has no one language), the fillers are those of every language, since hesitation sounds
-    carry over, and there are no phrases: a wrong language's phrases could cut real speech."""
+    per clip, so the format has no one language), the fillers are only the sounds every list shares (hmm, eh, ah, uh): a word of one list can be
+    a real word in another ("um" is Portuguese for "a"), and there are no phrases, since a wrong language's
+    phrases could cut real speech."""
     known = LANGUAGES.get(str(language or "").lower().split("-")[0].split("_")[0])
     if known:
         return list(known[key])
     if key == "fillers":
-        return list(dict.fromkeys(w for v in LANGUAGES.values() for w in v[key]))
+        lists = [v[key] for v in LANGUAGES.values()]
+        return [w for w in lists[0] if all(w in other for other in lists)]
     return []
 
 
