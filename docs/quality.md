@@ -12,6 +12,24 @@ Dead air usually means Whisper stretched a word over a pause, so pause shortenin
 that word in `edit.md`. A cut on speech usually means Whisper ended a word early: keep or strike one more word
 there. Thresholds live under `check:` in the format. Echo/reverb isn't detected yet.
 
+What one `render` does, from `edit.md` to a scored file:
+
+```mermaid
+flowchart TD
+    edit["edit.md<br/>or a render's cut list, for Fix"] --> plan["cutlist.plan<br/>kept words to seconds, pauses shortened,<br/>intro and outro"]
+    plan --> fix{"edit.auto_fix on,<br/>or a Fix?"}
+    fix -- yes --> tidy["fix.tidy<br/>cut edges to quiet moments,<br/>hidden pauses cut"]
+    fix -- no --> fit
+    tidy --> fit{"speed to fit on?"}
+    fit -- yes --> speed["cutlist.fit<br/>slowest clips sped up,<br/>up to edit.max_speedup"]
+    fit -- no --> realise
+    speed --> realise["render.realise<br/>decode, splice the pieces with gaps"]
+    realise --> master["audio.master<br/>two-pass loudness, encode"]
+    master --> out["out/episode-vN.mp3<br/>and vN.edit.md"]
+    out --> check["check.episode<br/>dead air, cuts on speech, fillers, loudness"]
+    check --> score["score.json<br/>notes, audio, edit, overall"]
+```
+
 ## Auto fix
 
 `render` fixes two problems from the audio itself, without touching `edit.md` (`edit.auto_fix: false` in the format
@@ -53,3 +71,18 @@ word, outlines it and plays the moment as edited. Each metric scores 100 when go
 **audio** averages loudness on target, headroom, loudness range, clip match and background noise, **edit**
 averages dead air, cuts on speech, fillers per minute and fit to `max_duration`, and the score is the mean of the
 two (90+ great, 75+ good, 50+ fair). The score compares renders of the same show; the notes say where to fix.
+
+```mermaid
+flowchart LR
+    loud["loudness on target"] --> audio["audio"]
+    head["headroom"] --> audio
+    lra["loudness range"] --> audio
+    match["clip match"] --> audio
+    noise["background noise"] --> audio
+    dead["dead air"] --> ed["edit"]
+    cuts["cuts on speech"] --> ed
+    fill["fillers per minute"] --> ed
+    len["fit to max_duration"] --> ed
+    audio --> overall["score<br/>mean of the two"]
+    ed --> overall
+```

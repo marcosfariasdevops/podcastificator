@@ -10,6 +10,20 @@ commands or files, and a patch (0.x.y) only fixes.
 
 ## Steps
 
+```mermaid
+flowchart TD
+    branch["branch off dev<br/>uv version, CHANGELOG, metainfo"] --> pr1["pull request into dev"]
+    pr1 --> pr2["pull request dev → main"]
+    pr2 --> tag["tag vX.Y.Z on main, push it"]
+    tag --> rel["release.yml"]
+    rel --> tests["tests"]
+    rel --> ver["tag matches pyproject.toml,<br/>CHANGELOG has its section"]
+    rel --> fp["Flatpak bundle"]
+    tests --> gh["GitHub release<br/>podcastificator.flatpak and the notes"]
+    ver --> gh
+    fp --> gh
+```
+
 1. On a branch off `dev`, set the version: `uv version 0.3.0` (or `uv version --bump minor`). It updates
    `pyproject.toml` and `uv.lock`; `podcastificator --version` reads it from there.
 2. In `CHANGELOG.md`, rename `## [Unreleased]` to `## [0.3.0] - <date>`, add a new empty
