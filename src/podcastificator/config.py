@@ -42,13 +42,14 @@ DEFAULTS: dict = {
 LANGUAGES: dict[str, dict[str, list[str]]] = {
     "pt": {
         "fillers": ["hã", "ãh", "ã", "hum", "humm", "hmm", "eh", "ah", "uh", "éé", "ééé"],
+        # Narrow, like the English list: an object (audio, recording, question) after the verb, so "vou começar uma
+        # empresa" or "acabou a guerra" stay, and "pronto?" or "deu certo?" only open a clip or follow a question.
         "autocut_phrases": [
-            r"vou (come[cç]ar|gravar|mandar|enviar)( (o|a|os|as))?( (primeiro|primeira|segundo|segunda|pr[oó]ximo|pr[oó]xima|[uú]ltimo|[uú]ltima))? ?(parte|[aá]udio|[aá]udios|grava[cç][aã]o|pergunta|resposta)?",
-            r"(come[cç]ando|gravando|testando)( (o|a))?( (primeiro|segundo|[aá]udio|grava[cç][aã]o))?",
-            r"(pronto|t[aá] gravando|deu certo)(?=\?)",   # only as a question: a bare "deu certo" is speech
-            r"deixa eu (come[cç]ar|gravar|repetir|recome[cç]ar)( de novo)?",
-            r"(vou|deixa eu) (repetir|recome[cç]ar)",
-            r"(acabou|terminei|fim)( o| a)?( [aá]udio| grava[cç][aã]o)?",
+            r"vou (come[cç]ar|gravar|mandar|enviar)( (o|a|os|as))?( (primeiro|primeira|segundo|segunda|pr[oó]ximo|pr[oó]xima|[uú]ltimo|[uú]ltima))? (parte|[aá]udio|[aá]udios|grava[cç][aã]o|pergunta|resposta)",
+            r"(come[cç]ando|gravando|testando)( (o|a))?( (primeiro|segundo))? ([aá]udio|grava[cç][aã]o)",
+            r"(?:^|(?<=\? ))(pronto|deu certo)(?=\?)|t[aá] gravando(?=\?)",
+            r"deixa eu (come[cç]ar|gravar|repetir|recome[cç]ar) de novo|deixa eu (repetir|recome[cç]ar)( (o|a))? ([aá]udio|grava[cç][aã]o|pergunta)",
+            r"(acabou|terminei)( o| a)? ([aá]udio|grava[cç][aã]o)|fim d[oa] ([aá]udio|grava[cç][aã]o)",
         ],
     },
     "en": {
@@ -321,7 +322,9 @@ def _build(path: Path, d: dict) -> Format:
     for k in ("gap", "max_pause", "pad", "edge_window"):
         if not isinstance(e[k], (int, float)) or e[k] < 0:
             raise FormatError(f"edit.{k} must be a number >= 0, got {e[k]!r}")
-    phrases = e["autocut_phrases"] if e["autocut_phrases"] is not None else language_defaults(d["language"], "autocut_phrases")
+    phrases = e["autocut_phrases"]
+    if phrases is None:
+        phrases = language_defaults(d["language"], "autocut_phrases")
     if not isinstance(phrases, list):
         raise FormatError(f"edit.autocut_phrases must be a list of regexes, got {phrases!r}")
     for pat in phrases:

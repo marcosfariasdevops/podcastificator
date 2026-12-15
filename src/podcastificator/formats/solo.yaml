@@ -1,6 +1,7 @@
-# Starter format: one voice, recorded as clips. Copy it to make your show; every key not set falls back to
-# defaults in config.py. Language, fillers and production-talk phrases follow `language` (pt and en have lists); with `auto` only the shared fillers count and no phrases are cut,
-# so set `language` for your show.
+# Starter format: one voice, recorded as clips.
+# Copy it to make your show; every key not set falls back to defaults in config.py. Fillers and production-talk
+# phrases follow `language` (pt and en have lists); with `auto` only the shared fillers count and no phrases
+# are cut, so set `language` for your show.
 name: Solo
 language: auto            # Whisper detects it per clip; the New project form offers the Settings language instead
 vocabulary: ""             # names and terms Whisper should spell right

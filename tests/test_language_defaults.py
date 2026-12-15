@@ -148,3 +148,36 @@ def test_new_project_offers_the_settings_language_for_a_starter(tmp_path):
     d = config.defaults()
     assert _prefill(load_format(BUNDLED_FORMATS / "interview.yaml"), d)["language"] == "en"
     assert _prefill(load_format(BUNDLED_FORMATS / "bom-dia-cuite.yaml"), d)["language"] == "pt"
+
+
+@pytest.mark.parametrize("text", [
+    "Você se sentiu pronto?", "Quando você soube que estava pronto?", "E aí, deu certo?",
+    "E a mudança pra Lisboa, deu certo?", "O projeto ficou pronto? Conta pra gente.",
+    "Vou começar uma empresa nova", "Vou gravar um disco no ano que vem", "Ela estava testando a vacina",
+    "Começando a vida em outro país", "Gravando um disco novo em casa",
+    "Depois do divórcio vou recomeçar em outra cidade", "Deixa eu começar contando como foi",
+    "Acabou a guerra e fomos embora", "e foi o fim", "deu certo o plano ontem",
+])
+def test_ordinary_portuguese_at_a_clip_edge_keeps_every_word(tmp_path, text):
+    f = fmt(tmp_path, "language: pt\n")
+    assert autocut.suggest(words(text), list(f.edit.autocut_phrases), 8) == set()
+
+
+@pytest.mark.parametrize("text", [
+    "Você se sentiu pronto?", "Quando você soube que estava pronto?", "E aí, deu certo?",
+    "E a mudança pra Lisboa, deu certo?", "O projeto ficou pronto? Conta pra gente.", "deu certo o plano ontem",
+])
+def test_the_example_show_keeps_its_own_phrases_but_not_the_questions_pronto_and_deu_certo(text):
+    f = load_format(BUNDLED_FORMATS / "bom-dia-cuite.yaml")
+    assert autocut.suggest(words(text), list(f.edit.autocut_phrases), 8) == set()
+
+
+@pytest.mark.parametrize("text", [
+    "vou começar o primeiro áudio agora olá", "vou mandar o próximo áudio olá", "gravando o segundo áudio olá",
+    "testando o áudio olá", "deixa eu começar de novo olá", "deixa eu repetir a pergunta olá",
+    "acabou o áudio", "terminei a gravação", "fim do áudio", "pronto? vamos lá então", "tá gravando? bom dia",
+    "deu certo? ótimo", "Oi, tudo bem? Pronto? Então vamos",
+])
+def test_portuguese_production_talk_still_goes(tmp_path, text):
+    f = fmt(tmp_path, "language: pt\n")
+    assert autocut.suggest(words(text), list(f.edit.autocut_phrases), 8)
