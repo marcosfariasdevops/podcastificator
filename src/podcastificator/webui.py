@@ -159,6 +159,9 @@ class Editor:
             unavailable = {}
         else:
             orders, unavailable = self.auto.orders, self.auto.unavailable
+        if not settings.ai_enabled("order"):   # switched off: the model's order and its reason are hidden too
+            orders = {m: o for m, o in orders.items() if m != "llm"}
+            unavailable = {m: r for m, r in unavailable.items() if m != "llm"}
         options = []
         for m in autoorder.ORDER_METHODS:
             order = orders.get(m)
@@ -1186,13 +1189,14 @@ def save_settings(ws: Workspace, body: dict) -> dict:
     if private := [k for k in settings.PRIVATE if isinstance(body, dict) and k in body]:
         raise ValueError(f"{private[0]} is kept by the app, not set here")
     change = settings.check(body)
-    if change.get("ai_on") is False and settings.ai_enabled() and running(None, ws):
+    turning_off = change.get("ai_on") is False and settings.ai_enabled()
+    if turning_off and running(None, ws):
         raise ValueError("a job is running: turn the AI off when it is done")
     if "episodes" in change:
         ws.move(Path(change["episodes"]) if change["episodes"] else settings.default_episodes())
     settings.save(change)
-    if not settings.ai_enabled():
-        localai.stop()   # off for the whole AI: the app's own ollama serve stops (another Ollama is left alone)
+    if turning_off:
+        localai.stop()   # this save turned the AI off: the app's own ollama serve stops (another Ollama is left alone)
     return settings_status(ws)
 
 

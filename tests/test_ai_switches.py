@@ -168,7 +168,41 @@ def test_saving_off_stops_the_own_ollama_and_a_single_feature_does_not(tmp_path,
     assert settings.ai_enabled("order")
 
 
-def test_turning_the_ai_off_waits_for_a_running_job(tmp_path, monkeypatch):
+def test_saving_another_setting_while_the_ai_is_off_does_not_stop_a_running_setup(tmp_path, monkeypatch):
+    stopped = []
+    monkeypatch.setattr(localai, "stop", lambda: stopped.append(1))
+    ws = webui.Workspace(tmp_path)
+    webui.save_settings(ws, {"ai_on": False})
+    assert stopped == [1]
+    webui.save_settings(ws, {"notifications": False})
+    webui.save_settings(ws, {"ai_on": False})
+    assert stopped == [1]
+
+
+def test_setup_pull_and_removal_are_refused_while_the_ai_is_off(monkeypatch):
+    started = []
+    monkeypatch.setattr(localai, "serve", lambda log=print: started.append(1))
+    monkeypatch.setattr(localai, "binary", lambda: "/x/ollama")
+    settings.save({"ai_on": False})
+    for call in (localai.start, lambda: localai.start_pull("llama3.2:3b"), lambda: localai.remove_model("llama3.2:3b")):
+        with pytest.raises(ValueError, match="the AI is off in Settings"):
+            call()
+    with pytest.raises(RuntimeError, match="the AI is off"):
+        localai.ensure_own()
+    assert started == [] and not localai.JOB["running"] and localai.status()["aiOn"] is False
+
+
+def test_sorting_hides_the_models_order_and_its_reason_while_the_order_check_is_off(tmp_path, prepared_guest):
+    from podcastificator import autoorder
+    ep, ed = split_editor(tmp_path, prepared_guest)
+    ids = sorted(ed.sources)
+    ed.auto = autoorder.AutoOrder(orders={"llm": ids[::-1]})
+    assert "llm" in [o["method"] for o in ed.state()["sorting"]["options"]]
+    settings.save({"ai_features": {"order": False}})
+    assert "llm" not in [o["method"] for o in ed.state()["sorting"]["options"]]
+
+
+def test_turning_the_ai_off_is_refused_while_a_job_runs(tmp_path, monkeypatch):
     monkeypatch.setattr(localai, "stop", lambda: None)
     ws = webui.Workspace(tmp_path)
     (tmp_path / "show").mkdir()

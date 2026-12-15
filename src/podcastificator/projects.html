@@ -432,7 +432,7 @@ function ollamaForm(s) {
     <div id="ol-list" class="hint">Loading the models…</div>
     <label for="ol-pull">Pull a model</label>
     <input id="ol-pull" placeholder="llama3.1:8b" autocomplete="off">
-    <p><button id="ol-pull-go" type="button" ${s.running ? "disabled" : ""}>Pull</button>
+    <p><button id="ol-pull-go" type="button" ${s.running || !s.aiOn ? "disabled" : ""}>Pull</button>
       <span class="hint">Progress shows in the log below.</span></p>
     <p class="err" id="ol-err"></p></div>`;
 }
@@ -519,7 +519,7 @@ async function settings(setup) {
     ${ollamaForm(s)}
     <p>${s.ready ? `<span class="badge st-done">Ready</span>` : `<span class="badge st-prepare">${esc(s.running ? "Setting up…" : s.reason)}</span>`}
 </p>
-    <p><button class="primary" id="ai-on" ${s.running ? "disabled" : ""}>${s.ready ? "Run setup again" : "Set up local AI"}</button></p>
+    <p><button class="primary" id="ai-on" ${s.running || !s.aiOn ? "disabled" : ""}>${s.ready ? "Run setup again" : "Set up local AI"}</button></p>
     <pre class="log" id="ai-log" ${s.log.length ? "" : "hidden"}>${esc(s.log.join("\n"))}</pre>${s.error ? `<p class="err">${esc(s.error)}</p>` : ""}</div></div>`;
   wireProvider(a);
   wireLibrary();

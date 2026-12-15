@@ -134,9 +134,20 @@ def serve(log=print) -> None:
     raise RuntimeError("ollama serve did not start")
 
 
+OFF = "the AI is off in Settings"
+
+
+def _require_on() -> None:
+    """The setup, a pull and a removal start the app's own ollama serve, which the whole-AI switch keeps stopped."""
+    if not settings.ai_enabled():
+        raise ValueError(f"{OFF}: turn it on first")
+
+
 def ensure_own(log=print) -> None:
     """The rule for anything aimed at the app's own Ollama (an `ollama` command, a pull or a removal): start it first,
     or fail with NOT_RUNNING when it is not installed. Another instance (the system's, a URL) is left alone."""
+    if not settings.ai_enabled() and contentorder.own_instance():
+        raise RuntimeError(OFF)
     if contentorder.own_instance() and contentorder.ollama_unavailable() == NOT_RUNNING:
         if not binary():
             raise RuntimeError(NOT_RUNNING)
@@ -147,7 +158,7 @@ def ensure(log=print) -> str | None:
     """Why the AI provider cannot answer, after starting Ollama when it is the provider and is installed but not
     running; None when ready. A cloud provider needs no start."""
     if not settings.ai_enabled():
-        return "the AI is off in Settings"   # the app's own ollama serve is not started
+        return OFF   # the app's own ollama serve is not started
     reason = contentorder.llm_unavailable()
     if startable(reason):
         serve(log)
@@ -246,14 +257,15 @@ def status() -> dict:
     """The local AI's setup, whichever provider the AI features use."""
     reason = contentorder.llm_unavailable() if aiprovider.provider() == "ollama" else contentorder.ollama_unavailable()
     return {"model": contentorder.model_label(), "ollamaModel": contentorder.model(), "answer": settings.get("local_ai"),
-            "instance": settings.get("ollama") or "own", "url": contentorder.ollama_url(),
+            "aiOn": settings.ai_enabled(), "instance": settings.get("ollama") or "own", "url": contentorder.ollama_url(),
             "instanceEnv": settings.overridden("ollama"), "modelEnv": settings.overridden("ollama_model"),
             "note": size_note(contentorder.model()), "ready": reason is None, "reason": reason, **JOB,
             "log": list(JOB["log"])}
 
 
 def start() -> dict:
-    """Run the setup in a thread; a second call while it runs does nothing."""
+    """Run the setup in a thread; a second call while it runs does nothing. ValueError while the AI is off."""
+    _require_on()
     if not JOB["running"]:
         first = [] if FLATPAK or not contentorder.own_instance() else ["sudo may ask for your password in the terminal running podcastificator web."]
         JOB.update(running=True, log=first, error="")
@@ -396,6 +408,7 @@ def pull_model(name: str, log=print) -> None:
 def remove_model(name: str) -> None:
     """Remove a model this app pulled into the instance in use (never one the user had before, nor one pulled into
     another instance). ValueError for any other, or the one in use."""
+    _require_on()
     name, key = settings.tag(name), instance_key()
     if name not in pulled(key):
         raise ValueError(f"{name} was not pulled by podcastificator into this instance; remove it with ollama rm")
@@ -418,6 +431,7 @@ def remove_model(name: str) -> None:
 def start_pull(name: str) -> dict:
     """Pull in a thread, logging into JOB like the setup (one job at a time; a call while one runs does nothing).
     Starts the app's own Ollama first when that is the instance and it is installed."""
+    _require_on()
     if not MODEL_NAME.fullmatch(name):
         raise ValueError(f"{name!r} is not a model name such as llama3.2:3b")
     if JOB["running"]:
