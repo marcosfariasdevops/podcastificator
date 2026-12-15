@@ -4,7 +4,9 @@ The window serves the projects on a free port of 127.0.0.1 while it is open. Clo
 the page ask first while there are unsaved edits or a job runs, then stop the server and close the window. libadwaita
 follows the desktop's light or dark style and accent colour, and WebKitGTK hands the style to the page as
 prefers-color-scheme. Links that leave the local server open in the default browser; a download (an
-exported episode) asks where to save it through the file chooser portal.
+exported episode) asks where to save it through the file chooser portal. A job that ends while the window is not
+the active one shows a desktop notification (Gio.Notification, through the Notification portal in the Flatpak);
+clicking it raises the window on that episode (notices.py, Settings -> Notifications).
 """
 from __future__ import annotations
 
@@ -12,8 +14,9 @@ import json
 import threading
 from importlib.metadata import version
 from pathlib import Path
+from urllib.parse import quote
 
-from . import settings
+from . import notices, settings
 from .webui import Workspace, server
 
 APP_ID = "io.github.marcosfariasdevops.Podcastificator"
@@ -69,6 +72,31 @@ def is_local(uri: str, base: str) -> bool:
     return uri.startswith(base) or uri == "about:blank"
 
 
+def episode_url(base: str, project: str | None, editor: bool = False) -> str:
+    """The page that shows a project's job: its editor (/p/<name>/) for an editor job, whose result only that page
+    holds, else the projects page with the folder name as the hash."""
+    if project and editor:
+        return f"{base}p/{quote(project)}/"
+    return base + (f"#{quote(project)}" if project else "")
+
+
+def target(current: str | None, base: str, project: str | None, editor: bool) -> str | None:
+    """Where a clicked notification takes the window: None when the page it shows already is that episode (the
+    editor, or the projects page on it), so nothing is lost by reloading; else episode_url."""
+    if project and current:
+        here = current.split("#")[0]
+        if here == f"{base}p/{quote(project)}/":
+            return None
+        if not editor and current == episode_url(base, project):
+            return None
+    return episode_url(base, project, editor)
+
+
+def to_show(found: list, focused: bool) -> list:
+    """The notices to show now: none while the window is the active one (the page shows the job itself)."""
+    return [] if focused else found
+
+
 def load_state(path: Path | None = None) -> dict:
     """The saved window size and maximized flag, else the defaults; a broken file counts as none."""
     path = path or settings.CONFIG / STATE
@@ -107,6 +135,7 @@ def _window(url: str, stopped: threading.Event) -> None:   # pragma: no cover - 
     Adw, Gio, GLib, Gtk, WebKit = _gi()
     GLib.set_prgname(APP_ID)   # the X11 WM_CLASS, which the desktop file's StartupWMClass matches
     app = Adw.Application(application_id=APP_ID)
+    notices.BUS.attached = True   # jobs that end now queue a notice for the window (see _build)
 
     def activate(app) -> None:
         if win := app.get_active_window():   # a second launch raises the open window
@@ -207,6 +236,26 @@ def _build(app, url, stopped, Adw, Gio, GLib, Gtk, WebKit):   # pragma: no cover
         return False
 
     view.connect("decide-policy", decide)
+
+    def show_episode(spec: str) -> None:   # a notification was clicked: raise the window on that episode
+        win.present()
+        if to := target(view.get_uri(), url, spec[1:] or None, spec[:1] == "e"):
+            view.load_uri(to)
+
+    show = Gio.SimpleAction.new("show-episode", GLib.VariantType.new("s"))
+    show.connect("activate", lambda _a, target: show_episode(target.get_string()))
+    app.add_action(show)
+
+    def notify() -> bool:
+        for notice in to_show(notices.BUS.drain(), win.is_active()):
+            n = Gio.Notification.new(notice.title)
+            n.set_body(notice.body)
+            n.set_priority(Gio.NotificationPriority.NORMAL if notice.ok else Gio.NotificationPriority.HIGH)
+            n.set_default_action_and_target_value("app.show-episode", GLib.Variant.new_string(("e" if notice.editor else "p") + (notice.project or "")))
+            app.send_notification(None, n)   # each one stands alone: a later job does not replace an earlier result
+        return GLib.SOURCE_CONTINUE
+
+    GLib.timeout_add(1000, notify)
 
     def destination(download, suggested: str) -> bool:
         dialog = Gtk.FileDialog(title="Save Episode", initial_name=suggested)
