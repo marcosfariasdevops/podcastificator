@@ -18,6 +18,8 @@ import os
 import re
 from pathlib import Path
 
+from . import whispermodels
+
 CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "podcastificator"
 FILE = CONFIG / "settings.json"
 OLD_MARKER = CONFIG / "local-ai"   # before settings.json: "yes" or "no"
@@ -27,6 +29,8 @@ DEFAULTS: dict = {
     "appearance": None,   # "system" (None), "light" or "dark": the colour scheme of the window and the pages
     "notifications": True,   # notify (in the app window) when a job ends while the window is in the background
     "local_ai": None,     # the first run's answer to "use the local AI?": "yes", "no", or None (not asked yet)
+    "whisper_model": None,  # the Whisper model the New project form starts from; None: small
+    "language": None,       # the spoken language (Whisper code) the New project form starts from, or "auto"; None: pt
 }
 ENV = {"episodes": "PODCASTIFICATOR_EPISODES"}
 FOLDER_NAME = "Podcastificator"
@@ -49,6 +53,21 @@ def _answer(v) -> str | None:
     return v
 
 
+def _model(v) -> str | None:
+    if v is not None and v not in whispermodels.MODELS:
+        raise ValueError(f"whisper_model: {v!r} is not one of {', '.join(whispermodels.MODELS)} or null")
+    return v
+
+
+def _language(v) -> str | None:
+    """A Whisper language code (pt, en, haw...), "auto" to detect it, or None for the default."""
+    if v is None:
+        return None
+    if not isinstance(v, str) or v.strip().lower() not in whispermodels.LANGUAGES | {whispermodels.AUTO}:
+        raise ValueError(f"language: {v!r} is not a language code (pt, en, es...), auto or null")
+    return v.strip().lower()
+
+
 def _switch(v) -> bool | None:
     if v is not None and not isinstance(v, bool):
         raise ValueError(f"notifications: {v!r} is not true or false")
@@ -64,7 +83,8 @@ def _appearance(v) -> str | None:
     return None if v == "system" else v   # system is the default, so it is not stored
 
 
-CHECKS = {"episodes": _folder, "local_ai": _answer, "appearance": _appearance, "notifications": _switch}
+CHECKS = {"episodes": _folder, "local_ai": _answer, "appearance": _appearance, "notifications": _switch,
+          "whisper_model": _model, "language": _language}
 
 
 def appearance() -> str:

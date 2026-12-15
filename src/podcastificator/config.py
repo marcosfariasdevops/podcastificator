@@ -35,6 +35,26 @@ DEFAULTS: dict = {
               "lra_max": 10, "snr_min": 20,
               "fillers": ["hã", "ãh", "ã", "hum", "humm", "hmm", "eh", "ah", "uh", "éé", "ééé"]},
 }
+
+
+def defaults() -> dict:
+    """DEFAULTS with the app-wide transcription settings (Settings → Transcription) over them: what the New project
+    form starts from. A format already made is not affected: load_format reads DEFAULTS, so changing the setting
+    never makes an existing episode outdated."""
+    from . import settings   # settings.json lives beside the formats; imported here to keep config's import light
+    saved, d = settings.load(), copy.deepcopy(DEFAULTS)
+    for key, check in (("language", settings.CHECKS["language"]), ("whisper_model", settings.CHECKS["whisper_model"])):
+        try:
+            v = check(saved[key])   # a hand-edited file may hold what save() would refuse
+        except ValueError:
+            continue
+        if v and key == "language":
+            d["language"] = v
+        elif v:
+            d["transcription"]["model"] = v
+    return d
+
+
 FREE_FORM = {"speakers", "chains"}  # user-named keys inside these maps
 
 # ffmpeg encoder arguments per output format.
