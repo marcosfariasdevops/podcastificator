@@ -133,21 +133,45 @@ class Missing(Coded, LookupError):
     """Something that is not there (404)."""
 
 
+class Reason(str):
+    """The English reason the AI is not available (a contentorder or aiprovider text): worded by
+    aiprovider.reason_text when a Note that holds it is worded."""
+
+
+NUMBERS = {"secs", "min", "max", "lu", "snr", "value", "limit", "tol", "speedup", "saved", "over", "list", "lufs"}
+_DECIMAL = re.compile(r"(?<![\w.:])(\d+)\.(\d+)(?=$|[\s,;)×])|(?<=×)(\d+)\.(\d+)")
+
+
+def _word(name: str, v, lang: str | None):
+    """A value of a Note in lang: a Note inside is worded, a reason is worded, a list is joined, and the numbers a
+    pt-BR text shows get the decimal comma (only the values named in NUMBERS: a clip id such as 004.1 stays)."""
+    if isinstance(v, Note):
+        return v.message(lang)
+    if isinstance(v, Reason):
+        from . import aiprovider   # late: aiprovider imports this module
+        return aiprovider.reason_text(str(v), lang)
+    if isinstance(v, (list, tuple)):
+        return ", ".join(str(_word(name, x, lang)) for x in v)
+    if isinstance(v, str) and name in NUMBERS and (lang or current()) == "pt-BR":
+        return _DECIMAL.sub(lambda m: f"{m[1] or m[3]},{m[2] or m[4]}", v)
+    return v
+
+
 class Note(str):
     """A message of the engine (a check note, a warning, a log line) that is its English text and also a catalogue
     key with its values, so the pages can word it in the language in use (localize). Everything that reads it as a
-    string, the CLI, edit.md, score.json, the tests, sees the English."""
+    string, the CLI, edit.md, score.json, the tests, sees the English. A value may be a Note, a Reason or a list."""
 
     key: str
     values: dict
 
     def __new__(cls, key: str, **values):
-        self = super().__new__(cls, t(key, DEFAULT, **values))
+        self = super().__new__(cls, t(key, DEFAULT, **{k: _word(k, v, DEFAULT) for k, v in values.items()}))
         self.key, self.values = key, values
         return self
 
     def message(self, lang: str | None = None) -> str:
-        return t(self.key, lang, **{k: v.message(lang) if isinstance(v, Note) else v for k, v in self.values.items()})
+        return t(self.key, lang, **{k: _word(k, v, lang) for k, v in self.values.items()})
 
     def __reduce__(self):   # copy and pickle rebuild it from its key
         return (Note, (self.key,), None) if not self.values else (_rebuild, (self.key, self.values))
@@ -161,36 +185,71 @@ def _rebuild(key: str, values: dict) -> Note:
 
 
 NOTE_PREFIXES = ("note.", "warn.", "log.", "sort.")
+NESTED = {"where", "label", "method", "reason"}   # the values that hold engine text of their own
 
 
 @cache
-def _patterns() -> list[tuple[str, re.Pattern]]:
-    """Each engine key with the regular expression its English text makes ({name} matches anything; a name that
-    comes twice must match the same text), the most specific (most fixed text) first."""
+def _patterns() -> list[tuple[str, list[tuple[str, str]]]]:
+    """Each engine key with its English text as tokens (("lit", text) and ("ph", name)), the most specific (most
+    fixed text) first."""
     english = catalogue(DEFAULT)
     out = []
     for key, text in english.items():
         if not key.startswith(NOTE_PREFIXES) or len(re.sub(r"\{\w+\}", "", text).strip()) < 3:
             continue
-        seen, parts = set(), []
-        for piece in re.split(r"(\{\w+\})", text):
-            if m := re.fullmatch(r"\{(\w+)\}", piece):
-                parts.append(f"(?P={m[1]})" if m[1] in seen else f"(?P<{m[1]}>.+?)")
-                seen.add(m[1])
-            else:
-                parts.append(re.escape(piece))
-        out.append((len(text) - 2 * len(re.findall(r"\{\w+\}", text)), key, re.compile("".join(parts), re.S)))
-    return [(key, rx) for _, key, rx in sorted(out, key=lambda x: -x[0])]
+        tokens = [("ph", p[1:-1]) if re.fullmatch(r"\{\w+\}", p) else ("lit", p) for p in re.split(r"(\{\w+\})", text) if p]
+        out.append((len(text) - 2 * len(re.findall(r"\{\w+\}", text)), key, tokens))
+    return [(key, tokens) for _, key, tokens in sorted(out, key=lambda x: -x[0])]
+
+
+def _match(tokens, text: str) -> dict | None:
+    """The values of the placeholders if text is the template of tokens, else None. Each placeholder takes at least
+    one character, up to the next fixed text where it first appears; one pass over the text, no backtracking."""
+    end = len(text)
+    if tokens[-1][0] == "lit":
+        if not text.endswith(tokens[-1][1]):
+            return None
+        end -= len(tokens[-1][1])
+        tokens = tokens[:-1]
+    pos, vals = 0, {}
+    for k, (kind, v) in enumerate(tokens):
+        if kind == "lit":
+            if not text.startswith(v, pos) or pos + len(v) > end:
+                return None
+            pos += len(v)
+            continue
+        if k + 1 < len(tokens):
+            j = text.find(tokens[k + 1][1], pos + 1, end)
+            if j < 0:
+                return None
+            value, pos = text[pos:j], j
+        else:
+            if end - pos < 1:
+                return None
+            value, pos = text[pos:end], end
+        if vals.setdefault(v, value) != value:
+            return None
+    return vals if pos == end else None
+
+
+def _nested(name: str, value: str):
+    if name == "reason":
+        return Reason(value)
+    if name == "where":   # places, joined by ", ": some are words ("gap after 002_Guest"), most are not
+        parts = [recognize(p) for p in value.split(", ")]
+        return parts if any(isinstance(p, Note) for p in parts) else value
+    return recognize(value)
 
 
 def recognize(text: str) -> str:
-    """text as a Note when it is the English of an engine key (what a cache, score.json or the auto-order record
-    kept from an earlier run), else as it is."""
+    """text as a Note when it is, whole, the English of an engine key (what a cache, score.json or the auto-order
+    record kept from an earlier run), else as it is. Only the values that hold engine text (NESTED) are looked into,
+    so a file name or a transcript word is never worded."""
     if isinstance(text, Note) or not isinstance(text, str):
         return text
-    for key, rx in _patterns():
-        if m := rx.fullmatch(text):
-            return Note(key, **{k: recognize(v) for k, v in m.groupdict().items()})
+    for key, tokens in _patterns():
+        if (vals := _match(tokens, text)) is not None:
+            return Note(key, **{k: _nested(k, v) if k in NESTED else v for k, v in vals.items()})
     return text
 
 
@@ -224,7 +283,8 @@ def error_body(error: BaseException) -> dict:
 
 
 _PLACEHOLDER = re.compile(r"\{\{([A-Za-z][\w.]*)\}\}")
-HELPERS = """const t = (k, v) => { const s = I18N[k] ?? k; return v ? s.replace(/\\{(\\w+)\\}/g, (m, n) => n in v ? v[n] : m) : s; };
+HELPERS = """const nf = (x, d = 1) => new Intl.NumberFormat(LANG, { minimumFractionDigits: d, maximumFractionDigits: d }).format(x);   // a number in the language in use
+const t = (k, v) => { const s = I18N[k] ?? k; return v ? s.replace(/\\{(\\w+)\\}/g, (m, n) => n in v ? v[n] : m) : s; };
 const tn = (k, n, v) => { const f = k + "." + (n === 0 ? "other" : new Intl.PluralRules(LANG).select(n)); return t(f in I18N ? f : k + ".other", { n, ...v }); };"""
 
 

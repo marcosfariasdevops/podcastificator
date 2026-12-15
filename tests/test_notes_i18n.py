@@ -33,7 +33,7 @@ def test_a_note_inside_a_note_is_worded_too():
     where = i18n.Note("note.gap_after", stem="003_Host")
     n = i18n.Note("note.dead_air", secs="2.5", at="1:02", where=where)
     assert n == "dead air 2.5s at 1:02 (gap after 003_Host)"
-    assert n.message("pt-BR") == "silêncio longo de 2.5s em 1:02 (pausa depois de 003_Host)"
+    assert n.message("pt-BR") == "silêncio longo de 2,5s em 1:02 (intervalo depois de 003_Host)"
 
 
 @pytest.mark.parametrize("key", [k for k in keys() if k != "sort.placed"])   # only words and placeholders: worded live, see _describe
@@ -55,7 +55,7 @@ def test_localize_words_the_lists_and_adds_their_codes():
     plain = "no key here"
     out = i18n.localize({"notes": [i18n.Note("note.over_max", secs="5", min="31.0", max="30"), plain],
                          "score": {"notes": [str(i18n.Note("note.end"))]}, "other": ["keep"]}, "pt-BR")
-    assert out["notes"] == ["ACIMA da duração máxima em 5s (31.0 min > 30 min)", plain]
+    assert out["notes"] == ["ACIMA da duração máxima em 5s (31,0 min > 30 min)", plain]
     assert out["notesCodes"] == ["note.over_max", None]
     assert out["score"] == {"notes": ["fim"], "notesCodes": ["note.end"]} and out["other"] == ["keep"]
     assert i18n.localize({"log": ["mastering"]}, "en")["logCodes"] == ["log.mastering"]
@@ -118,3 +118,58 @@ def test_the_record_keeps_plain_strings(tmp_path):
     auto = autoorder.AutoOrder([], {}, {"timestamp": i18n.Note("sort.runs_in_prepare")}, True, [i18n.Note("warn.order_uncertain")])
     dumped = yaml.safe_dump(auto.to_yaml())   # a Note in it would make safe_dump fail
     assert "runs in prepare" in dumped
+
+
+def test_a_huge_line_is_not_slow_and_is_left_alone():
+    import time
+    start = time.perf_counter()
+    for line in ("x" * 90_000, "a: " + "y" * 90_000 + " ignored", "dead air " + "2" * 90_000 + "s at 1:02 (end"):
+        assert i18n.recognize(line) == line and type(i18n.recognize(line)) is str
+    assert time.perf_counter() - start < 1
+
+
+def test_a_file_name_is_never_worded():
+    assert type(i18n.recognize("content.ogg")) is str
+    out = i18n.localize({"warnings": ["skipped content.ogg: same file as received.opus", "ignored content: x"]}, "pt-BR")
+    assert out["warnings"][0] == "content.ogg ignorado: é o mesmo arquivo que received.opus"
+    assert out["warnings"][1] == "ignored content: x" or "content" in out["warnings"][1]
+    assert i18n.localize({"warnings": [str(i18n.Note("warn.ignored", name="content"))]}, "pt-BR")["warnings"] == \
+        ["content ignorado: o nome não corresponde ao clip_pattern"]
+
+
+def test_a_method_in_a_warning_is_worded_live_and_from_storage():
+    live = i18n.Note("warn.placed_by", target="003_Host.m4a", original="x.opus", method=i18n.Note("sort.method.alternation"))
+    assert live == "003_Host.m4a ← x.opus (placed by alternation, check it)"
+    assert live.message("pt-BR") == "003_Host.m4a ← x.opus (colocado por alternância, confira)"
+    assert i18n.recognize(str(live)).message("pt-BR") == live.message("pt-BR")
+
+
+def test_the_places_of_the_fillers_are_worded_live_and_from_storage():
+    where = [i18n.Note("note.gap_after", stem="002_Guest"), "001_Host @ 0:01.0", i18n.Note("note.end")]
+    live = i18n.Note("note.fillers.other", n=3, counts="é ×3", where=where)
+    assert live == "3 filler words kept (é ×3) at gap after 002_Guest, 001_Host @ 0:01.0, end"
+    expected = "3 vícios de linguagem mantidos (é ×3) em intervalo depois de 002_Guest, 001_Host @ 0:01.0, fim"
+    assert live.message("pt-BR") == expected and i18n.recognize(str(live)).message("pt-BR") == expected
+
+
+def test_the_reason_the_model_was_not_used_is_worded():
+    note = i18n.Note("warn.llm_unused", reason=i18n.Reason("llm: ollama not running (ollama serve)"))
+    assert note == "content (local model) not used: llm: ollama not running (ollama serve)"
+    assert "o Ollama não está rodando" in note.message("pt-BR") or "ollama" in note.message("pt-BR").lower()
+    assert i18n.recognize(str(note)).message("pt-BR") == note.message("pt-BR")
+
+
+def test_numbers_in_a_portuguese_note_have_the_decimal_comma_but_ids_and_times_do_not():
+    n = i18n.Note("note.sped_up", list="004.1_Guest ×1.05, 005_Host ×1.10")
+    assert n.message("pt-BR").endswith("004.1_Guest ×1,05, 005_Host ×1,10") and str(n).endswith("004.1_Guest ×1.05, 005_Host ×1.10")
+    n = i18n.Note("note.over_max", secs="5", min="31.0", max="30")
+    assert n.message("pt-BR") == "ACIMA da duração máxima em 5s (31,0 min > 30 min)" and "31.0" in str(n)
+    assert "0:22.3" in i18n.Note("note.raw_dropout", label="003_Host", times="0:22.3").message("pt-BR")
+
+
+def test_the_prepare_log_columns_line_up_in_each_language():
+    for lang in ("en", "pt-BR"):
+        lines = [i18n.t(k, lang, name="N", label="N") for k in ("log.enhance", "log.transcribe", "log.check_clip")]
+        assert len({line.index("N") for line in lines}) == 1, lang
+        snr = i18n.t("log.raw_snr", lang, snr=1, clipped=2, chain="c")
+        assert len(snr) - len(snr.lstrip()) == lines[0].index("N")

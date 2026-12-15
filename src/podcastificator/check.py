@@ -257,7 +257,7 @@ def episode(path: Path, cut: CutList, prepared: list[PreparedClip], loudness: fl
         notes.append(i18n.Note(
             "note.fillers.other" if len(fill) > 1 else "note.fillers.one", n=len(fill),
             counts=", ".join(f"{w} ×{n}" for w, n in sorted(counts.items(), key=lambda kv: -kv[1])),
-            where=", ".join(locate(cut, t) for t, _ in fill)))
+            where=[locate(cut, t) for t, _ in fill]))
     heard = [p for p in clips if p.lufs >= SILENT_CLIP]
     spread = _spread({p.clip.label: p.lufs for p in heard})
     minutes = len(x) / audio.SR / 60

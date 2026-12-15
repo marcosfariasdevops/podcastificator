@@ -188,7 +188,7 @@ class Episode:
                 self.save_meta()
                 warnings.append(i18n.Note("warn.sections_ordered", doc="edit.md", label=i18n.Note("sort.label." + method)))
                 if "llm" in prop.unavailable:
-                    warnings.append(i18n.Note("warn.llm_unused", reason=prop.unavailable["llm"]))
+                    warnings.append(i18n.Note("warn.llm_unused", reason=i18n.Reason(prop.unavailable["llm"])))
             provenance = auto.comments() if auto else None
             self.edit_md.write_text(editdoc.write(self.title, rows, provenance=provenance, note=note))
         return warnings

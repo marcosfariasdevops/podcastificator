@@ -352,7 +352,7 @@ function libraryForm(g) {
     <p class="err" id="lib-err"></p></div></div></div>`;
 }
 // Transcription: the model and language a project starts from, and the models downloaded.
-const MB = b => b >= 1e9 ? (b / 1e9).toFixed(1) + " GB" : Math.round(b / 1e6) + " MB";
+const MB = b => b >= 1e9 ? nf(b / 1e9) + " GB" : Math.round(b / 1e6) + " MB";
 function transcriptionForm(g, w) {
   const tc = g.transcription, langs = ["auto", "pt", "en", "es", "fr", "de", "it"].map(c => [c, t("settings.whisper_lang." + c)]);
   if (!langs.some(l => l[0] === tc.language)) langs.push([tc.language, tc.language]);
@@ -493,7 +493,7 @@ function wireOllama(s) {
   };
   const list = r => {
     $("ol-models").innerHTML = r.models.map(m => `<option value="${esc(m.name)}">`).join("");
-    $("ol-list").innerHTML = r.models.length ? r.models.map(m => `<div>${esc(m.name)}, ${(m.size / 1e9).toFixed(1)} GB
+    $("ol-list").innerHTML = r.models.length ? r.models.map(m => `<div>${esc(m.name)}, ${nf(m.size / 1e9)} GB
       ${same(m.name, s.ollamaModel) ? esc(t("settings.ollama.in_use")) : `<button class="quiet" data-use="${esc(m.name)}" type="button" ${s.modelEnv ? "disabled" : ""}>${esc(t("settings.use"))}</button>`}
       ${m.pulled && !same(m.name, s.ollamaModel) ? `<button class="quiet" data-rm="${esc(m.name)}" type="button" ${s.aiOn ? "" : `disabled title="${esc(t("settings.ollama.ai_off_first"))}"`}>${esc(t("settings.remove"))}</button>` : ""}</div>`).join("")
       : esc(t("settings.ollama.no_models"));

@@ -219,7 +219,8 @@ def plan(files: list[Path], fmt: Format, probe=audio.probe) -> AutoOrder:
                                   clip=by_name[f.name].clip_id))
     for p in placements:
         if p.guess:
-            warnings.append(i18n.Note("warn.placed_by", target=p.target_name(), original=p.original, method=p.method))
+            warnings.append(i18n.Note("warn.placed_by", target=p.target_name(), original=p.original,
+                                  method=i18n.Note("sort.method." + p.method)))
     if uncertain and any(p.method in (ALTERNATION, RECEIVED) for p in placements):
         warnings.append(i18n.Note("warn.order_uncertain"))
 

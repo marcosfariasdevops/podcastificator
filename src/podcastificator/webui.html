@@ -431,7 +431,7 @@ function lines(cid) {
 // ---- render ----
 const spkVar = spk => `var(--s${S.speakers.indexOf(spk) % 4})`;
 const speedOf = cid => S.preview?.speeds?.[cid];   // >1 when speed to fit plays this clip faster
-const xs = s => `×${s.toFixed(2)}`;
+const xs = s => `×${nf(s, 2)}`;
 const fastTip = cid => { const s = speedOf(cid), k = S.preview?.perClip?.[cid] ?? 0;
   return s ? t('editor.fast_tip', { x:xs(s), rec:fmt(k * s), saved:Math.round(k * s - k) }) : ''; };   // raw text: the callers escape it
 function tape(p, d) {   // the edited episode: one segment per kept clip, the rest intro, outro and gaps; the limit marked
@@ -748,7 +748,7 @@ pp.addEventListener('click', e => {
 
 // ---- renders drawer: drawn apart from render() so a playing file keeps playing while you edit ----
 const when = t => new Date(t * 1000).toLocaleString(LANG, { dateStyle:'medium', timeStyle:'short' });
-const mb = n => `${(n / 1e6).toFixed(1)} MB`;
+const mb = n => `${nf(n / 1e6)} MB`;
 let drawn = '';
 // A note's places in a clip ("003_Host @ 0:22.3", or the bare m:ss.t times of a note that starts "003_Host: ") link
 // to that word in the transcript; times in the episode (m:ss) are not places in a clip and stay text.
@@ -1031,11 +1031,11 @@ function spText(pieces) {   // the clip's words cut into pieces: a heading per p
     return `<div class="sp-piece" style="--c:var(--s${k % 4})">
       ${k ? `<button class="sp-cut" data-sp-cut="${k - 1}" title="${th('editor.split.remove_cut')}">${th('editor.split.cut_at', { time:fmtCut(a) })} <span aria-hidden="true">×</span></button>` : ''}
       <div class="sp-head"><span class="sp-name">${esc(name)}</span>
-        <span class="sp-range">${fmt(a)}–${fmt(b)} · ${(b - a).toFixed(1)}s</span>${b - a < SHORT ? `<span class="sp-short">${th('editor.split.short')}</span>` : ''}
+        <span class="sp-range">${fmt(a)}–${fmt(b)} · ${nf(b - a)}s</span>${b - a < SHORT ? `<span class="sp-short">${th('editor.split.short')}</span>` : ''}
         <button class="quiet" data-sp-play="${a}:${b}">${th(on ? 'editor.play.stop' : 'editor.play.listen')}</button></div>
       <p class="sp-words">${idx.length ? idx.map(i => {
         const gap = i ? ws[i].s - ws[i - 1].e : 0;
-        return `<span class="spw ${gap >= 0.7 ? 'pz' : ''}" data-sp-w="${i}" title="${gap >= 0.7 ? th('editor.split.word_pause', { what:t(i ? 'editor.split.cut_before' : 'editor.split.start'), gap:gap.toFixed(1) }) : th(i ? 'editor.split.cut_before' : 'editor.split.start')}">${esc(ws[i].t)}</span>`;
+        return `<span class="spw ${gap >= 0.7 ? 'pz' : ''}" data-sp-w="${i}" title="${gap >= 0.7 ? th('editor.split.word_pause', { what:t(i ? 'editor.split.cut_before' : 'editor.split.start'), gap:nf(gap) }) : th(i ? 'editor.split.cut_before' : 'editor.split.start')}">${esc(ws[i].t)}</span>`;
       }).join(' ') : `<i>${th('editor.split.no_speech')}</i>`}</p></div>`;
   }).join('');
 }
