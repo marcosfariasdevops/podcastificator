@@ -152,7 +152,8 @@ function setProject(p) {
 function poll(name) {
   clearTimeout(polling);
   polling = setTimeout(async () => {
-    try { setProject(await api(`/api/projects/${enc(name)}`)); } catch { }
+    const was = D.projects.find(q => q.name === name)?.job;
+    try { const p = await api(`/api/projects/${enc(name)}`); setProject(p); notifyEnded(was, p); } catch { }
     render();
     if (P()?.name === name && P().busy) poll(name);
   }, 700);
@@ -330,6 +331,40 @@ function libraryForm(g) {
       ${g.saved.episodes ? `<p><button class="quiet" id="lib-default" type="button">Use the default, ${esc(g.episodesDefault)}</button></p>` : ""}`}
     <p class="err" id="lib-err"></p></div></div></div>`;
 }
+// Notifications: the app window shows a desktop notification itself when a job ends in the background (Settings
+// switch); in a browser the page asks for the Notification API's permission and notifies a hidden tab.
+function notifyForm(g) {
+  const ask = !g.window && typeof Notification !== "undefined";
+  const on = ask && Notification.permission === "granted" && localStorage.notify === "1";
+  return `<div class="step now"><span class="n">Ntf</span><div><h3>Notifications</h3>
+    <p class="mute">${g.window ? "A desktop notification tells you when a prepare, export or AI job ends while this window is in the background. Clicking it opens the episode." : "A notification tells you when a prepare or export job ends while this tab is in the background."}</p>
+    ${g.window ? `<p><label><input type="checkbox" id="ntf-on" ${g.saved.notifications ? "checked" : ""}> Notify when a job ends</label></p>` : ""}
+    ${ask ? `<p><label><input type="checkbox" id="ntf-web" ${on ? "checked" : ""}> Show them in this browser</label></p>
+      <p class="hint">${Notification.permission === "denied" ? "The browser blocks notifications for this page; allow them in its site settings." : "The browser asks to allow notifications when you tick this."}</p>` : ""}
+    <p class="err" id="ntf-err"></p></div></div>`;
+}
+function wireNotify() {
+  const $ = id => document.getElementById(id);
+  if ($("ntf-on")) $("ntf-on").onchange = async e => {
+    try { await api("/api/settings", { method: "PUT", body: JSON.stringify({ notifications: e.target.checked }) }); }
+    catch (err) { $("ntf-err").textContent = err.message; e.target.checked = !e.target.checked; }
+  };
+  if ($("ntf-web")) $("ntf-web").onchange = async e => {
+    if (e.target.checked && Notification.permission !== "granted") await Notification.requestPermission();
+    const ok = e.target.checked && Notification.permission === "granted";
+    localStorage.notify = ok ? "1" : "0";
+    e.target.checked = ok;
+  };
+}
+// A job the page was polling has just ended: tell a browser tab that is hidden (the window does it on the server).
+function notifyEnded(was, p) {
+  const j = p.job;
+  if (!j?.done || (was && was.id === j.id && was.done) || !document.hidden) return;
+  if (typeof Notification === "undefined" || Notification.permission !== "granted" || localStorage.notify !== "1") return;
+  const n = new Notification(`${j.kind[0].toUpperCase()}${j.kind.slice(1)} ${j.error ? "failed" : "done"}`,
+    { body: `${p.title}${j.error ? ": " + j.error : ""}`, tag: `job-${p.name}` });
+  n.onclick = () => { focus(); location.hash = enc(p.name); n.close(); };
+}
 function wireLibrary() {
   const $ = id => document.getElementById(id);
   const put = async episodes => {
@@ -420,7 +455,7 @@ async function settings(setup) {
   try { [s, a, g] = await Promise.all([api("/api/local-ai", setup ? { method: "POST", body: "{}" } : undefined), api("/api/ai-provider"), api("/api/settings")]); }
   catch (e) { return main.innerHTML = `<h2>Settings</h2><p class="err">${esc(e.message)}</p>`; }
   if (location.hash !== "#settings") return;
-  main.innerHTML = `<h2>Settings</h2>${appearanceForm(g)}${libraryForm(g)}${providerForm(a)}<div class="step ${a.provider === "ollama" ? "now" : "later"}"><span class="n">AI</span><div><h3>Local AI</h3>
+  main.innerHTML = `<h2>Settings</h2>${appearanceForm(g)}${libraryForm(g)}${notifyForm(g)}${providerForm(a)}<div class="step ${a.provider === "ollama" ? "now" : "later"}"><span class="n">AI</span><div><h3>Local AI</h3>
     <p class="mute">Used when the provider is Local: ${esc(s.ollamaModel)} through Ollama. With the app's own or the system's Ollama, transcripts never leave this computer.</p>
     ${ollamaForm(s)}
     <p>${s.ready ? `<span class="badge st-done">Ready</span>` : `<span class="badge st-prepare">${esc(s.running ? "Setting up…" : s.reason)}</span>`}
@@ -431,6 +466,7 @@ async function settings(setup) {
   wireLibrary();
   wireOllama(s);
   wireAppearance();
+  wireNotify();
   document.getElementById("ai-on").onclick = () => settings(true);
   if (s.running) { clearTimeout(polling); polling = setTimeout(() => settings(), 1000); }
 }

@@ -73,6 +73,11 @@ on the page, stops the server and the `ollama serve` it started. The code is in 
   F5 reloads the page.
 - A link that leaves the local server opens in the default browser.
 - Exporting an episode asks where to save it (the file chooser portal in the Flatpak).
+- A prepare, export or AI job that ends while the window is not the active one shows one desktop notification
+  (the Notification portal in the Flatpak) with its result: done with the score and file, or the error. Clicking it
+  raises the window on that episode. **Settings → Notifications** turns this off. In a browser, the same page can
+  use the Notification API: tick **Show them in this browser** there and allow it; the page notifies while its tab
+  is hidden.
 - The window size is kept in `window.json` in the app's config folder
   (`~/.var/app/io.github.marcosfariasdevops.Podcastificator/config/podcastificator/` in the Flatpak).
 - Closing the window, Quit in the menu (Ctrl+Q) and Quit on the page all ask first while a job is running.
