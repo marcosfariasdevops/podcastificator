@@ -15,15 +15,21 @@
     --paper:#eef1ea; --sheet:#fbfcf9; --ink:#1f2a2e; --mute:#66736f; --line:#d5dbd2; --hover:#1f2a2e12;
     --cut:#b3261e; --warn:#9a6400; --ok:#2f7a3a; --s0:#1e6a7a;
     --ui:"Instrument Sans", system-ui, sans-serif; --read:"Literata", Georgia, serif;
+    color-scheme: light dark;
   }
   @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
     --paper:#151a1b; --sheet:#1c2325; --ink:#e3e8e4; --mute:#8e9b97; --line:#2f393b; --hover:#ffffff14;
     --cut:#f2867d; --warn:#e8b04a; --ok:#7cc488; --s0:#6fb7c7;
+    color-scheme: dark;
   } }
   :root[data-theme="dark"] {
     --paper:#151a1b; --sheet:#1c2325; --ink:#e3e8e4; --mute:#8e9b97; --line:#2f393b; --hover:#ffffff14;
     --cut:#f2867d; --warn:#e8b04a; --ok:#7cc488; --s0:#6fb7c7;
+    color-scheme: dark;
   }
+  :root[data-theme="light"] { color-scheme: light; }
+  select option { background: var(--sheet); color: var(--ink); }
+  input[type="checkbox"], input[type="radio"] { accent-color: var(--s0); }
   * { box-sizing:border-box; }
   body { margin:0; background:var(--paper); color:var(--ink); font:15px/1.5 var(--ui); font-variant-numeric:tabular-nums; }
   button, a.btn { font:500 13px/1 var(--ui); cursor:pointer; color:var(--ink); background:transparent; border:1px solid var(--line);
@@ -31,6 +37,8 @@
   button:hover:not(:disabled), a.btn:hover { border-color:var(--ink); }
   button:disabled, a.btn.off { opacity:.4; cursor:default; pointer-events:none; }
   button.primary { background:var(--ink); color:var(--paper); border-color:var(--ink); padding:7px 18px; }
+  button.quiet { border-color:transparent; color:var(--mute); padding:6px 8px; }
+  button.quiet:hover:not(:disabled) { color:var(--ink); border-color:transparent; text-decoration:underline; }
   :focus-visible { outline:2px solid var(--ink); outline-offset:2px; }
   input, select { font:14px var(--ui); color:var(--ink); background:var(--sheet); border:1px solid var(--line); border-radius:8px; padding:8px 10px; width:100%; }
   label { display:block; font-size:12px; color:var(--mute); margin:14px 0 4px; }
@@ -67,6 +75,7 @@
   dialog::backdrop { background:#0006; }
   .hint { font-size:12px; color:var(--mute); margin:6px 0 0; }
   .top button, .top a.btn { white-space:nowrap; }
+  [data-shell="window"] #quit, [data-shell="window"] .top a[href="#settings"] { display:none; }
   @media (max-width:600px) { .main { padding:20px 18px 80px; } .top { gap:6px; padding:0 12px; } }
   @media (max-width:440px) { .top h1 { display:none; } }   /* the breadcrumb's Projects link leads home */
   .form { max-width:420px; }
