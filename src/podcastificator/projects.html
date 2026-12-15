@@ -282,6 +282,38 @@ async function saveProvider(a, body, quiet) {
   catch (e) { document.getElementById("ai-err").textContent = e.message; if (quiet) throw e; }
 }
 
+// Appearance: System follows the desktop, Light and Dark override it. It applies at once: data-theme on <html> and the
+// theme-color meta change here, and the server writes the same into every page it serves, so the next page is right
+// from its first paint. The app window changes its own style (desktop.py) within a second.
+const THEME_COLORS = { light: "#eef1ea", dark: "#151a1b" };
+function applyTheme(v) {
+  const root = document.documentElement;
+  if (v === "light" || v === "dark") root.dataset.theme = v; else delete root.dataset.theme;
+  document.querySelectorAll('meta[name="theme-color"]').forEach(m => m.remove());
+  for (const [n, c] of Object.entries(THEME_COLORS)) {
+    if (v !== "system" && v !== n && THEME_COLORS[v]) continue;
+    const m = document.createElement("meta");
+    m.name = "theme-color"; m.content = c;
+    if (!THEME_COLORS[v]) m.media = `(prefers-color-scheme: ${n})`;
+    document.head.append(m);
+  }
+}
+function appearanceForm(g) {
+  const cur = g.saved.appearance || "system";
+  return `<div class="step now"><span class="n">Look</span><div><h3>Appearance</h3>
+    <p class="mute">System follows the desktop's light or dark style, also when it changes while the app is open.</p>
+    <div class="form"><label for="ap">Colour scheme</label><select id="ap">${[["system", "System"], ["light", "Light"], ["dark", "Dark"]].map(([k, v]) =>
+      `<option value="${k}" ${k === cur ? "selected" : ""}>${v}</option>`).join("")}</select>
+    <p class="err" id="ap-err"></p></div></div></div>`;
+}
+function wireAppearance() {
+  const sel = document.getElementById("ap");
+  sel.onchange = async () => {
+    try { await api("/api/settings", { method: "PUT", body: JSON.stringify({ appearance: sel.value }) }); applyTheme(sel.value); }
+    catch (e) { document.getElementById("ap-err").textContent = e.message; }
+  };
+}
+
 // Library: where the episodes live. In the app window the folder comes from the desktop's chooser (the portal,
 // which in the Flatpak also gives the app access to it); in a browser outside the Flatpak a path can be typed too.
 function libraryForm(g) {
@@ -318,7 +350,7 @@ async function settings(setup) {
   try { [s, a, g] = await Promise.all([api("/api/local-ai", setup ? { method: "POST", body: "{}" } : undefined), api("/api/ai-provider"), api("/api/settings")]); }
   catch (e) { return main.innerHTML = `<h2>Settings</h2><p class="err">${esc(e.message)}</p>`; }
   if (location.hash !== "#settings") return;
-  main.innerHTML = `<h2>Settings</h2>${libraryForm(g)}${providerForm(a)}<div class="step ${a.provider === "ollama" ? "now" : "later"}"><span class="n">AI</span><div><h3>Local AI</h3>
+  main.innerHTML = `<h2>Settings</h2>${appearanceForm(g)}${libraryForm(g)}${providerForm(a)}<div class="step ${a.provider === "ollama" ? "now" : "later"}"><span class="n">AI</span><div><h3>Local AI</h3>
     <p class="mute">Used when the provider is Local: ${esc(s.ollamaModel)} running on this computer through Ollama. Transcripts never leave it.</p>
     <p>${s.ready ? `<span class="badge st-done">Ready</span>` : `<span class="badge st-prepare">${esc(s.running ? "Setting up…" : s.reason)}</span>`}
 </p>
@@ -326,6 +358,7 @@ async function settings(setup) {
     ${s.log.length ? `<pre class="log">${esc(s.log.join("\n"))}</pre>` : ""}${s.error ? `<p class="err">${esc(s.error)}</p>` : ""}</div></div>`;
   wireProvider(a);
   wireLibrary();
+  wireAppearance();
   document.getElementById("ai-on").onclick = () => settings(true);
   if (s.running) { clearTimeout(polling); polling = setTimeout(() => settings(), 1000); }
 }

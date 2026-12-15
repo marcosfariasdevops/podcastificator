@@ -68,6 +68,7 @@ on the page, stops the server and the `ollama serve` it started. The code is in 
 
 - It follows the desktop's light or dark style and accent colour, and the page gets the style as
   `prefers-color-scheme`.
+- **Settings → Appearance** picks System, Light or Dark. The server writes the choice into each page (`data-theme` on `<html>` and the `theme-color` meta) so a browser shows it from the first paint; System leaves it to `prefers-color-scheme`. The window follows the setting within a second through `Adw.StyleManager`.
 - The header bar has Back (Alt+←) and the main menu: **Settings** (Ctrl+,), **About** and **Quit** (Ctrl+Q).
   F5 reloads the page.
 - A link that leaves the local server opens in the default browser.

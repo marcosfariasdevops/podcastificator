@@ -24,6 +24,7 @@ OLD_MARKER = CONFIG / "local-ai"   # before settings.json: "yes" or "no"
 
 DEFAULTS: dict = {
     "episodes": None,     # the episodes folder; None: default_episodes()
+    "appearance": None,   # "system" (None), "light" or "dark": the colour scheme of the window and the pages
     "local_ai": None,     # the first run's answer to "use the local AI?": "yes", "no", or None (not asked yet)
 }
 ENV = {"episodes": "PODCASTIFICATOR_EPISODES"}
@@ -47,7 +48,21 @@ def _answer(v) -> str | None:
     return v
 
 
-CHECKS = {"episodes": _folder, "local_ai": _answer}
+APPEARANCES = ("system", "light", "dark")
+
+
+def _appearance(v) -> str | None:
+    if v not in (None, *APPEARANCES):
+        raise ValueError(f"appearance: {v!r} is not one of {', '.join(APPEARANCES)}")
+    return None if v == "system" else v   # system is the default, so it is not stored
+
+
+CHECKS = {"episodes": _folder, "local_ai": _answer, "appearance": _appearance}
+
+
+def appearance() -> str:
+    """The colour scheme chosen: "system" (the default), "light" or "dark"."""
+    return load()["appearance"] or "system"
 
 
 def _read() -> dict:
