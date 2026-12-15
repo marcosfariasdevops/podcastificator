@@ -6,9 +6,36 @@ formats, commands and files.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-15
+
+### Added
+
+- The AI features (clip order, order check, retakes, cuts to fit, episode text, names) can use the Claude (Anthropic) or OpenAI API instead of the local Ollama model: **Settings → AI provider** picks the provider, the model (listed from the API) and the key, kept in `~/.config/podcastificator/ai.yaml` (mode 600), or `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` from the environment. Ollama stays the default.
+- App-wide settings are kept in one file, `~/.config/podcastificator/settings.json`, read and written by the Settings page (`GET`/`PUT /api/settings`), which is now split into sections. The local AI answer moves there from the old `local-ai` file.
+- **Settings → Local AI** chooses the Ollama instance (the app's own, the system's at `127.0.0.1:11434`, or another URL, with a Save and test button that reports the version) and the model: the instance's models are listed with their size, another can be pulled by name with progress in the log, and one the app pulled can be removed. A note says when the model is small or large for the AI features. A change applies to the next AI job with no restart, so Flatpak users no longer need environment variables; `PODCASTIFICATOR_OLLAMA` and `PODCASTIFICATOR_LLM` still override the settings.
+- **Settings → Appearance** chooses System (the default), Light or Dark. It applies without a restart: the app window switches its libadwaita style (header bar and page together), and a browser gets `data-theme` and the matching `theme-color` in the page before its first paint, so there is no flash. System follows the desktop's switch while the app is open.
+- **Settings → Library** chooses the episodes folder: through the desktop's folder chooser (the portal, which in the Flatpak keeps the app's access to that folder across restarts), or a typed path in a browser. `PODCASTIFICATOR_EPISODES` sets it from the environment.
+- **Settings → Transcription** sets the default Whisper model (tiny, base, small, medium, large-v3, with size and CPU speed) and the default language, including **Detect automatically** (`auto`, Whisper detects it per clip). The New project form starts from the defaults (a format you start from that names its own language or model keeps it); formats already made are not changed, so no episode turns outdated. The section lists the models already downloaded with their size on disk and a **Remove** button: the next prepare downloads a removed model again.
+- **Settings → Local AI** has a switch per AI feature (order check, retakes, cuts to fit, episode text, proper names), all on by default, and one for the whole AI. A feature that is off has no button in the episode page, its endpoint refuses it (403 with the reason) and prepare skips the order check without a "not available" note; the switches hold whichever provider is chosen. Off for the whole AI also stops the app's own `ollama serve` (another Ollama is left alone) and keeps it from starting; turning it off is refused while a job runs, and the Local AI setup and model pull are refused while it is off. Turning it on again starts Ollama with the next AI job.
+- The app window shows a desktop notification when a prepare, export or AI job ends while the window is in the background, with its result (done and score, or the error); clicking it opens the episode. **Settings → Notifications** turns it off; in a browser the same page can use the Notification API after you allow it.
+- Starter formats with neutral names, **Interview** (host and guests) and **Solo**, with the audio chain of `bom-dia-cuite`, which stays as the example. Fillers and production-talk phrases now follow the format's language (pt and en to start) when the format does not set them, so an English project counts English fillers and auto-cuts "ready?" right after another question and "are we recording?" or "can you hear me?" when they open a clip; the built-in phrase lists are deliberately small, and a format adds its own phrases for more. For `auto` (the starters use it until you pick a language) or a language without a list, only the fillers every list shares count and no phrases are cut. The dead Portuguese phrase `pronto?` now matches in the built-in list and in a new formats folder; a `bom-dia-cuite.yaml` already in your folder keeps the old pattern. A format that sets its own lists keeps them; one in Portuguese that set no `edit.autocut_phrases` now gets the Portuguese questions ("pronto?" right after another question, "tá gravando?", "tá me ouvindo?"). Only a new formats folder gets the starters; yours is not touched.
+- The interface is in English and Brazilian Portuguese (pt-BR): every string of the projects page, the Settings page and the episode editor comes from one JSON catalogue per language (`src/podcastificator/i18n/`), filled into the page by the server before its first paint with `lang` and the dates in the language in use. The server's errors reach the page translated, with a stable `code` in the API answer. **Settings → Language** chooses System (the default), English or Português (Brasil); System follows `LANGUAGE`/`LANG` in the app window and the browser's language in a plain browser. The app window's own strings (menu, About, toasts, quit question) go through gettext (`po/pt_BR.po`, read at run time), and the desktop file and the metainfo are translated. A test fails when a string is missing from a catalogue, a placeholder differs, or English text is left in a page. The engine's check notes, warnings, prepare and render log lines and sorting reasons are catalogue keys too (`i18n.Note`: its text is the English, so the CLI, `edit.md` and the score files do not change) and the pages word them in the language in use; the API sends a `notesCodes` list beside `notes` (likewise `warnings`, `log`) and the editor filters the over-length note by code. Numbers follow the language too: the pages format them with `Intl`, and the pt-BR notes use the decimal comma ("31,0 min"). The menu and tooltips of the app window change language the next time it opens.
+
+### Fixed
+
+- Review follow-ups: a hand-edited appearance of the wrong type falls back to System; closing the window also asks about an open split dialog; a project name with `!'()*` is matched in the window's URLs; the New project form lists a base format's Whisper model outside the usual five; two callers no longer start two `ollama serve`; removing a model reports a disk or socket error instead of failing; the first-run question is not asked while the AI is off; Remove is greyed while the AI is off; "ready?" or "pronto?" echoing a question that ended in the same word is no longer cut.
+- A clip that holds the same recording as another is reported even when the two files differ in a few bytes (a voice message sent twice comes back re-muxed): duplicates are found by their decoded audio, not only their bytes. The project page lists what is wrong in `raw/` (a clip there twice, missing numbers) before Prepare, not only after.
+
 ### Changed
 
+- The app window is GTK 4 and libadwaita with WebKitGTK 6.0 instead of pywebview on GTK 3: it follows the desktop's light or dark style and accent colour while open, has a header bar with Back and a main menu (Settings, About, Quit), opens outside links in the browser, asks where to save an exported episode, and keeps its size.
+- podcastificator is Linux only and ships only as the Flatpak. Python 3.14 is the minimum.
+- Episodes go to `~/Music/Podcastificator` by default instead of `~/Podcasts`, and the Flatpak can reach only that folder of your home (`--filesystem=xdg-music/Podcastificator:create`); any other folder comes in through the portal. Episodes already in `~/Podcasts`: move them, or pick that folder in **Settings → Library**.
 - The Flatpak is less than half the size (821 MB → 298 MB installed): it uses the GNOME runtime's ffmpeg instead of a prebuilt one, and leaves out PyAV, which faster-whisper imports but podcastificator never calls.
+
+### Removed
+
+- PyPI releases (`uv tool install`), `podcastificator[app]`, `podcastificator app --install`/`--uninstall` and the installable web app (PWA); a browser that installed it drops its service worker on the next visit.
 
 ## [0.2.0] - 2026-12-09
 
@@ -41,6 +68,7 @@ The first release: what the project does before it had releases.
 - Optional local AI with its own Ollama: retakes, cuts to fit, order check, proper names and episode text.
 - `podcastifiator --version`.
 
-[Unreleased]: https://github.com/marcosfariasdevops/podcastificator/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/marcosfariasdevops/podcastificator/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/marcosfariasdevops/podcastificator/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/marcosfariasdevops/podcastificator/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/marcosfariasdevops/podcastificator/releases/tag/v0.1.0

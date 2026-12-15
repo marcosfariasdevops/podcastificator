@@ -6,7 +6,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import audio
+from . import audio, i18n
 from .config import OutputSettings
 from .cutlist import CutList
 
@@ -25,7 +25,7 @@ def realise(cut: CutList, dst: Path, output: OutputSettings, scratch: Path, log=
     scratch.parent.mkdir(parents=True, exist_ok=True)
     audio.save_wav(track, scratch)
     try:
-        log("mastering")
+        log(i18n.Note("log.mastering"))
         audio.master(scratch, dst, output)
     finally:
         scratch.unlink(missing_ok=True)

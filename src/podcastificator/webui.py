@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import contextvars
 import os
 import re
 import shutil
@@ -31,11 +32,12 @@ from dataclasses import dataclass, field
 from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import quote, unquote
+from urllib.parse import parse_qs, quote, unquote
 
 import yaml
 
-from . import aiassist, audio, autocut, autoorder, config, contentorder, editdoc, localai, split, waveform
+from . import (aiassist, aiprovider, audio, autocut, autoorder, config, contentorder, editdoc, i18n, localai, notices,
+               portal, settings, split, waveform, whispermodels)
 from .clips import AUDIO_EXT, clip_key
 from .episode import Episode, cut_list, read_score, renders
 from .config import EditSettings, Format, load_format
@@ -45,29 +47,46 @@ from .prepared import StaleClip
 
 PAGE = Path(__file__).with_name("webui.html")
 HOME = Path(__file__).with_name("projects.html")
-# The installable-app files (manifest, icons, the page shown while the server is down), served under /app/.
+THEME_COLORS = {"light": "#eef1ea", "dark": "#151a1b"}   # the pages' --paper in each scheme
+# The app icon, served under /app/ as the pages' favicon; the Flatpak installs the same file.
 APP = Path(__file__).with_name("app")
-APP_TYPES = {".webmanifest": "application/manifest+json", ".svg": "image/svg+xml", ".png": "image/png",
-             ".html": "text/html; charset=utf-8", ".js": "text/javascript"}
+APP_TYPES = {".svg": "image/svg+xml"}
 APP_FILES = {f.name: f for f in APP.iterdir() if f.suffix in APP_TYPES}
+# Replaces the installable web app's service worker (gone in 0.3.0): it unregisters itself, drops its cache and reloads
+# the open pages, so a browser that installed the app stops showing the old offline page.
+SW_GONE = b"""self.addEventListener("install", () => self.skipWaiting());
+self.addEventListener("activate", (e) => e.waitUntil(caches.keys()
+  .then((keys) => Promise.all(keys.map((k) => caches.delete(k))))
+  .then(() => self.registration.unregister())
+  .then(() => self.clients.matchAll({ type: "window" }))
+  .then((pages) => pages.forEach((p) => p.navigate(p.url)))));
+"""
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")   # a project folder or format name: no path, no dotfile
 UPLOADS = ".upload"
 # Format settings the home page's New project form sets, as "section.key": type. The rest come from the base format.
-FORMAT_FIELDS = {"language": str, "vocabulary": str, "max_duration": float, "edit.gap": float, "edit.max_pause": float,
+FORMAT_FIELDS = {"language": str, "vocabulary": str, "max_duration": float, "transcription.model": str, "edit.gap": float, "edit.max_pause": float,
                  "edit.pad": float, "edit.max_speedup": float, "output.format": str, "output.bitrate": str,
                  "output.loudness": float}
 OUT_TYPES = {".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".wav": "audio/wav", ".md": "text/plain; charset=utf-8"}
 
 
-class Conflict(RuntimeError):
-    pass
+class NotAList(i18n.Coded, TypeError):
+    """A request field of the wrong type (a 400)."""
 
 
-class PrepareFailed(RuntimeError):
+class Conflict(i18n.Failed):
+    """edit.md changed on disk since the page loaded it (a 409)."""
+
+
+class PrepareFailed(i18n.Failed):
     """The split was written to raw/ but preparing the pieces failed."""
 
 
-class Busy(RuntimeError):
+class FeatureOff(i18n.Failed):
+    """An AI feature (or the whole AI) is switched off in Settings: a 403 with the reason."""
+
+
+class Busy(i18n.Failed):
     """A render, check, prepare or split is already running."""
 
 
@@ -107,6 +126,7 @@ class Editor:
     _pauses: dict = field(default_factory=dict, repr=False)    # (path, mtime) -> pauses, decoded once per file
     _timelines: dict = field(default_factory=dict, repr=False)  # (render name, mtime) -> its word times (auto fix decodes)
     job: Job | None = None              # the latest render, check or prepare, running or finished
+    on_done: object | None = None       # called with the Job when it ends (the Workspace notifies through it)
     outdated: bool = False              # some clip is read from an older prepare (Episode.allow_stale)
     _busy: threading.Lock = field(default_factory=threading.Lock, repr=False)   # held by a split or a job
 
@@ -144,23 +164,33 @@ class Editor:
             unavailable = {}
         else:
             orders, unavailable = self.auto.orders, self.auto.unavailable
+        if not settings.ai_enabled("order"):   # switched off: the model's order and its reason are hidden too
+            orders = {m: o for m, o in orders.items() if m != "llm"}
+            unavailable = {m: r for m, r in unavailable.items() if m != "llm"}
         options = []
         for m in autoorder.ORDER_METHODS:
             order = orders.get(m)
             reason = unavailable.get(m)
             if order is not None and sorted(order) != ids:
-                order, reason = None, "clips changed since this order was made"
+                order, reason = None, i18n.t("status.order_stale")
             if order is None and reason is None:
                 continue
-            options.append({"method": m, "label": autoorder.METHOD_LABELS[m], "order": order,
-                            "reason": None if order else reason})
+            options.append({"method": m, "label": i18n.t(f"sorting.method.{m}"), "order": order,
+                            "reason": None if order else aiprovider.reason_text(reason)})
         return {"options": options}
+
+    @staticmethod
+    def _describe(p) -> str:
+        """Placement.describe() (English, as in edit.md) in the language in use."""
+        method = i18n.t("sort.method." + p.method)
+        key = "sort.placed" + ("_guess" if p.guess else "") + ("_clue" if p.clue else "")
+        return i18n.t(key, method=method, original=p.original, clue=p.clue or "")
 
     def provenance(self) -> dict:
         """Clip id -> how it got its place, for the badges."""
         if self.auto is None:
             return {}
-        return {cid: {"method": p.method, "guess": p.guess, "original": p.original, "clue": p.clue, "text": p.describe()}
+        return {cid: {"method": p.method, "guess": p.guess, "original": p.original, "clue": p.clue, "text": self._describe(p)}
                 for cid, p in self.auto.by_id().items() if cid in self.sources}
 
     def _selection(self, text: str) -> Selection:
@@ -181,8 +211,9 @@ class Editor:
             "title": self.title, "maxDuration": self.max_duration, "maxSpeedup": self.edit.max_speedup,
             "version": _version(text), "savedAt": self.saved_at(), "outdated": self.outdated,
             "canSplit": self.episode is not None, "canRun": self.episode is not None,
-            "aiUnavailable": (reason := contentorder.llm_unavailable() if self.episode else None),
+            "aiUnavailable": aiprovider.reason_text(reason := contentorder.llm_unavailable() if self.episode else None),
             "aiStartable": localai.startable(reason),
+            "aiFeatures": {f: settings.ai_enabled(f) for f in settings.AI_FEATURES},
             "vocabulary": (self.episode.meta.get("vocabulary") or "") if self.episode else "",
             "fillers": list(self.episode.fmt.check.fillers) if self.episode else [],
             "job": self.job.dump() if self.job else None,
@@ -218,7 +249,7 @@ class Editor:
         """edit.md as it is now. Raises Conflict if it changed since `version`."""
         old = self._text()
         if _version(old) != version:
-            raise Conflict("edit.md changed on disk since the page loaded it; reload the page")
+            raise Conflict("err.conflict_edit")
         return old
 
     def _write(self, old: str, text: str) -> str:
@@ -237,11 +268,11 @@ class Editor:
 
     def _split_plan(self, clip_id: str, pieces: int | None, at: list[float] | None, fill: bool | None):
         if self.episode is None:
-            raise ValueError("this editor was opened without an episode, so it cannot split")
+            raise i18n.Invalid("err.no_episode.split")
         clips = self.episode.clips()[0]
         source = next((c for c in clips if c.id == clip_id), None)
         if source is None:
-            raise LookupError(f"no clip {clip_id} in raw/")
+            raise i18n.Missing("err.no_clip", clip_id=clip_id)
         can_fill = bool(split.free_numbers(clips, source))
         fill = can_fill if fill is None else fill
         if pieces is None and at is None and not (fill and can_fill):
@@ -275,8 +306,7 @@ class Editor:
                 warnings = self.episode.prepare(log=log, transcriber=self.transcriber)
                 self._reload()
             except Exception as e:
-                raise PrepareFailed(f"the pieces are in raw/, but preparing them failed: {e}. Run "
-                                    "`podcastificator prepare`, then restart `podcastificator edit`") from e
+                raise PrepareFailed("err.split_prepare_failed", detail=i18n.message(e)) from e
             ids = [p.clip_id for p in sp.pieces]
             dropped = sel.dropped - {clip_id} | (set(ids) if clip_id in sel.dropped else set())
             cut = {cid: v for cid, v in sel.cut.items() if cid != clip_id}
@@ -284,15 +314,15 @@ class Editor:
                 cut[cid] = autocut.suggest(self.sources[cid].words, list(self.edit.autocut_phrases), self.edit.edge_window)
             text = self.preview(Selection(_place(sel.order, clip_id, ids, sp.fills_gaps), dropped, cut))["text"]
             return {"version": self._write(old, text), "pieces": ids,
-                    "warnings": [w for w in warnings if not w.startswith("edit.md already exists")]}
+                    "warnings": [w for w in warnings if not _edit_exists(w)]}
 
     def _start(self, kind: str, work, version: str | None = None) -> dict:
         """Run work(log) -> result in a thread as the one job. Raises Busy if a job or split is running,
         Conflict if `version` is given and edit.md changed since."""
         if self.episode is None:
-            raise ValueError(f"this editor was opened without an episode, so it cannot {kind}")
+            raise i18n.Invalid(f"err.no_episode.{kind}")
         if not self._busy.acquire(blocking=False):
-            raise Busy(f"{self.job.kind if self.job and not self.job.done else 'a split'} is running; wait for it")
+            raise Busy(f"err.busy.{self.job.kind if self.job and not self.job.done else 'split'}")
         try:
             if version is not None:
                 self._current(version)
@@ -305,12 +335,14 @@ class Editor:
             try:
                 job.result = work(job.log.append)
             except Exception as e:   # shown in the page; the server keeps running
-                job.error = str(e) or type(e).__name__
+                job.error = i18n.message(e) or type(e).__name__   # worded now, in the language of the request that started it
             finally:
                 job.done = True
                 self._busy.release()
+                if self.on_done:
+                    self.on_done(job)
 
-        threading.Thread(target=run, daemon=True).start()
+        _thread(run)
         return job.dump()
 
     def render(self, version: str, speed: bool = False, target: float | None = None) -> dict:
@@ -326,10 +358,10 @@ class Editor:
         (see Episode.render). Raises LookupError if `name` is not a render with a cut list."""
         f = next((f for f in renders(self.out_dir) if f.name == name) if self.out_dir else (), None)
         if f is None or not cut_list(f).exists():
-            raise LookupError(f"{name} is not a render with a cut list")
+            raise i18n.Missing("err.not_render_cuts", name=name)
 
         def work(log):
-            log(f"fixing {name}")
+            log(i18n.t("log.fixing", name=name))
             path, dur, notes, sc = self.episode.render(log=log, transcriber=self.transcriber, fix_of=f)
             return {"name": path.name, "from": name, "duration": dur, "notes": notes, "score": sc}
         return self._start("fix", work)
@@ -341,27 +373,34 @@ class Editor:
         if name:
             f = next((f for f in renders(self.out_dir) if f.name == name) if self.out_dir else (), None)
             if f is None:
-                raise LookupError(f"{name} is not a render")
+                raise i18n.Missing("err.not_render", name=name)
 
         def work(log):
             target = f or (next(iter(renders(self.out_dir)), None) if self.out_dir else None)
-            log(f"checking the clips{f' and {target.name}' if target else ''}")
+            log(i18n.t("log.checking_render", name=target.name) if target else i18n.t("log.checking"))
             notes, sc = self.episode.check(target, self.transcriber)
             return {"name": target.name if target else None, "notes": notes, "score": sc}
         return self._start("check", work)
 
+    @staticmethod
+    def _allowed(feature: str) -> None:
+        if reason := settings.ai_refusal_error(feature):
+            raise FeatureOff(reason.key, **reason.values)
+
     def _ai(self, kind, work, ask=None) -> dict:
-        """Start work(log, ask) as the one job, on the local model unless `ask` is given; the job fails with how
-        to set it up when the local AI is not available."""
+        """Start work(log, ask) as the one job, on the provider chosen in Settings unless `ask` is given; the job
+        fails with how to set it up when that provider is not available."""
         def run(log):
             if ask is None and (reason := localai.ensure(log)):
-                raise ValueError(f"local AI not available: {reason}. Set it up under Settings on the projects page")
-            return work(log, ask or contentorder._ollama_ask)
+                raise i18n.Invalid("err.ai_unavailable", reason=aiprovider.reason_text(reason))
+            return work(log, ask or contentorder.default_ask)
         return self._start(kind, run)
 
     def retakes(self, sel: Selection, ask=None) -> dict:
         """Start the local model's search for retakes and production talk in each kept clip. Proposals only:
         it never writes edit.md."""
+        self._allowed("retakes")
+
         def work(log, ask):
             cuts, notes = [], []
             for cid in sel.order:
@@ -369,11 +408,11 @@ class Editor:
                     continue
                 words = self.sources[cid].words
                 keep = set(range(len(words))) - sel.cut.get(cid, set())
-                log(f"{cid}: asking {contentorder.MODEL}")
+                log(i18n.t("log.asking", cid=cid, model=contentorder.model_label()))
                 try:
                     cuts += aiassist.retakes(cid, words, keep, ask)
                 except contentorder.Unavailable as e:
-                    notes.append(f"{cid}: not checked ({e})")
+                    notes.append(i18n.t("note.not_checked", cid=cid, detail=aiprovider.reason_text(str(e))))
             return {"proposals": [c.dump() for c in cuts], "notes": notes}
         return self._ai("retakes", work, ask)
 
@@ -382,25 +421,26 @@ class Editor:
 
     def suggest_names(self, ask=None) -> dict:
         """Start the local model's search for proper names in the transcripts that the vocabulary lacks. Proposals only."""
+        self._allowed("names")
         def work(log, ask):
             found, notes = [], []
             for cid, src in self.sources.items():
-                log(f"{cid}: asking {contentorder.MODEL}")
+                log(i18n.t("log.asking", cid=cid, model=contentorder.model_label()))
                 try:
                     found += aiassist.names(" ".join(w.text.strip() for w in src.words), ask)
                 except contentorder.Unavailable as e:
-                    notes.append(f"{cid}: not read ({e})")
+                    notes.append(i18n.t("note.not_read", cid=cid, detail=aiprovider.reason_text(str(e))))
             return {"names": aiassist.new_names(found, self._vocabulary()), "notes": notes}
         return self._ai("names", work, ask)
 
     def add_vocabulary(self, names: list) -> dict:
         """Append the names not yet there to `vocabulary` in episode.yaml. Busy while a job runs (prepare writes it too)."""
         if not self.episode:
-            raise ValueError("no episode open")
+            raise i18n.Invalid("err.no_episode_open")
         if not isinstance(names, list) or not all(isinstance(n, str) for n in names):
-            raise TypeError("names must be a list of strings")
+            raise NotAList("err.names_list")
         if not self._busy.acquire(blocking=False):
-            raise Busy("a job is running; wait for it")
+            raise Busy("err.busy_job")
         try:
             meta = self.episode.meta
             added = aiassist.new_names([n.replace(",", " ").strip() for n in names if n.strip()], self._vocabulary())
@@ -413,31 +453,33 @@ class Editor:
 
     def fit_cuts(self, sel: Selection, ask=None) -> dict:
         """Start the local model's picks of whole lines to cut so the edit fits max_duration. Proposals only."""
+        self._allowed("fitcuts")
         if not self.max_duration:
-            raise ValueError("this format has no max_duration")
+            raise i18n.Invalid("err.no_max_duration")
         over = self.preview(sel)["duration"] - self.max_duration
         if over <= 0:
-            raise ValueError("the edit already fits max_duration")
+            raise i18n.Invalid("err.already_fits")
 
         def work(log, ask):
-            log(f"asking {contentorder.MODEL} for {over:.0f}s of cuts")
+            log(i18n.t("log.asking_cuts", model=contentorder.model_label(), over=f"{over:.0f}"))
             clips = [(cid, self.sources[cid].words, set(range(len(self.sources[cid].words))) - sel.cut.get(cid, set()))
                      for cid in sel.order if cid not in sel.dropped]
             cuts, saved = aiassist.fit_cuts(clips, over, ask)
-            notes = [f"the AI's cuts save {saved:.0f}s of the {over:.0f}s over; Speed up to fit or cut more by hand"] if saved < over else []
+            notes = [i18n.t("note.fit_saves", saved=f"{saved:.0f}", over=f"{over:.0f}")] if saved < over else []
             return {"proposals": [c.dump() for c in cuts], "notes": notes, "over": over}
         return self._ai("fitcuts", work, ask)
 
     def episode_text(self, sel: Selection, ask=None) -> dict:
         """Start the local model's title, description and topics from the kept text; written to out/<name>-notes.md."""
+        self._allowed("eptext")
         text = aiassist.kept_text([(self.speakers[c], self.sources[c].words,
                                     set(range(len(self.sources[c].words))) - sel.cut.get(c, set()))
                                    for c in sel.order if c not in sel.dropped])
         if not text:
-            raise ValueError("nothing kept to describe")
+            raise i18n.Invalid("err.nothing_kept")
 
         def work(log, ask):
-            log(f"asking {contentorder.MODEL} for the episode text")
+            log(i18n.t("log.asking_text", model=contentorder.model_label()))
             md = aiassist.episode_text(self.title, text, ask)
             f = self.episode.notes_file
             f.parent.mkdir(exist_ok=True)
@@ -450,12 +492,13 @@ class Editor:
     def check_order(self, ask=None) -> dict:
         """Start the local model's order check (see Episode.check_order): notes when it disagrees with the
         numbering, and the Sorting options with its order added. Fails when the local AI is not set up."""
+        self._allowed("order")
         ep = self.episode
 
         def work(log):
             if ask is None and (reason := localai.ensure(log)):
-                raise ValueError(f"local AI not available: {reason}. Set it up under Settings on the projects page")
-            log(f"asking {contentorder.MODEL} for the order")
+                raise i18n.Invalid("err.ai_unavailable", reason=aiprovider.reason_text(reason))
+            log(i18n.t("log.asking_order", model=contentorder.model_label()))
             store = ep.prepared(self.transcriber)
             notes = ep.check_order([store.get(c, build=False) for c in ep.clips()[0]], ask)
             self.auto = ep.auto_order
@@ -473,13 +516,13 @@ class Editor:
             if vocabulary is not None and vocabulary.strip() != (ep.meta.get("vocabulary") or ""):
                 ep.meta["vocabulary"] = vocabulary.strip()
                 ep.save_meta()
-                log("vocabulary saved to episode.yaml")
+                log(i18n.t("log.vocabulary_saved"))
             old = self._text()
             warnings = ep.prepare(log=log, rebuild=rebuild, reset_edit=reset_edit, transcriber=self.transcriber)
             if reset_edit and old:
                 self.edit_md.with_name("edit.md.bak").write_text(old)
             self._reload()
-            return {"warnings": [w for w in warnings if not w.startswith("edit.md already exists")],
+            return {"warnings": [w for w in warnings if not _edit_exists(w)],
                     "version": _version(self._text())}
         return self._start("prepare", work, version)
 
@@ -507,19 +550,19 @@ class Editor:
         try:
             sel = editdoc.selection(text, self._words())
         except ValueError as e:
-            raise ValueError(f"{cut_list(f).name} no longer fits this episode's clips: {e}") from None
+            raise i18n.Invalid("err.cut_list_stale", name=cut_list(f).name, detail=i18n.message(e)) from None
         edits, notes = editdoc.read(text, self._words())
-        notes = [n.replace("edit.md", cut_list(f).name) for n in notes if "added after" not in n]
+        notes = [n.with_values(doc=cut_list(f).name) for n in notes if n.key != "note.clip_not_in_doc"]
         if m := editdoc.STAMPS_RE.search(text):   # clips prepared after this render
             stamped = {kv.split("=", 1)[0] for kv in m[1].split()}
-            notes += [f"clip {cid} is newer than {name}, so it loads as dropped" for cid in self.sources if cid not in stamped]
+            notes += [i18n.Note("note.clip_newer", cid=cid, name=name) for cid in self.sources if cid not in stamped]
         return {**_dump(sel), "notes": notes, "respelled": [e.clip_id for e in edits if e.respelled]}
 
     def _render(self, name: str) -> Path:
         """Render `name` in out/. Raises LookupError unless it is one with a cut list."""
         f = next((f for f in renders(self.out_dir) if f.name == name) if self.out_dir else (), None)
         if not f or not cut_list(f).exists():
-            raise LookupError(f"{name} is not a render with a cut list")
+            raise i18n.Missing("err.not_render_cuts", name=name)
         return f
 
     def timeline(self, name: str) -> list:
@@ -528,7 +571,7 @@ class Editor:
         ValueError if its cut list no longer fits the clips."""
         f = self._render(name)
         if self.episode is None:
-            raise LookupError("no episode to rebuild the cut from")
+            raise i18n.Missing("err.no_episode_rebuild")
         key = (name, f.stat().st_mtime)
         if key not in self._timelines:
             kept = read_score(f) or {}
@@ -545,11 +588,11 @@ class Editor:
         render, ValueError if ffmpeg cannot read it."""
         f = next((f for f in renders(self.out_dir) if f.name == name) if self.out_dir else (), None)
         if not f:
-            raise LookupError(f"{name} is not a render")
+            raise i18n.Missing("err.not_render", name=name)
         try:
             return waveform.peaks(f)
         except (RuntimeError, OSError) as e:
-            raise ValueError(f"cannot read {name}: {e}") from None
+            raise i18n.Invalid("err.cannot_read", name=name, detail=str(e)) from None
 
 
 def output_file(out_dir: Path, name: str) -> Path | None:
@@ -566,11 +609,33 @@ class Workspace:
     and export as a background Job per project. Each project's Editor opens on first use, at /p/<name>/, and
     shares the project's lock, so a job started from either page waits for the other."""
 
-    def __init__(self, root: Path, transcriber=None):
-        self.root, self.transcriber = root, transcriber
+    def __init__(self, root: Path, transcriber=None, fixed: str | None = None):
+        """fixed: what set root when Settings may not change it (the command line, an environment variable)."""
+        self.root, self.transcriber, self.fixed = root, transcriber, fixed
         self._editors: dict[str, Editor] = {}
         self._jobs: dict[str, Job] = {}
         self._locks: dict[str, threading.Lock] = {}
+
+    def move(self, root: Path) -> None:
+        """Show the projects in another folder (created if missing); the old folder is left as it is.
+        Raises ValueError when root is fixed or cannot be used, Busy while a job runs."""
+        if self.fixed:
+            raise i18n.Invalid("err.folder_fixed", fixed=self.fixed)
+        if busy := [n for n, lock in self._locks.items() if lock.locked()]:
+            raise Busy("err.wait_for", names=", ".join(busy))
+        root = Path(root).expanduser()
+        if os.environ.get("FLATPAK_ID") and not (_under(root, settings.default_episodes()) or portal.is_document(str(root))):
+            raise i18n.Invalid("err.folder_unreachable", root=str(root))
+        try:
+            root.mkdir(parents=True, exist_ok=True)
+        except OSError as e:
+            raise i18n.Invalid("err.folder_cannot_use", root=str(root), detail=str(e.strerror)) from None
+        if not os.access(root, os.W_OK | os.X_OK):
+            raise i18n.Invalid("err.folder_not_writable", root=str(root))
+        self.root = root
+        self._editors.clear()
+        self._jobs.clear()
+        self._locks.clear()
 
     def episode(self, name: str) -> Episode:
         """Raises LookupError unless `name` is a project folder in root. Its stale clips read as their last prepare,
@@ -580,10 +645,17 @@ class Workspace:
         except LookupError:
             root = None
         if not root or not (root / "episode.yaml").is_file():
-            raise LookupError(f"no project {name!r}")
+            raise i18n.Missing("err.no_project", value=repr(name))
         ep = Episode.open(root)
         ep.allow_stale = True
         return ep
+
+    def _ended(self, name: str, job: Job, editor: bool = False) -> None:
+        """Tell the app window a job ended (see notices); never lets that fail the job."""
+        try:
+            notices.BUS.publish(job.kind, name, job.result, job.error, editor)
+        except Exception:   # a notice is a courtesy
+            pass
 
     def _lock(self, name: str) -> threading.Lock:
         return self._locks.setdefault(name, threading.Lock())
@@ -593,25 +665,27 @@ class Workspace:
         if name not in self._editors:
             ed = Editor.open(self.episode(name), self.transcriber)
             ed._busy = self._lock(name)
+            ed.on_done = lambda job: self._ended(name, job, editor=True)
             self._editors.setdefault(name, ed)
         return self._editors[name]
 
     def projects(self) -> dict:
         dirs = [d for d in self.root.iterdir() if (d / "episode.yaml").is_file()] if self.root.is_dir() else []
         dirs.sort(key=lambda d: (d / "episode.yaml").stat().st_mtime, reverse=True)
-        fmts = [load_format(f) for f in sorted(config.formats_dir().glob("*.yaml"))]
-        return {"formats": [{"name": f.path.stem, "label": f.name, "settings": _settings(f)} for f in fmts],
-                "defaults": _settings(config._build(config.formats_dir() / "defaults.yaml", config.DEFAULTS)),
+        fmts, app = [load_format(f) for f in sorted(config.formats_dir().glob("*.yaml"))], config.defaults()
+        return {"formats": [{"name": f.path.stem, "label": f.name, "settings": _prefill(f, app)} for f in fmts],
+                "defaults": _settings(config._build(config.formats_dir() / "defaults.yaml", app)),
                 "projects": [self.summary(d.name) for d in dirs]}
 
     def summary(self, name: str) -> dict:
         """One project as the home page shows it. stage: audio (no clips), prepare, edit (nothing exported), done.
+        warnings: what discover finds wrong in raw/ (the same recording twice, numbers missing).
         outdated: it can be edited, but some clip is read from an older prepare. A project that cannot be read comes
         with its error instead."""
         ep = self.episode(name)
         job = self._jobs.get(name)
         try:
-            clips = ep.clips()[0] if ep.raw.is_dir() else []
+            clips, clip_warnings = ep.clips() if ep.raw.is_dir() else ([], [])
             if not clips:
                 stage = "audio"
             elif job and not job.done and job.kind == "prepare":   # its work/ files are being written
@@ -620,10 +694,11 @@ class Workspace:
                 stage = "prepare" if ep.needs_prepare(self.transcriber) else "edit" if not renders(ep.out) else "done"
             outdated = stage in ("edit", "done") and ep.outdated(self.transcriber)
         except (OSError, ValueError, KeyError) as e:
-            return {"name": name, "title": name, "error": str(e) or type(e).__name__}
+            return {"name": name, "title": name, "error": i18n.message(e) or type(e).__name__}
         return {"name": name, "title": ep.title, "date": episode_date(ep), "format": ep.fmt.name, "stage": stage, "outdated": outdated,
                 "busy": self._lock(name).locked(), "job": job.dump() if job else None,
                 "clips": [{"id": c.id, "speaker": c.speaker, "file": c.src.name} for c in clips],
+                "warnings": clip_warnings,   # what discover found in raw/: a clip there twice, numbers missing
                 "renders": [{"name": f.name, "mtime": f.stat().st_mtime, "score": (read_score(f) or {}).get("overall")}
                             for f in renders(ep.out)]}
 
@@ -647,7 +722,7 @@ class Workspace:
         except LookupError:
             p = None
         if not p or not p.is_file():
-            raise ValueError(f"no format {fmt!r}")
+            raise i18n.Invalid("err.no_format", value=repr(fmt))
         return p
 
     def create_format(self, body: dict) -> dict:
@@ -657,10 +732,10 @@ class Workspace:
         label = str(body.get("name") or "").strip()
         stem, base = _slug(label), str(body.get("base") or "")
         if not stem:
-            raise ValueError("give the project a name")
+            raise i18n.Invalid("err.project_name_required")
         dst = config.formats_dir() / f"{stem}.yaml"
         if dst.exists() or label in (load_format(f).name for f in config.formats_dir().glob("*.yaml")):
-            raise ValueError(f"there is already a project named {label!r}")
+            raise i18n.Invalid("err.project_exists", value=repr(label))
         d = yaml.safe_load(self._format_file(base).read_text()) if base else {}
         d["name"] = label
         for key, typ in FORMAT_FIELDS.items():
@@ -668,7 +743,11 @@ class Workspace:
                 continue
             v = str(body[key]).strip()
             if not v and key not in ("vocabulary", "max_duration"):
-                raise ValueError(f"{key} cannot be empty")
+                raise i18n.Invalid("err.field_empty", setting=key)
+            if key == "transcription.model":   # faster-whisper would load a folder or a hub repository by name
+                v = settings.CHECKS["whisper_model"](v)
+            elif key == "language":
+                v = settings.CHECKS["language"](v)
             v = None if key == "max_duration" and not v else typ(v)   # a bad number raises ValueError
             v = int(v) if isinstance(v, float) and v.is_integer() else v
             *sect, k = key.split(".")
@@ -679,21 +758,21 @@ class Workspace:
         except Exception:
             dst.unlink()
             raise
-        return {"name": stem, "label": fmt.name, "settings": _settings(fmt)}
+        return {"name": stem, "label": fmt.name, "settings": _prefill(fmt, config.defaults())}
 
     def upload(self, name: str, filename: str, body, length: int) -> dict:
         """Keep one uploaded file in the project's .upload/ until add_uploads places the batch."""
         ep = self.episode(name)
         fname = Path(filename).name
         if not fname or fname.startswith(".") or Path(fname).suffix.lower() not in AUDIO_EXT:
-            raise ValueError(f"not an audio file: {filename!r}")
+            raise i18n.Invalid("err.not_audio", value=repr(filename))
         dst = ep.root / UPLOADS / fname
         dst.parent.mkdir(exist_ok=True)
         with dst.open("wb") as f:
             while length > 0:
                 chunk = body.read(min(length, 1 << 20))
                 if not chunk:
-                    raise ValueError(f"{fname}: upload cut short")
+                    raise i18n.Invalid("err.upload_short", name=fname)
                 f.write(chunk)
                 length -= len(chunk)
         return {"file": fname}
@@ -702,7 +781,7 @@ class Workspace:
         """Place every uploaded file into raw/ (see Episode.add_audio), then clear .upload/. Busy while a job runs."""
         ep, lock = self.episode(name), self._lock(name)
         if not lock.acquire(blocking=False):
-            raise Busy("a job is running on this project; wait for it")
+            raise Busy("err.busy_project")
         try:
             staged = ep.root / UPLOADS
             warnings = ep.add_audio(sorted(staged.iterdir()) if staged.is_dir() else []).warnings
@@ -714,8 +793,7 @@ class Workspace:
 
     def prepare(self, name: str) -> dict:
         def work(ep, log):
-            return {"warnings": [w for w in ep.prepare(log=log, transcriber=self.transcriber)
-                                 if not w.startswith("edit.md already exists")]}
+            return {"warnings": [w for w in ep.prepare(log=log, transcriber=self.transcriber) if not _edit_exists(w)]}
         return self._start(name, "prepare", work)
 
     def export(self, name: str, speed: bool = False, target: float | None = None) -> dict:
@@ -728,7 +806,7 @@ class Workspace:
     def _start(self, name: str, kind: str, work) -> dict:
         ep, lock = self.episode(name), self._lock(name)
         if not lock.acquire(blocking=False):
-            raise Busy("a job is running on this project; wait for it")
+            raise Busy("err.busy_project")
         prev = self._jobs.get(name)
         job = self._jobs[name] = Job((prev.id + 1) if prev else 1, kind)
 
@@ -736,23 +814,31 @@ class Workspace:
             try:
                 job.result = work(ep, job.log.append)
             except Exception as e:   # shown in the page; the server keeps running
-                job.error = str(e) or type(e).__name__
+                job.error = i18n.message(e) or type(e).__name__   # worded now, in the language of the request that started it
             finally:
                 self._editors.pop(name, None)   # its clips may have changed
                 job.done = True
                 lock.release()
+                self._ended(name, job)
 
-        threading.Thread(target=run, daemon=True).start()
+        _thread(run)
         return job.dump()
+
+
+def _thread(run) -> None:
+    """Run `run` in a daemon thread that keeps the language of the request which started it (a job's log, notes and
+    error are worded in it)."""
+    threading.Thread(target=contextvars.copy_context().run, args=(run,), daemon=True).start()
 
 
 def _inside(root: Path, name: str, suffix: str = "") -> Path:
     """root/<name><suffix> for a NAME. LookupError for anything else, so a request cannot name a path out of root."""
-    base = os.path.join(os.path.normpath(root), "")
-    full = os.path.normpath(os.path.join(base, name + suffix))
-    if not NAME.fullmatch(name) or not full.startswith(base):
-        raise LookupError(f"no {name!r}")
-    return Path(full)
+    try:
+        if not NAME.fullmatch(name):
+            raise ValueError(name)
+        return config.safe_join(root, name, suffix)
+    except ValueError:
+        raise i18n.Missing("err.no_item", value=repr(name)) from None
 
 
 def _slug(text: str) -> str:
@@ -760,9 +846,20 @@ def _slug(text: str) -> str:
     return s.strip("-")[:60].strip("-")
 
 
+def _prefill(f: Format, d: dict) -> dict:
+    """_settings(f) for the New project form: a language the format's file does not name or leaves on auto, or a model it does not name,
+    comes from Settings → Transcription (d, from config.defaults()) instead of the built-in default."""
+    s, raw = _settings(f), yaml.safe_load(f.path.read_text()) or {}
+    if raw.get("language", "auto") == "auto":   # on auto, the starters' language, the form offers the Settings one
+        s["language"] = d["language"]
+    if "model" not in (raw.get("transcription") or {}):
+        s["transcription.model"] = d["transcription"]["model"]
+    return s
+
+
 def _settings(f: Format) -> dict:
     """The FORMAT_FIELDS of a format, to prefill the New project form."""
-    return {"language": f.language, "vocabulary": f.vocabulary, "max_duration": f.max_duration,
+    return {"language": f.language, "transcription.model": f.transcription.model, "vocabulary": f.vocabulary, "max_duration": f.max_duration,
             "edit.gap": f.edit.gap, "edit.max_pause": f.edit.max_pause, "edit.pad": f.edit.pad,
             "edit.max_speedup": f.edit.max_speedup, "output.format": f.output.format,
             "output.bitrate": f.output.bitrate, "output.loudness": f.output.loudness}
@@ -823,7 +920,7 @@ def _dump(sel: Selection) -> dict:
 def _load(body: dict, clips) -> Selection:
     order = [c for c in body["order"] if c in clips]
     if sorted(order) != sorted(clips):
-        raise ValueError("order must list every clip once")
+        raise i18n.Invalid("err.order_all")
     return Selection(order, set(body["dropped"]) & set(clips),
                      {cid: {int(i) for i in body["cut"].get(cid, [])} for cid in clips})
 
@@ -849,52 +946,71 @@ def _handler(editor: Editor | None = None, ws: Workspace | None = None):
                 self.close_connection = True
 
         def _json(self, obj, code=200):
-            self._send(code, json.dumps(obj, ensure_ascii=False).encode(), "application/json")
+            self._send(code, json.dumps(i18n.localize(obj), ensure_ascii=False).encode(), "application/json")
 
         def _foreign(self) -> bool:
             """A request naming another host: a web page that DNS-rebound its own name to 127.0.0.1."""
             port = self.server.server_address[1]
             if self.headers.get("Host") in (f"localhost:{port}", f"127.0.0.1:{port}"):
                 return False
-            self._send(403, b"forbidden", "text/plain")
+            self._send(403, i18n.t("err.forbidden").encode(), "text/plain")
             return True
 
         def do_GET(self):
             if self._foreign():
                 return
+            i18n.use(self.headers.get("Accept-Language"))
             path, editor = self.path.split("?")[0], self._editor
-            if path == "/sw.js":   # at the root, so the service worker's scope is the whole app
-                return self._send(200, (APP / "sw.js").read_bytes(), APP_TYPES[".js"], [("Cache-Control", "no-cache")])
+            if path == "/sw.js":   # a browser that installed the old web app checks here for its service worker
+                return self._send(200, SW_GONE, "text/javascript", [("Cache-Control", "no-cache")])
             if path.startswith("/app/"):
                 f = APP_FILES.get(path[len("/app/"):])
-                return self._send(200, f.read_bytes(), APP_TYPES[f.suffix]) if f else self._send(404, b"not found", "text/plain")
+                return self._send(200, f.read_bytes(), APP_TYPES[f.suffix]) if f else self._send(404, i18n.t("err.not_found").encode(), "text/plain")
             if ws is not None:
                 try:
                     if path == "/":
-                        return self._send(200, HOME.read_bytes(), "text/html; charset=utf-8")
+                        return self._send(200, themed(HOME.read_bytes()), "text/html; charset=utf-8", [("Cache-Control", "no-store")])
                     if path == "/api/projects":
                         return self._json(ws.projects())
                     if path == "/api/local-ai":
                         return self._json(localai.status())
+                    if path == "/api/local-ai/models":
+                        try:
+                            return self._json({"models": localai.models()})
+                        except RuntimeError as e:
+                            return self._json(i18n.error_body(e), 502)
+                    if path == "/api/local-ai/test":
+                        return self._json(localai.test())
+                    if path == "/api/settings":
+                        return self._json(settings_status(ws))
+                    if path == "/api/whisper-models":
+                        return self._json(whispermodels.status())
+                    if path == "/api/ai-provider":
+                        return self._json(aiprovider.status())
+                    if path == "/api/ai-provider/models":
+                        try:
+                            return self._json(provider_models(parse_qs(self.path.partition("?")[2]).get("provider", [""])[0]))
+                        except ValueError as e:
+                            return self._json(i18n.error_body(e), 400)
                     if m := re.fullmatch(r"/api/projects/([^/]+)", path):
                         return self._json(ws.summary(unquote(m[1])))
                     m = re.fullmatch(r"/p/([^/]+)(/.*)?", path)
                     if not m:
-                        return self._send(404, b"not found", "text/plain")
+                        return self._send(404, i18n.t("err.not_found").encode(), "text/plain")
                     if not m[2]:   # the page's URLs are relative to /p/<name>/
                         return self._send(301, b"", "text/plain", [("Location", f"/p/{m[1]}/")])
                     name, path = unquote(m[1]), m[2]
                     if path.startswith("/out/"):   # exports download even while the project needs prepare
                         f = output_file(ws.episode(name).out, unquote(path[len("/out/"):]))
                         return self._file(f, OUT_TYPES.get(f.suffix, "application/octet-stream")) if f else \
-                            self._send(404, b"not found", "text/plain")
+                            self._send(404, i18n.t("err.not_found").encode(), "text/plain")
                     editor = ws.editor(name)
                 except LookupError as e:
-                    return self._send(404, str(e).encode(), "text/plain")
+                    return self._send(404, i18n.message(e).encode(), "text/plain")
                 except StaleClip:
                     return self._send(303, b"", "text/plain", [("Location", f"/#{quote(name)}")])
             if path == "/":
-                return self._send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
+                return self._send(200, themed(PAGE.read_bytes()), "text/html; charset=utf-8", [("Cache-Control", "no-store")])
             if path == "/api/state":
                 return self._json(editor.state())
             if path == "/api/renders":
@@ -908,12 +1024,12 @@ def _handler(editor: Editor | None = None, ws: Workspace | None = None):
                     name = unquote(m[2])
                     return self._json({"cuts": editor.cuts_of, "timeline": editor.timeline, "waveform": editor.waveform}[m[1]](name))
                 except LookupError as e:
-                    return self._json({"error": str(e)}, 404)
+                    return self._json(i18n.error_body(e), 404)
                 except ValueError as e:
-                    return self._json({"error": str(e)}, 400)
+                    return self._json(i18n.error_body(e), 400)
             if path.startswith("/out/") and (f := editor.output_file(unquote(path[len("/out/"):]))):
                 return self._file(f, OUT_TYPES.get(f.suffix, "application/octet-stream"))
-            self._send(404, b"not found", "text/plain")
+            self._send(404, i18n.t("err.not_found").encode(), "text/plain")
 
         def _file(self, path: Path, ctype: str):
             size = path.stat().st_size
@@ -932,24 +1048,45 @@ def _handler(editor: Editor | None = None, ws: Workspace | None = None):
         def do_POST(self):
             if self._foreign():
                 return
+            i18n.use(self.headers.get("Accept-Language"))
             port = self.server.server_address[1]
             if self.headers.get("Origin") not in (None, f"http://localhost:{port}", f"http://127.0.0.1:{port}"):
-                return self._send(403, b"forbidden", "text/plain")   # a form or fetch from another site
+                return self._send(403, i18n.t("err.forbidden").encode(), "text/plain")   # a form or fetch from another site
             path, editor = self.path.split("?")[0], self._editor
             try:
                 length = int(self.headers.get("Content-Length", 0))
                 if ws is not None and (m := re.fullmatch(r"/api/projects/([^/]+)/upload", path)):
                     return self._json(ws.upload(unquote(m[1]), unquote(self.headers.get("X-Filename", "")), self.rfile, length))
                 body = json.loads(self.rfile.read(length) or "{}")
+                if self.command == "PUT" and not (ws is not None and path == "/api/settings"):
+                    return self._json(i18n.error_body(i18n.Invalid("err.method_not_allowed")), 405)
                 if path == "/api/quit":   # stops Ollama and the server; asks first (409) while jobs run
                     if (busy := running(self._editor, ws)) and not body.get("force"):
-                        return self._json({"error": "still running: " + ", ".join(busy), "running": busy}, 409)
+                        return self._json({**i18n.error_body(Busy("err.still_running", names=", ".join(busy))), "running": busy}, 409)
                     localai.stop()
                     self._json({"stopped": True})
                     return threading.Thread(target=self.server.shutdown, daemon=True).start()
                 if ws is not None:
                     if path == "/api/local-ai":
                         return self._json(localai.start())
+                    if path == "/api/local-ai/pull":
+                        return self._json(localai.start_pull(str(body.get("model") or "")))
+                    if path == "/api/local-ai/delete":
+                        try:
+                            localai.remove_model(str(body.get("model") or ""))
+                            return self._json({"models": localai.models()})
+                        except (RuntimeError, OSError) as e:
+                            return self._json(i18n.error_body(e), 502)
+                    if path == "/api/settings":
+                        if self.command != "PUT":
+                            return self._json(i18n.error_body(i18n.Invalid("err.method_not_allowed")), 405)
+                        return self._json(save_settings(ws, body))
+                    if path == "/api/settings/folder":
+                        return self._json(pick_folder())
+                    if path == "/api/whisper-models/remove":
+                        return self._json(remove_model(ws, body))
+                    if path == "/api/ai-provider":
+                        return self._json(save_provider(body))
                     if path == "/api/formats":
                         return self._json(ws.create_format(body))
                     if path == "/api/projects":
@@ -960,7 +1097,7 @@ def _handler(editor: Editor | None = None, ws: Workspace | None = None):
                                           if m[2] == "prepare" else ws.export(name, bool(body.get("speed")), _target(body)))
                     m = re.fullmatch(r"/p/([^/]+)(/.*)", path)
                     if not m:
-                        return self._json({"error": "not found"}, 404)
+                        return self._json(i18n.error_body(i18n.Missing("err.not_found")), 404)
                     editor, path = ws.editor(unquote(m[1])), m[2]
                 self.path = path
                 if self.path == "/api/split/preview":
@@ -994,17 +1131,47 @@ def _handler(editor: Editor | None = None, ws: Workspace | None = None):
                     return self._json(editor.preview(sel, bool(body.get("speed")), _target(body)))
                 if self.path == "/api/save":
                     return self._json({"version": editor.save(sel, body.get("version", "")), "savedAt": editor.saved_at()})
-                self._json({"error": "not found"}, 404)
+                self._json(i18n.error_body(i18n.Missing("err.not_found")), 404)
             except (Conflict, Busy, StaleClip) as e:
-                self._json({"error": str(e)}, 409)
+                self._json(i18n.error_body(e), 409)
+            except FeatureOff as e:
+                self._json(i18n.error_body(e), 403)
             except (PrepareFailed, FileExistsError) as e:
-                self._json({"error": str(e)}, 500 if isinstance(e, PrepareFailed) else 409)
-            except (ValueError, KeyError, TypeError) as e:
-                self._json({"error": f"bad request: {e}"}, 400)
+                self._json(i18n.error_body(e), 500 if isinstance(e, PrepareFailed) else 409)
+            except (ValueError, KeyError, TypeError) as e:   # a Coded one answers its own message, any other is wrapped
+                self._json(i18n.error_body(e) if isinstance(e, i18n.Coded) else {"error": i18n.t("err.bad_request", detail=str(e))}, 400)
             except LookupError as e:   # after KeyError: an unknown clip, not a malformed body
-                self._json({"error": str(e)}, 404)
+                self._json(i18n.error_body(e), 404)
+            except i18n.Failed as e:   # a coded failure no case above names (an unreachable Ollama...)
+                self._json(i18n.error_body(e), 500)
+
+        do_PUT = do_POST   # PUT /api/settings; do_POST refuses PUT on any other path
 
     return H
+
+
+def save_provider(body: dict) -> dict:
+    """Save the Settings page's AI provider form (see aiprovider.save): a key left empty keeps the saved one."""
+    p = str(body.get("provider") or "")
+    models = {p: body["model"]} if body.get("model") is not None else None
+    keys = {p: body["key"]} if body.get("key") else None
+    aiprovider.save(p, models, keys, body.get("baseUrl"))
+    return aiprovider.status()
+
+
+def provider_models(p: str) -> dict:
+    """The models a cloud provider's API lists for its key; ValueError (a 400) with the reason when it cannot."""
+    if p not in aiprovider.CLOUD:
+        raise i18n.Invalid("err.not_cloud", value=repr(p))
+    try:
+        return {"models": aiprovider.models(p)}
+    except aiprovider.Unavailable as e:
+        raise i18n.Invalid("err.detail", detail=aiprovider.reason_text(str(e).removeprefix("llm: "))) from e
+
+
+def _edit_exists(warning: str) -> bool:
+    """The "edit.md already exists" warning of prepare, which the pages do not show."""
+    return getattr(warning, "key", None) == "warn.edit_exists"
 
 
 def running(editor: Editor | None, ws: Workspace | None) -> list[str]:
@@ -1012,7 +1179,72 @@ def running(editor: Editor | None, ws: Workspace | None) -> list[str]:
     busy = [n for n, lock in ws._locks.items() if lock.locked()] if ws else []
     if editor is not None and editor._busy.locked():
         busy.append(editor.title)
-    return busy + (["local AI setup"] if localai.JOB["running"] else [])
+    return busy + ([i18n.t("running.local_ai")] if localai.JOB["running"] else [])
+
+
+def _under(path: Path, root: Path) -> bool:
+    return path == root or root in path.parents
+
+
+def themed(page: bytes, appearance: str | None = None, lang: str | None = None) -> bytes:
+    """page with the chosen colour scheme and language in it before the first paint: data-theme on <html> for light or
+    dark, and the theme-color meta of the scheme in use (both, by media query, for System, which the CSS follows
+    itself); then the catalogue of the language in use (i18n.inject)."""
+    appearance = appearance or settings.appearance()
+    if appearance in THEME_COLORS:
+        attr, metas = f' data-theme="{appearance}"', f'<meta name="theme-color" content="{THEME_COLORS[appearance]}">'
+    else:
+        attr = ""
+        metas = "".join(f'<meta name="theme-color" content="{c}" media="(prefers-color-scheme: {n})">'
+                        for n, c in THEME_COLORS.items())
+    page = (page.replace(b'<html lang="pt-BR">', f'<html lang="pt-BR"{attr}>'.encode(), 1)
+            .replace(b'<meta charset="utf-8">', b'<meta charset="utf-8">\n' + metas.encode(), 1))
+    return i18n.inject(page, lang)
+
+
+def settings_status(ws: Workspace) -> dict:
+    """The Settings page's app-wide settings: the saved ones, and the episodes folder in use."""
+    return {"saved": settings.load(), "episodes": str(ws.root), "episodesShown": portal.host_path(str(ws.root)),
+            "episodesDefault": str(settings.default_episodes()), "episodesFixed": ws.fixed,
+            "aiFeatures": {k: i18n.t(f"ai_feature.{k}") for k in settings.AI_FEATURES},
+            "transcription": {"model": (d := config.defaults())["transcription"]["model"], "language": d["language"]},
+            "window": notices.BUS.attached, "picker": portal.available(), "flatpak": bool(os.environ.get("FLATPAK_ID"))}
+
+
+def save_settings(ws: Workspace, body: dict) -> dict:
+    """PUT /api/settings: check the change, move the workspace when the episodes folder changes, then save it."""
+    if private := [k for k in settings.PRIVATE if isinstance(body, dict) and k in body]:
+        raise i18n.Invalid("err.private_setting", setting=private[0])
+    change = settings.check(body)
+    turning_off = change.get("ai_on") is False and settings.ai_enabled()
+    if turning_off and running(None, ws):
+        raise i18n.Invalid("err.job_turn_off")
+    if "episodes" in change:
+        ws.move(Path(change["episodes"]) if change["episodes"] else settings.default_episodes())
+    settings.save(change)
+    if turning_off:
+        localai.stop()   # this save turned the AI off: the app's own ollama serve stops (another Ollama is left alone)
+    return settings_status(ws)
+
+
+def remove_model(ws: Workspace, body: dict) -> dict:
+    """POST /api/whisper-models/remove: delete a downloaded Whisper model. ValueError (a 400) for an unknown name or
+    while a job runs, which might be using it."""
+    if running(None, ws):
+        raise i18n.Invalid("err.job_remove_model")
+    try:
+        freed = whispermodels.remove(str(body.get("name") or ""))
+    except OSError as e:
+        raise i18n.Invalid("err.cannot_remove_model", detail=str(e)) from None
+    return {"freed": freed, **whispermodels.status()}
+
+
+def pick_folder() -> dict:
+    """POST /api/settings/folder: the folder the user picks in the portal's chooser; path null when cancelled."""
+    try:
+        return {"path": portal.pick_folder()}
+    except portal.Unavailable as e:
+        raise i18n.Invalid("err.no_folder_chooser", detail=i18n.message(e)) from None
 
 
 def server(editor: Editor | None = None, port: int = 8765, ws: Workspace | None = None) -> ThreadingHTTPServer:

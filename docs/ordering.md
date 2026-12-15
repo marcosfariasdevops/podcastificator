@@ -9,8 +9,9 @@
    time is never used.
 3. Alternation of Host and Guest around the clued files.
 4. In `prepare`, content ordering. It always runs a heuristic (greeting first, goodbye last, an answer after a
-   question). The local model (Ollama, `PODCASTIFICATOR_LLM` picks it, default `llama3.2:3b`) is used when its server runs, and only for a fresh `edit.md` when the order was
-   uncertain.
+   question). The AI model is used when it can answer, and only for a fresh `edit.md` when the order was
+   uncertain: the local one (Ollama; **Settings → Local AI** picks the instance and the model, default `llama3.2:3b`, and `PODCASTIFICATOR_LLM` overrides it) when its server runs, or the
+   Claude or OpenAI API when chosen in **Settings → AI provider**. **Check order with AI** in the editor asks it again.
 
 Every guess prints a warning, for example `005_Guest.mp3 ← guest-a.mp3 (placed by alternation, check it)`.
 `new --dry-run` previews and writes nothing. The result is recorded under `auto_order:` in `episode.yaml`.

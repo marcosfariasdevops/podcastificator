@@ -39,12 +39,12 @@ class Whisper:
 
     def __init__(self, language: str, model: str, compute_type: str):
         self.language, self.model, self.compute_type = language, model, compute_type
-        self.key = f"faster-whisper:{model}:{compute_type}:{language}"
+        self.key = f"faster-whisper:{model}:{compute_type}:{language}"   # "auto": detected per clip
 
     def __call__(self, wav: Path, prompt: str | None) -> list[Word]:
         x = audio.load(wav, 16000)
         segments, _ = _model(self.model, self.compute_type).transcribe(
-            x, language=self.language, word_timestamps=True, initial_prompt=prompt,
+            x, language=None if self.language == "auto" else self.language, word_timestamps=True, initial_prompt=prompt,
             vad_filter=True, vad_parameters={"min_silence_duration_ms": 400},
         )
         return [Word(w.start, w.end, w.word, i) for i, s in enumerate(segments) for w in s.words]

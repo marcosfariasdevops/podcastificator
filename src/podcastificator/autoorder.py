@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from datetime import timezone
 from pathlib import Path
 
-from . import audio
+from . import audio, i18n
 from .clips import AUDIO_EXT, clip_key
 from .config import Format
 
@@ -75,8 +75,8 @@ class AutoOrder:
             "clips": {p.clip_id: {"original": p.original, "speaker": p.speaker, "method": p.method,
                                   "guess": p.guess, "clue": p.clue} for p in self.placements},
             "orders": {m: list(ids) for m, ids in self.orders.items()},
-            "unavailable": dict(self.unavailable),
-            "warnings": list(self.warnings),
+            "unavailable": {m: str(r) for m, r in self.unavailable.items()},   # plain strings: YAML cannot hold a Note
+            "warnings": [str(w) for w in self.warnings],
         }
 
     @classmethod
@@ -118,11 +118,11 @@ def _alternate(anchors: list[_Item], clueless: list[_Item]) -> tuple[list[_Item]
     for it in sorted(everyone, key=lambda i: i.file.name):
         counts[it.speaker] = counts.get(it.speaker, 0) + 1
     if len(counts) != 2:
-        return None, f"need exactly two speakers, found {len(counts)}", False
+        return None, i18n.Note("sort.two_speakers", n=len(counts)), False
     (a, na), (b, nb) = counts.items()
     if UNKNOWN in counts:
-        return None, "a speaker is Unknown", False
-    reason = f"speakers cannot alternate ({a} {na}, {b} {nb})"
+        return None, i18n.Note("sort.speaker_unknown"), False
+    reason = i18n.Note("sort.cannot_alternate", a=a, na=na, b=b, nb=nb)
     if abs(na - nb) > 1:
         return None, reason, False
     uncertain = False
@@ -179,16 +179,15 @@ def plan(files: list[Path], fmt: Format, probe=audio.probe) -> AutoOrder:
                 by_date.setdefault(it.clue_key[0], set()).add(it.clue_key[1])
         for d, kinds in sorted(by_date.items()):
             if len(kinds) > 1:
-                warnings.append(f"mixed WhatsApp and creation_time clues on {d[:4]}-{d[4:6]}-{d[6:]}: "
-                                "WhatsApp files placed first")
+                warnings.append(i18n.Note("warn.mixed_clues", date=f"{d[:4]}-{d[4:6]}-{d[6:]}"))
                 uncertain = True
         anchors = sorted((i for i in items if i.clue_key), key=lambda i: i.clue_key)
         clueless = [i for i in items if not i.clue_key]
         if not clueless:
             ordered, method_order = anchors, "timestamp"
-            unavailable["alternation"] = "not needed: every file had a clue"
+            unavailable["alternation"] = i18n.Note("sort.every_clue")
         else:
-            unavailable["timestamp"] = f"{len(clueless)} file(s) have no clue: " + ", ".join(i.file.name for i in clueless)
+            unavailable["timestamp"] = i18n.Note("sort.no_clue", n=len(clueless), names=", ".join(i.file.name for i in clueless))
             alt, why, amb = _alternate(anchors, clueless)
             if alt is not None:
                 ordered, method_order = alt, "alternation"
@@ -216,18 +215,19 @@ def plan(files: list[Path], fmt: Format, probe=audio.probe) -> AutoOrder:
 
     by_name = {p.original: p for p in placements}
     for f, p in unknown_names:
-        warnings.append(f"{f.name}: no speaker_rules entry matches (codec {p.codec}, handler {p.handler}); "
-                        f"named {by_name[f.name].clip_id}_Unknown, rename it before prepare")
+        warnings.append(i18n.Note("warn.no_speaker_rule", name=f.name, codec=p.codec, handler=p.handler,
+                                  clip=by_name[f.name].clip_id))
     for p in placements:
         if p.guess:
-            warnings.append(f"{p.target_name()} ← {p.original} (placed by {p.method}, check it)")
+            warnings.append(i18n.Note("warn.placed_by", target=p.target_name(), original=p.original,
+                                  method=i18n.Note("sort.method." + p.method)))
     if uncertain and any(p.method in (ALTERNATION, RECEIVED) for p in placements):
-        warnings.append("order is uncertain: prepare will try to order clips by content")
+        warnings.append(i18n.Note("warn.order_uncertain"))
 
     orders = {"received": [by_name[f.name].clip_id for f in files]}
     if method_order:
         orders[method_order] = [p.clip_id for p in placements]
     if items:
-        why = "runs in prepare" if uncertain else "not needed: the order was certain"
+        why = i18n.Note("sort.runs_in_prepare" if uncertain else "sort.order_certain")
         unavailable["heuristic"] = unavailable["llm"] = why
     return AutoOrder(placements, orders, unavailable, uncertain, warnings)

@@ -204,11 +204,10 @@ def test_split_answering_no_numbers_the_offered_pieces_as_sub_clips(tmp_path):
     assert all(f"002.{k}_Guest.wav" in r.output for k in (1, 2, 3))
 
 
-def test_check_after_a_split_still_runs_the_clip_checks(tmp_path):
+def test_check_after_a_split_still_runs_the_clip_checks(tmp_path, prepared_guest):
     from test_prepared import FakeTranscriber
-    ep = Episode.open(episode_with_guest(tmp_path))
+    ep = Episode.open(prepared_guest(tmp_path))
     t = FakeTranscriber()
-    ep.prepare(log=lambda m: None, transcriber=t)
     ep.out.mkdir()
     render = ep.out / "ep-v1.wav"
     render.write_bytes((ep.raw / "001_Host.wav").read_bytes())

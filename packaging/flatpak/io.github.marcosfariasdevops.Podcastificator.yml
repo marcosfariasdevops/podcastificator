@@ -1,6 +1,6 @@
 # The Flatpak: `podcastificator app` with its Python and window, on the GNOME runtime, whose ffmpeg it uses.
 # Built only in CI (.github/workflows/flatpak.yml); python-deps.json comes from scripts/flatpak_deps.py.
-# GNOME 51 is the last branch with WebKit2GTK 4.1 (GTK 3), which pywebview's GTK backend needs (#27).
+# The window is the runtime's GTK 4, libadwaita and WebKitGTK 6.0 (desktop.py). Keep it on the newest GNOME branch.
 id: io.github.marcosfariasdevops.Podcastificator
 runtime: org.gnome.Platform
 runtime-version: '51'
@@ -15,8 +15,9 @@ finish-args:
   - --socket=pulseaudio
   # Whisper models and Ollama come from the internet; Ollama serves on localhost
   - --share=network
-  # the episodes folder; audio files come in through the page's file chooser (the portal)
-  - --filesystem=~/Podcasts:create
+  # the default episodes folder only; another one is picked in Settings through the FileChooser portal, which
+  # keeps the app's access to it across restarts (portal.py), and audio comes in through the page's file chooser
+  - --filesystem=xdg-music/Podcastificator:create
 cleanup:
   - /include
   - /lib/pkgconfig

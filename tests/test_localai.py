@@ -1,22 +1,23 @@
-from podcastificator import localai
+from podcastificator import localai, settings
+
+_REAL_SERVE = localai.serve   # before conftest's autouse fixture stubs it
 
 
 def _tty(monkeypatch, tmp_path, tty=True):
-    monkeypatch.setattr(localai, "MARKER", tmp_path / "local-ai")
     monkeypatch.setattr(localai.sys.stdin, "isatty", lambda: tty, raising=False)
 
 
 def test_not_interactive_never_asks(monkeypatch, tmp_path):
     _tty(monkeypatch, tmp_path, tty=False)
     localai.first_run(lambda q: 1 / 0)
-    assert not localai.MARKER.exists()
+    assert settings.get("local_ai") is None
 
 
 def test_no_is_remembered_and_installs_nothing(monkeypatch, tmp_path):
     _tty(monkeypatch, tmp_path)
     monkeypatch.setattr(localai, "install", lambda *a: 1 / 0)
     localai.first_run(lambda q: False, log=lambda m: None)
-    assert localai.MARKER.read_text() == "no\n"
+    assert settings.get("local_ai") == "no"
     localai.first_run(lambda q: 1 / 0)   # asked only once
 
 
@@ -26,10 +27,10 @@ def test_yes_installs_and_failure_asks_again(monkeypatch, tmp_path):
         raise RuntimeError("boom")
     monkeypatch.setattr(localai, "install", fail)
     localai.first_run(lambda q: True, log=lambda m: None)
-    assert not localai.MARKER.exists()
+    assert settings.get("local_ai") is None
     monkeypatch.setattr(localai, "install", lambda *a: None)
     localai.first_run(lambda q: True, log=lambda m: None)
-    assert localai.MARKER.read_text() == "yes\n"
+    assert settings.get("local_ai") == "yes"
 
 
 def test_start_reruns_setup_in_background(monkeypatch, tmp_path):
@@ -42,7 +43,7 @@ def test_start_reruns_setup_in_background(monkeypatch, tmp_path):
         if not localai.JOB["running"]:
             break
         time.sleep(0.02)
-    assert "installed" in localai.status()["log"] and localai.MARKER.read_text() == "yes\n"
+    assert "installed" in localai.status()["log"] and settings.get("local_ai") == "yes"
 
 
 def test_ensure_starts_an_installed_but_stopped_ollama(monkeypatch):
@@ -99,9 +100,54 @@ def test_in_the_flatpak_install_fetches_and_models_stay_in_the_sandbox(monkeypat
     monkeypatch.setattr(localai.shutil, "which", lambda name: None)
     monkeypatch.setattr(localai, "models_dir", lambda: None)
     monkeypatch.setattr(localai.contentorder, "OLLAMA", "http://127.0.0.1:1")
-    monkeypatch.setattr(localai.contentorder, "llm_unavailable", lambda: "model not pulled")
+    monkeypatch.setattr(localai.contentorder, "ollama_unavailable", lambda: "model not pulled")   # Ollama answers
     fetched, ran = [], []
-    monkeypatch.setattr(localai, "fetch", lambda log: fetched.append(1))
+
+    def fake_fetch(log):
+        fetched.append(1)
+        (tmp_path / "ollama/bin").mkdir(parents=True)
+        (tmp_path / "ollama/bin/ollama").write_text("")
+
+    monkeypatch.setattr(localai, "fetch", fake_fetch)
     localai.install(lambda m: None, run=lambda cmd, **kw: ran.append((cmd, kw["env"]["OLLAMA_MODELS"])))
     assert fetched == [1]
-    assert ran == [(["ollama", "pull", localai.contentorder.MODEL], str(tmp_path / "ollama/models"))]
+    assert ran == [([str(tmp_path / "ollama/bin/ollama"), "pull", localai.contentorder.MODEL], str(tmp_path / "ollama/models"))]
+
+
+def test_first_run_does_not_ask_while_the_ai_is_off(monkeypatch, tmp_path):
+    _tty(monkeypatch, tmp_path)
+    settings.save({"ai_on": False})
+    localai.first_run(lambda q: 1 / 0)
+    assert settings.get("local_ai") is None
+
+
+def test_two_callers_start_one_ollama_serve(monkeypatch):
+    import threading
+    import time
+    real_sleep = time.sleep
+    started = []
+
+    class Proc:
+        returncode = None
+
+        def poll(self):
+            return None
+
+    def popen(*a, **k):
+        started.append(1)
+        threading.Timer(0.05, up.append, [1]).start()   # answers a moment after it started
+        return Proc()
+
+    up = []
+    monkeypatch.setattr(localai.subprocess, "Popen", popen)
+    monkeypatch.setattr(localai, "PROC", None)
+    monkeypatch.setattr(localai, "binary", lambda: "/x/ollama")
+    monkeypatch.setattr(localai.time, "sleep", lambda s: real_sleep(0.05))
+    monkeypatch.setattr(localai.contentorder, "own_instance", lambda: True)
+    monkeypatch.setattr(localai.contentorder, "ollama_unavailable", lambda: None if up else localai.NOT_RUNNING)
+    monkeypatch.setattr(localai.contentorder, "OLLAMA", None)   # serve() sets these two; keep them out of later tests
+    monkeypatch.setattr(localai, "OWN_FOLDER", None)
+    ts = [threading.Thread(target=_REAL_SERVE, args=(lambda m: None,)) for _ in range(2)]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    assert started == [1]

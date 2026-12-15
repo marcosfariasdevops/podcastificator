@@ -5,7 +5,18 @@ import json, os, sys, urllib.request
 from pathlib import Path
 
 PORT = os.environ.get("PORT", "8765")
-MODEL = os.environ.get("PODCASTIFICATOR_LLM", "llama3.2:3b")
+
+
+def saved():
+    """settings.json, where Settings → Local AI keeps the instance and the model; {} when missing."""
+    f = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "podcastificator" / "settings.json"
+    try:
+        return json.loads(f.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+MODEL = os.environ.get("PODCASTIFICATOR_LLM") or saved().get("ollama_model") or "llama3.2:3b"
 
 
 def get(url):
@@ -20,6 +31,8 @@ def ollama_hosts():
     """Hosts of running `ollama serve` processes: PODCASTIFICATOR_OLLAMA, else OLLAMA_HOST read from /proc (own processes only)."""
     if os.environ.get("PODCASTIFICATOR_OLLAMA"):
         return [os.environ["PODCASTIFICATOR_OLLAMA"]]
+    if (chosen := saved().get("ollama")) and chosen != "own":   # chosen in Settings: the system's or a URL
+        return ["http://127.0.0.1:11434" if chosen == "system" else chosen]
     hosts = []
     for p in Path("/proc").glob("[0-9]*"):
         try:

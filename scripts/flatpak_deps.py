@@ -2,7 +2,7 @@
 
 The Flatpak builds offline, so every package is a file source with its sha256. uv resolves the versions for the
 runtime's Python and platform; each pin takes its best wheel from PyPI (an sdist when there is none, built with the
-SDK's setuptools). The window uses the runtime's PyGObject and WebKit2GTK, so plain pywebview, not its [qt] extra.
+SDK's setuptools). The window is the runtime's PyGObject, GTK 4, libadwaita and WebKitGTK 6.0, so nothing from PyPI.
 
 Run it after changing dependencies: uv run --with packaging python scripts/flatpak_deps.py
 """
@@ -15,7 +15,6 @@ import tomllib
 import urllib.request
 from pathlib import Path
 
-from packaging.requirements import Requirement
 from packaging.tags import compatible_tags, cpython_tags
 from packaging.utils import parse_wheel_filename
 
@@ -24,16 +23,13 @@ OUT = ROOT / "packaging/flatpak/python-deps.json"
 PYTHON = (3, 14)          # org.gnome.Platform//51 (freedesktop-sdk 26.08): Python 3.14
 GLIBC = (2, 40)           # the runtime's glibc is newer; uv's newest manylinux target is 2_40
 ARCH = "x86_64"
-EXTRA = ["pywebview>=6.2"]   # the app window; the [app] extra pulls Qt instead
-LEFT_OUT = {"static-ffmpeg"}   # the runtime has ffmpeg on PATH, so audio.py never imports it
 # The manifest installs packaging/flatpak/av_stub.py as av: faster-whisper only imports it, transcribe.py decodes
 STUBBED = {"av"}
 
 
 def requirements() -> list[str]:
     meta = tomllib.loads((ROOT / "pyproject.toml").read_text())
-    deps = [d for d in meta["project"]["dependencies"] if Requirement(d).name not in LEFT_OUT]
-    return deps + EXTRA + meta["build-system"]["requires"]
+    return meta["project"]["dependencies"] + meta["build-system"]["requires"]
 
 
 def pins(reqs: list[str]) -> list[tuple[str, str]]:
