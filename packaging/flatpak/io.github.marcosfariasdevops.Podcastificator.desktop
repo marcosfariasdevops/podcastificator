@@ -2,9 +2,11 @@
 Type=Application
 Name=Podcastificator
 Comment=Raw clips in, edited podcast out
+Comment[pt_BR]=Entram os clipes brutos, sai o podcast editado
 Exec=podcastificator app
 Icon=io.github.marcosfariasdevops.Podcastificator
 Terminal=false
 Categories=AudioVideo;Audio;AudioVideoEditing;
 Keywords=podcast;audio;transcription;editing;
+Keywords[pt_BR]=podcast;áudio;transcrição;edição;
 StartupWMClass=io.github.marcosfariasdevops.Podcastificator

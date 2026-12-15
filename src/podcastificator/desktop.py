@@ -17,21 +17,26 @@ from pathlib import Path
 from urllib.parse import quote
 
 from . import notices, settings
+from .po import gettext as _
 from .webui import Workspace, server
 
 APP_ID = "io.github.marcosfariasdevops.Podcastificator"
-NEEDS = "the app window needs GTK 4, libadwaita and WebKitGTK 6.0 with PyGObject: run it as the Flatpak"
+NEEDS = "the app window needs GTK 4, libadwaita and WebKitGTK 6.0 with PyGObject: run it as the Flatpak"   # the terminal, English
 STATE = "window.json"
-# Run in the page when the window closes: the editor's unsaved-changes question, then /api/quit, which answers 409
-# while a job runs. Returns "stopped", "kept" (the user said no) or "failed".
-ASK_QUIT = """
-if (typeof dirty === 'function' && dirty() && !confirm('Unsaved changes are lost on quit. Quit anyway?')) return 'kept';
-const go = force => fetch('/api/quit', { method: 'POST', body: JSON.stringify({ force }) });
+def ask_quit() -> str:
+    """The script run in the page when the window closes: the editor's unsaved-changes question, then /api/quit,
+    which answers 409 while a job runs. Returns "stopped", "kept" (the user said no) or "failed". Its questions are the
+    window's own strings, so they read in the window's language."""
+    unsaved, running = json.dumps(_("Unsaved changes are lost on quit. Quit anyway?")), \
+        json.dumps(_("Still running: {jobs}. Quitting stops it. Quit anyway?"))
+    return f"""
+if (typeof dirty === 'function' && dirty() && !confirm({unsaved})) return 'kept';
+const go = force => fetch('/api/quit', {{ method: 'POST', body: JSON.stringify({{ force }}) }});
 let r = await go(false);
-if (r.status === 409) {
-  if (!confirm(`Still running: ${(await r.json()).running.join(', ')}. Quitting stops it. Quit anyway?`)) return 'kept';
+if (r.status === 409) {{
+  if (!confirm({running}.replace('{{jobs}}', (await r.json()).running.join(', ')))) return 'kept';
   r = await go(true);
-}
+}}
 return r.ok ? 'stopped' : 'failed';
 """
 DEFAULT_SIZE = (1280, 860)
@@ -181,15 +186,15 @@ def _build(app, url, stopped, Adw, Gio, GLib, Gtk, WebKit):   # pragma: no cover
 
     title = Adw.WindowTitle(title="Podcastificator")
     view.connect("notify::title", lambda v, _p: title.set_title(v.get_title() or "Podcastificator"))
-    back = Gtk.Button(icon_name="go-previous-symbolic", tooltip_text="Back", action_name="win.back")
+    back = Gtk.Button(icon_name="go-previous-symbolic", tooltip_text=_("Back"), action_name="win.back")
     menu = Gio.Menu()
-    menu.append("_Settings", "app.settings")
-    menu.append("_About Podcastificator", "app.about")
-    menu.append("_Quit", "app.quit")
+    menu.append(_("_Settings"), "app.settings")
+    menu.append(_("_About Podcastificator"), "app.about")
+    menu.append(_("_Quit"), "app.quit")
     header = Adw.HeaderBar(title_widget=title)
     header.pack_start(back)
     header.pack_end(Gtk.MenuButton(icon_name="open-menu-symbolic", menu_model=menu, primary=True,
-                                   tooltip_text="Main Menu"))
+                                   tooltip_text=_("Main Menu")))
     body = Adw.ToolbarView(content=toasts)
     body.add_top_bar(header)
     win.set_content(body)
@@ -213,7 +218,8 @@ def _build(app, url, stopped, Adw, Gio, GLib, Gtk, WebKit):   # pragma: no cover
     def about() -> None:
         Adw.AboutDialog(application_name="Podcastificator", application_icon=APP_ID, version=version("podcastificator"),
                         developer_name="Marcos Farias", license_type=Gtk.License.GPL_3_0,
-                        comments="Raw clips in, edited podcast out",
+                        comments=_("Raw clips in, edited podcast out"),
+                        translator_credits=_("translator-credits"),
                         website="https://github.com/marcosfariasdevops/podcastificator",
                         issue_url="https://github.com/marcosfariasdevops/podcastificator/issues").present(win)
 
@@ -258,7 +264,7 @@ def _build(app, url, stopped, Adw, Gio, GLib, Gtk, WebKit):   # pragma: no cover
     GLib.timeout_add(1000, notify)
 
     def destination(download, suggested: str) -> bool:
-        dialog = Gtk.FileDialog(title="Save Episode", initial_name=suggested)
+        dialog = Gtk.FileDialog(title=_("Save Episode"), initial_name=suggested)
 
         def chosen(dialog, result) -> None:
             try:
@@ -277,7 +283,7 @@ def _build(app, url, stopped, Adw, Gio, GLib, Gtk, WebKit):   # pragma: no cover
 
         def finished(d) -> None:
             if d.get_destination() and not failed:
-                toasts.add_toast(Adw.Toast(title=f"Saved {Path(d.get_destination()).name}", use_markup=False))
+                toasts.add_toast(Adw.Toast(title=_("Saved {name}").format(name=Path(d.get_destination()).name), use_markup=False))
 
         download.connect("finished", finished)
 
@@ -300,7 +306,7 @@ def _build(app, url, stopped, Adw, Gio, GLib, Gtk, WebKit):   # pragma: no cover
                 forced.append(True)
                 win.close()
 
-        view.call_async_javascript_function(ASK_QUIT, -1, None, None, None, None, asked)
+        view.call_async_javascript_function(ask_quit(), -1, None, None, None, None, asked)
         return True
 
     win.connect("close-request", closing)

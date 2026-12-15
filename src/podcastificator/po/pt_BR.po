@@ -1,0 +1,42 @@
+# Brazilian Portuguese translation of the Podcastificator app window (desktop.py).
+# The msgids are the English strings wrapped in _(...) in desktop.py; po.py reads this file at run time.
+msgid ""
+msgstr ""
+"Project-Id-Version: podcastificator\n"
+"Language: pt_BR\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgid "Back"
+msgstr "Voltar"
+
+msgid "_Settings"
+msgstr "_Configurações"
+
+msgid "_About Podcastificator"
+msgstr "_Sobre o Podcastificator"
+
+msgid "_Quit"
+msgstr "_Sair"
+
+msgid "Main Menu"
+msgstr "Menu principal"
+
+msgid "Raw clips in, edited podcast out"
+msgstr "Entram os clipes brutos, sai o podcast editado"
+
+msgid "translator-credits"
+msgstr "Marcos Farias"
+
+msgid "Save Episode"
+msgstr "Salvar episódio"
+
+msgid "Saved {name}"
+msgstr "{name} salvo"
+
+msgid "Unsaved changes are lost on quit. Quit anyway?"
+msgstr "As alterações não salvas serão perdidas ao sair. Sair mesmo assim?"
+
+msgid "Still running: {jobs}. Quitting stops it. Quit anyway?"
+msgstr "Ainda em andamento: {jobs}. Sair interrompe a tarefa. Sair mesmo assim?"
