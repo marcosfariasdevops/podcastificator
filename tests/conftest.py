@@ -4,7 +4,7 @@ import shutil
 
 import pytest
 
-from podcastificator import config, contentorder, localai
+from podcastificator import aiprovider, config, contentorder, localai
 from podcastificator.episode import Episode
 
 
@@ -12,6 +12,15 @@ from podcastificator.episode import Episode
 def own_formats_dir(tmp_path, monkeypatch):
     """Tests read and write formats in a fresh folder (seeded from the bundled ones), never ~/.config."""
     monkeypatch.setattr(config, "FORMATS_DIR", tmp_path / "user-formats")
+
+
+@pytest.fixture(autouse=True)
+def own_ai_settings(tmp_path, monkeypatch):
+    """Tests read and write the AI provider settings in a fresh file, never ~/.config, and see no API key or
+    provider from the environment: the default provider is the local one."""
+    monkeypatch.setattr(aiprovider, "SETTINGS", tmp_path / "ai.yaml")
+    for var in ("PODCASTIFICATOR_AI", "PODCASTIFICATOR_AI_MODEL", "OPENAI_BASE_URL", *aiprovider.ENV_KEY.values()):
+        monkeypatch.delenv(var, raising=False)
 
 
 @pytest.fixture(autouse=True)
