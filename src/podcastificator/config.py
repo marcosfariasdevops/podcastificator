@@ -46,13 +46,13 @@ LANGUAGES: dict[str, dict[str, list[str]]] = {
     "pt": {
         "fillers": ["hã", "ãh", "ã", "hum", "humm", "hmm", "eh", "ah", "uh", "éé", "ééé"],
         "autocut_phrases": [
-            r"(?<=\? )(?<!pronto\? )pronto(?=\?)|^((oi|ol[aá]|al[oô]|ok|gente) ){0,2}(t[aá] gravando|t[aá] me ouvindo)(?=\?)",
+            r"(?<=\? )(?<!\bpronto\? )pronto(?=\?)|^((oi|ol[aá]|al[oô]|ok|gente) ){0,2}(t[aá] gravando|t[aá] me ouvindo)(?=\?)",
         ],
     },
     "en": {
         "fillers": ["um", "umm", "uh", "uhh", "er", "erm", "hmm", "hm", "ah", "eh"],
         "autocut_phrases": [
-            r"(?<=\? )(?<!ready\? )ready(?=\?)|^((ok|okay|hi|hello|hey|so) ){0,2}(are we recording|is it recording|is this recording|can you hear me)(?=\?)",
+            r"(?<=\? )(?<!\bready\? )ready(?=\?)|^((ok|okay|hi|hello|hey|so) ){0,2}(are we recording|is it recording|is this recording|can you hear me)(?=\?)",
         ],
     },
 }

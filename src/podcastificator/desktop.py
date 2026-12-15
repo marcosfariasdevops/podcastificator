@@ -3,9 +3,9 @@
 The window serves the projects on a free port of 127.0.0.1 while it is open. Closing it, Quit in the menu or Quit on
 the page ask first while there are unsaved edits or a job runs, then stop the server and close the window. libadwaita
 follows the desktop's light or dark style and accent colour while Settings -> Appearance is System (Light or Dark
-force the scheme, SCHEMES), and WebKitGTK hands the style to the page as prefers-color-scheme. Links that leave the local server open in the default browser; a download (an
-exported episode) asks where to save it through the file chooser portal. A job that ends while the window is not
-the active one shows a desktop notification (Gio.Notification, through the Notification portal in the Flatpak);
+force the scheme, SCHEMES), and WebKitGTK hands the style to the page as prefers-color-scheme. Links that leave the
+local server open in the default browser; a download (an exported episode) asks where to save it through the file
+chooser portal. A job that ends while the window is not the active one shows a desktop notification (Gio.Notification, through the Notification portal in the Flatpak);
 clicking it raises the window on that episode (notices.py, Settings -> Notifications).
 """
 from __future__ import annotations
@@ -22,8 +22,8 @@ from .webui import Workspace, server
 APP_ID = "io.github.marcosfariasdevops.Podcastificator"
 NEEDS = "the app window needs GTK 4, libadwaita and WebKitGTK 6.0 with PyGObject: run it as the Flatpak"
 STATE = "window.json"
-# Run in the page when the window closes: the editor's askQuit() (unsaved edits or an open split dialog), then /api/quit, which answers 409
-# while a job runs. Returns "stopped", "kept" (the user said no) or "failed".
+# Run in the page when the window closes: the editor's askQuit() (unsaved edits or an open split dialog), then
+# /api/quit, which answers 409 while a job runs. Returns "stopped", "kept" (the user said no) or "failed".
 ASK_QUIT = """
 if (typeof askQuit === 'function' && !askQuit()) return 'kept';
 const go = force => fetch('/api/quit', { method: 'POST', body: JSON.stringify({ force }) });

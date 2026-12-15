@@ -1,5 +1,3 @@
-import types
-
 from podcastificator import localai, settings
 
 _REAL_SERVE = localai.serve   # before conftest's autouse fixture stubs it
@@ -147,8 +145,9 @@ def test_two_callers_start_one_ollama_serve(monkeypatch):
     monkeypatch.setattr(localai.time, "sleep", lambda s: real_sleep(0.05))
     monkeypatch.setattr(localai.contentorder, "own_instance", lambda: True)
     monkeypatch.setattr(localai.contentorder, "ollama_unavailable", lambda: None if up else localai.NOT_RUNNING)
-    real_serve = types.FunctionType(_REAL_SERVE.__code__, vars(localai))   # conftest stubs localai.serve
-    ts = [threading.Thread(target=real_serve, args=(lambda m: None,)) for _ in range(2)]
+    monkeypatch.setattr(localai.contentorder, "OLLAMA", None)   # serve() sets these two; keep them out of later tests
+    monkeypatch.setattr(localai, "OWN_FOLDER", None)
+    ts = [threading.Thread(target=_REAL_SERVE, args=(lambda m: None,)) for _ in range(2)]
     [t.start() for t in ts]
     [t.join() for t in ts]
     assert started == [1]

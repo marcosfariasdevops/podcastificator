@@ -1,6 +1,7 @@
 import socket
 import threading
 import urllib.request
+from pathlib import Path
 
 import pytest
 
@@ -95,6 +96,7 @@ def test_a_project_name_is_quoted_the_way_webkit_reports_it():
 
 def test_the_quit_question_is_the_pages_askquit_for_the_window_too():
     assert "askQuit()" in desktop.ASK_QUIT
+    assert "function askQuit(" in (Path(desktop.__file__).parent / "webui.html").read_text()   # the page defines it
 
 
 def test_every_appearance_has_a_colour_scheme_and_the_odd_ones_follow_the_system():
