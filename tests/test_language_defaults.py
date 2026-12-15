@@ -52,20 +52,24 @@ def test_a_bad_phrase_list_is_refused(tmp_path):
 
 
 @pytest.mark.parametrize("text", [
-    "I'm going to start the first audio now hello everyone and welcome",
-    "okay let me start that again welcome to the show",
-    "ready? so today we talk about bread",
+    "ready? so today we talk about bread", "is this recording? ok so", "can you hear me? great hello",
+    "okay are we recording? good", "hello can you hear me? great", "so is it recording? yes",
 ])
-def test_english_production_talk_is_cut_at_the_start_of_a_clip(tmp_path, text):
+def test_english_questions_that_open_a_clip_are_cut(tmp_path, text):
     f = fmt(tmp_path, "language: en\n")
     ws = words(text)
     cut = autocut.suggest(ws, list(f.edit.autocut_phrases), f.edit.edge_window)
-    assert cut and min(cut) <= 1 and max(cut) < len(ws) - 3   # the talk goes, the content stays
+    assert cut and min(cut) <= 1 and max(cut) < len(ws) - 1   # the question goes, the content stays
 
 
-def test_english_talk_in_the_middle_of_a_long_clip_is_kept(tmp_path):
+def test_ready_after_another_question_is_cut(tmp_path):
     f = fmt(tmp_path, "language: en\n")
-    ws = words("so " * 40 + "lets start the garden now " + "and " * 40)
+    assert autocut.suggest(words("hi how are you? ready? then lets go"), list(f.edit.autocut_phrases), 8) == {4}
+
+
+def test_an_english_question_in_the_middle_of_a_long_clip_is_kept(tmp_path):
+    f = fmt(tmp_path, "language: en\n")
+    ws = words("so " * 40 + "are we recording? " + "and " * 40)
     assert autocut.suggest(ws, list(f.edit.autocut_phrases), f.edit.edge_window) == set()
 
 
@@ -98,7 +102,8 @@ def test_starter_formats_load_with_the_audio_chain_of_the_example(name, speakers
 
 def test_the_example_keeps_its_own_phrases_and_the_old_fillers():
     ex = load_format(BUNDLED_FORMATS / "bom-dia-cuite.yaml")
-    assert ex.check.fillers == tuple(config.LANGUAGES["pt"]["fillers"]) and len(ex.edit.autocut_phrases) == 6
+    assert ex.check.fillers == tuple(config.LANGUAGES["pt"]["fillers"])
+    assert len(ex.edit.autocut_phrases) == 6          # its own list, not the built-in one
 
 
 def test_a_users_existing_formats_are_not_touched():
@@ -108,32 +113,129 @@ def test_a_users_existing_formats_are_not_touched():
     assert [p.name for p in config.FORMATS_DIR.glob("*.yaml")] == ["mine.yaml"]
 
 
-@pytest.mark.parametrize("text", [
-    "we should do this again sometime", "I'll try to answer that", "things were going to start changing",
-    "starting a business is hard", "we were testing the new vaccine", "recording studios are expensive",
-    "let me start by thanking our sponsors", "I will record my thoughts later", "that is the end of the story",
-    "How did that work?", "So how did that work with your family?", "You moved to Berlin in 2019. How did that work out?",
-    "What did you do to get ready? Tell me about it.", "Is this recording going to be public?",
-    "After the divorce I'm going to start over in a new city", "By the end of the recording we were all exhausted",
-])
+ORDINARY_ENGLISH = [
+    "we should do this again sometime",
+    "I'll try to answer that",
+    "things were going to start changing",
+    "starting a business is hard",
+    "we were testing the new vaccine",
+    "recording studios are expensive",
+    "let me start by thanking our sponsors",
+    "I will record my thoughts later",
+    "that is the end of the story",
+    "How did that work?",
+    "So how did that work with your family?",
+    "You moved to Berlin in 2019. How did that work out?",
+    "What did you do to get ready? Tell me about it.",
+    "Is this recording going to be public?",
+    "After the divorce I'm going to start over in a new city",
+    "By the end of the recording we were all exhausted",
+    "So what are we recording?",
+    "Mom, can you hear me?",
+    "And I yelled, can you hear me?",
+    "Let me start the next part of the story",
+    "We were recording the audio for the film",
+    "Im going to start the second part of my life",
+    "Im going to record the audio for my grandmother",
+    "lets start the first take now ok",
+    "I'm going to start the first audio now",
+    "let me start that over",
+    "recording the first take",
+    "we are going to start the recording",
+    "okay did that work? good",
+]
+ORDINARY_PORTUGUESE_QUESTIONS = [
+    "Você se sentiu pronto?",
+    "Quando você soube que estava pronto?",
+    "E aí, deu certo?",
+    "E a mudança pra Lisboa, deu certo?",
+    "O projeto ficou pronto? Conta pra gente.",
+    "deu certo o plano ontem",
+    "E a viagem pra Lisboa? Deu certo?",
+    "Vocês se mudaram? Deu certo?",
+    "Deu certo? Conta pra gente",
+    "pronto vamos começar",
+]
+ORDINARY_PORTUGUESE = [
+    "Você se sentiu pronto?",
+    "Quando você soube que estava pronto?",
+    "E aí, deu certo?",
+    "E a mudança pra Lisboa, deu certo?",
+    "O projeto ficou pronto? Conta pra gente.",
+    "deu certo o plano ontem",
+    "E a viagem pra Lisboa? Deu certo?",
+    "Vocês se mudaram? Deu certo?",
+    "O que você tá gravando?",
+    "E o disco novo, tá gravando?",
+    "Deu certo? Conta pra gente",
+    "E o disco? Tá gravando?",
+    "pronto vamos começar",
+    "Vou começar uma empresa nova",
+    "Vou gravar um disco no ano que vem",
+    "Ela estava testando a vacina",
+    "Começando a vida em outro país",
+    "Gravando um disco novo em casa",
+    "Depois do divórcio vou recomeçar em outra cidade",
+    "Deixa eu começar contando como foi",
+    "Acabou a guerra e fomos embora",
+    "e foi o fim",
+    "Vou começar a parte mais difícil da história",
+    "Vou começar a segunda parte da história",
+    "Terminei a gravação do disco em março",
+    "Quando acabou a gravação a gente foi pra casa",
+    "Começando a gravação do disco, tudo mudou",
+    "Vou mandar a resposta pro juiz amanhã",
+    "Estou gravando o áudio do livro",
+    "Vou gravar o áudio do livro",
+    "vou começar o primeiro áudio agora",
+    "vou mandar o próximo áudio",
+    "gravando o segundo áudio",
+    "testando o áudio",
+    "deixa eu começar de novo",
+    "deixa eu repetir a pergunta",
+    "acabou o áudio",
+    "terminei a gravação",
+    "fim do áudio",
+    "deu certo? ótimo",
+]
+
+
+@pytest.mark.parametrize("text", ORDINARY_ENGLISH)
 def test_ordinary_english_at_a_clip_edge_keeps_every_word(tmp_path, text):
     f = fmt(tmp_path, "language: en\n")
     assert autocut.suggest(words(text.replace("'", "")), list(f.edit.autocut_phrases), 8) == set()
 
 
-@pytest.mark.parametrize("text", ["lets start the first take now ok", "okay im going to record the audio hello", "let me start that over hello",
-                                  "recording the first take hello", "we are going to start the recording hello",
-                                  "ready? so today we talk", "is this recording? ok so", "can you hear me? great hello", "okay are we recording? good"])
-def test_english_production_talk_still_goes(tmp_path, text):
-    f = fmt(tmp_path, "language: en\n")
+@pytest.mark.parametrize("text", ORDINARY_PORTUGUESE)
+def test_ordinary_portuguese_at_a_clip_edge_keeps_every_word(tmp_path, text):
+    f = fmt(tmp_path, "language: pt\n")
+    assert autocut.suggest(words(text), list(f.edit.autocut_phrases), 8) == set()
+
+
+@pytest.mark.parametrize("text", ORDINARY_PORTUGUESE_QUESTIONS)
+def test_the_example_show_keeps_ordinary_questions_too(text):
+    f = load_format(BUNDLED_FORMATS / "bom-dia-cuite.yaml")
+    assert autocut.suggest(words(text), list(f.edit.autocut_phrases), 8) == set()
+
+
+@pytest.mark.parametrize("text", [
+    "pronto? vamos lá então", "tá gravando? bom dia", "Oi gente, tá gravando? Bom dia", "oi tá me ouvindo? bom dia",
+    "Oi, tudo bem? Pronto? Então vamos", "olá tá gravando? então vamos",
+])
+def test_portuguese_questions_that_open_a_clip_are_cut(tmp_path, text):
+    f = fmt(tmp_path, "language: pt\n")
     assert autocut.suggest(words(text), list(f.edit.autocut_phrases), 8)
 
 
-@pytest.mark.parametrize("text, cut", [("pronto? vamos lá então", True), ("tá gravando? bom dia", True), ("deu certo? ótimo", True),
-                                       ("deu certo o plano ontem", False), ("pronto vamos começar", False)])
-def test_the_portuguese_question_phrases_match_only_as_questions(tmp_path, text, cut):
-    for f in (fmt(tmp_path, "language: pt\n"), load_format(BUNDLED_FORMATS / "bom-dia-cuite.yaml")):
-        assert bool(autocut.suggest(words(text), list(f.edit.autocut_phrases), 8)) is cut
+def test_the_example_show_cuts_its_own_phrases_and_the_anchored_questions():
+    f = load_format(BUNDLED_FORMATS / "bom-dia-cuite.yaml")
+    for text in ("vou começar o primeiro áudio agora olá", "pronto? vamos lá", "oi gente tá gravando? bom dia"):
+        assert autocut.suggest(words(text), list(f.edit.autocut_phrases), 8)
+
+
+def test_a_format_adds_its_own_phrases_for_more(tmp_path):
+    f = fmt(tmp_path, "language: en\nedit: {autocut_phrases: ['lets start the first take']}\n")
+    assert autocut.suggest(words("lets start the first take hello"), list(f.edit.autocut_phrases), 8)
 
 
 def test_an_episode_made_directly_from_a_starter_does_not_force_portuguese(tmp_path):
@@ -148,36 +250,3 @@ def test_new_project_offers_the_settings_language_for_a_starter(tmp_path):
     d = config.defaults()
     assert _prefill(load_format(BUNDLED_FORMATS / "interview.yaml"), d)["language"] == "en"
     assert _prefill(load_format(BUNDLED_FORMATS / "bom-dia-cuite.yaml"), d)["language"] == "pt"
-
-
-@pytest.mark.parametrize("text", [
-    "Você se sentiu pronto?", "Quando você soube que estava pronto?", "E aí, deu certo?",
-    "E a mudança pra Lisboa, deu certo?", "O projeto ficou pronto? Conta pra gente.",
-    "Vou começar uma empresa nova", "Vou gravar um disco no ano que vem", "Ela estava testando a vacina",
-    "Começando a vida em outro país", "Gravando um disco novo em casa",
-    "Depois do divórcio vou recomeçar em outra cidade", "Deixa eu começar contando como foi",
-    "Acabou a guerra e fomos embora", "e foi o fim", "deu certo o plano ontem",
-])
-def test_ordinary_portuguese_at_a_clip_edge_keeps_every_word(tmp_path, text):
-    f = fmt(tmp_path, "language: pt\n")
-    assert autocut.suggest(words(text), list(f.edit.autocut_phrases), 8) == set()
-
-
-@pytest.mark.parametrize("text", [
-    "Você se sentiu pronto?", "Quando você soube que estava pronto?", "E aí, deu certo?",
-    "E a mudança pra Lisboa, deu certo?", "O projeto ficou pronto? Conta pra gente.", "deu certo o plano ontem",
-])
-def test_the_example_show_keeps_its_own_phrases_but_not_the_questions_pronto_and_deu_certo(text):
-    f = load_format(BUNDLED_FORMATS / "bom-dia-cuite.yaml")
-    assert autocut.suggest(words(text), list(f.edit.autocut_phrases), 8) == set()
-
-
-@pytest.mark.parametrize("text", [
-    "vou começar o primeiro áudio agora olá", "vou mandar o próximo áudio olá", "gravando o segundo áudio olá",
-    "testando o áudio olá", "deixa eu começar de novo olá", "deixa eu repetir a pergunta olá",
-    "acabou o áudio", "terminei a gravação", "fim do áudio", "pronto? vamos lá então", "tá gravando? bom dia",
-    "deu certo? ótimo", "Oi, tudo bem? Pronto? Então vamos",
-])
-def test_portuguese_production_talk_still_goes(tmp_path, text):
-    f = fmt(tmp_path, "language: pt\n")
-    assert autocut.suggest(words(text), list(f.edit.autocut_phrases), 8)

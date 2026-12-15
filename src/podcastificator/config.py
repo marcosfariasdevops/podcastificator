@@ -38,30 +38,21 @@ DEFAULTS: dict = {
 # None for edit.autocut_phrases and check.fillers: the format's language picks them (LANGUAGES).
 
 # Per language: the hesitation words check counts when kept, and the spoken production talk autocut marks when it
-# opens or closes a clip (regexes over the lowercased text with punctuation and apostrophes removed: "im", "lets").
+# opens or closes a clip (regexes over the lowercased text with punctuation and apostrophes removed). The phrase
+# lists are deliberately small: only questions that open a clip ("ready?", "are we recording?"), which ordinary
+# speech seldom starts with. Verb and object talk ("I'm going to start the audio") is left to a format's own list,
+# since a built-in one cuts real speech a show never meant to lose.
 LANGUAGES: dict[str, dict[str, list[str]]] = {
     "pt": {
         "fillers": ["hã", "ãh", "ã", "hum", "humm", "hmm", "eh", "ah", "uh", "éé", "ééé"],
-        # Narrow, like the English list: an object (audio, recording, question) after the verb, so "vou começar uma
-        # empresa" or "acabou a guerra" stay, and "pronto?" or "deu certo?" only open a clip or follow a question.
         "autocut_phrases": [
-            r"vou (come[cç]ar|gravar|mandar|enviar)( (o|a|os|as))?( (primeiro|primeira|segundo|segunda|pr[oó]ximo|pr[oó]xima|[uú]ltimo|[uú]ltima))? (parte|[aá]udio|[aá]udios|grava[cç][aã]o|pergunta|resposta)",
-            r"(come[cç]ando|gravando|testando)( (o|a))?( (primeiro|segundo))? ([aá]udio|grava[cç][aã]o)",
-            r"(?:^|(?<=\? ))(pronto|deu certo)(?=\?)|t[aá] gravando(?=\?)",
-            r"deixa eu (come[cç]ar|gravar|repetir|recome[cç]ar) de novo|deixa eu (repetir|recome[cç]ar)( (o|a))? ([aá]udio|grava[cç][aã]o|pergunta)",
-            r"(acabou|terminei)( o| a)? ([aá]udio|grava[cç][aã]o)|fim d[oa] ([aá]udio|grava[cç][aã]o)",
+            r"(?:^|(?<=\? ))pronto(?=\?)|^((oi|ol[aá]|al[oô]|ok|gente|ent[aã]o) ){0,2}(t[aá] gravando|t[aá] me ouvindo)(?=\?)",
         ],
     },
     "en": {
         "fillers": ["um", "umm", "uh", "uhh", "er", "erm", "hmm", "hm", "ah", "eh"],
-        # Only talk nobody says as content: an object (audio, take, clip) or "again" after the verb, so "we should do
-        # this again" or "recording studios" stay.
         "autocut_phrases": [
-            r"(im|i am|ill|i will|lets|let us|let me|we are)( going to| gonna)? (start|begin|record)( (the|this|that|a|an))?( (first|second|next|last|final))? (part|take|clip|audio|recording|question|answer)",
-            r"(starting|recording|testing) (the|this|a)( (first|second|next))? (audio|recording|take|clip)",
-            r"(?:^|(?<=\? ))ready(?=\?)|(are we recording|is it recording|is this recording|can you hear me)(?=\?)",
-            r"(let me|lemme|im going to|im gonna) (start|record|redo|restart|repeat) (that|this|it) (again|over)",
-            r"(im|i am) (done|finished) with (this|that) (take|clip|audio|recording)",
+            r"(?:^|(?<=\? ))ready(?=\?)|^((ok|okay|hi|hello|hey|so) ){0,2}(are we recording|is it recording|is this recording|can you hear me)(?=\?)",
         ],
     },
 }
