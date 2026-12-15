@@ -77,6 +77,10 @@ class PrepareFailed(RuntimeError):
     """The split was written to raw/ but preparing the pieces failed."""
 
 
+class FeatureOff(RuntimeError):
+    """An AI feature (or the whole AI) is switched off in Settings: a 403 with the reason."""
+
+
 class Busy(RuntimeError):
     """A render, check, prepare or split is already running."""
 
@@ -155,6 +159,9 @@ class Editor:
             unavailable = {}
         else:
             orders, unavailable = self.auto.orders, self.auto.unavailable
+        if not settings.ai_enabled("order"):   # switched off: the model's order and its reason are hidden too
+            orders = {m: o for m, o in orders.items() if m != "llm"}
+            unavailable = {m: r for m, r in unavailable.items() if m != "llm"}
         options = []
         for m in autoorder.ORDER_METHODS:
             order = orders.get(m)
@@ -194,6 +201,7 @@ class Editor:
             "canSplit": self.episode is not None, "canRun": self.episode is not None,
             "aiUnavailable": (reason := contentorder.llm_unavailable() if self.episode else None),
             "aiStartable": localai.startable(reason),
+            "aiFeatures": {f: settings.ai_enabled(f) for f in settings.AI_FEATURES},
             "vocabulary": (self.episode.meta.get("vocabulary") or "") if self.episode else "",
             "fillers": list(self.episode.fmt.check.fillers) if self.episode else [],
             "job": self.job.dump() if self.job else None,
@@ -363,6 +371,11 @@ class Editor:
             return {"name": target.name if target else None, "notes": notes, "score": sc}
         return self._start("check", work)
 
+    @staticmethod
+    def _allowed(feature: str) -> None:
+        if reason := settings.ai_refusal(feature):
+            raise FeatureOff(reason)
+
     def _ai(self, kind, work, ask=None) -> dict:
         """Start work(log, ask) as the one job, on the provider chosen in Settings unless `ask` is given; the job
         fails with how to set it up when that provider is not available."""
@@ -375,6 +388,8 @@ class Editor:
     def retakes(self, sel: Selection, ask=None) -> dict:
         """Start the local model's search for retakes and production talk in each kept clip. Proposals only:
         it never writes edit.md."""
+        self._allowed("retakes")
+
         def work(log, ask):
             cuts, notes = [], []
             for cid in sel.order:
@@ -395,6 +410,7 @@ class Editor:
 
     def suggest_names(self, ask=None) -> dict:
         """Start the local model's search for proper names in the transcripts that the vocabulary lacks. Proposals only."""
+        self._allowed("names")
         def work(log, ask):
             found, notes = [], []
             for cid, src in self.sources.items():
@@ -426,6 +442,7 @@ class Editor:
 
     def fit_cuts(self, sel: Selection, ask=None) -> dict:
         """Start the local model's picks of whole lines to cut so the edit fits max_duration. Proposals only."""
+        self._allowed("fitcuts")
         if not self.max_duration:
             raise ValueError("this format has no max_duration")
         over = self.preview(sel)["duration"] - self.max_duration
@@ -443,6 +460,7 @@ class Editor:
 
     def episode_text(self, sel: Selection, ask=None) -> dict:
         """Start the local model's title, description and topics from the kept text; written to out/<name>-notes.md."""
+        self._allowed("eptext")
         text = aiassist.kept_text([(self.speakers[c], self.sources[c].words,
                                     set(range(len(self.sources[c].words))) - sel.cut.get(c, set()))
                                    for c in sel.order if c not in sel.dropped])
@@ -463,6 +481,7 @@ class Editor:
     def check_order(self, ask=None) -> dict:
         """Start the local model's order check (see Episode.check_order): notes when it disagrees with the
         numbering, and the Sorting options with its order added. Fails when the local AI is not set up."""
+        self._allowed("order")
         ep = self.episode
 
         def work(log):
@@ -1097,6 +1116,8 @@ def _handler(editor: Editor | None = None, ws: Workspace | None = None):
                 self._json({"error": "not found"}, 404)
             except (Conflict, Busy, StaleClip) as e:
                 self._json({"error": str(e)}, 409)
+            except FeatureOff as e:
+                self._json({"error": str(e)}, 403)
             except (PrepareFailed, FileExistsError) as e:
                 self._json({"error": str(e)}, 500 if isinstance(e, PrepareFailed) else 409)
             except (ValueError, KeyError, TypeError) as e:
@@ -1158,6 +1179,7 @@ def settings_status(ws: Workspace) -> dict:
     """The Settings page's app-wide settings: the saved ones, and the episodes folder in use."""
     return {"saved": settings.load(), "episodes": str(ws.root), "episodesShown": portal.host_path(str(ws.root)),
             "episodesDefault": str(settings.default_episodes()), "episodesFixed": ws.fixed,
+            "aiFeatures": settings.AI_FEATURES,
             "transcription": {"model": (d := config.defaults())["transcription"]["model"], "language": d["language"]},
             "window": notices.BUS.attached, "picker": portal.available(), "flatpak": bool(os.environ.get("FLATPAK_ID"))}
 
@@ -1167,9 +1189,14 @@ def save_settings(ws: Workspace, body: dict) -> dict:
     if private := [k for k in settings.PRIVATE if isinstance(body, dict) and k in body]:
         raise ValueError(f"{private[0]} is kept by the app, not set here")
     change = settings.check(body)
+    turning_off = change.get("ai_on") is False and settings.ai_enabled()
+    if turning_off and running(None, ws):
+        raise ValueError("a job is running: turn the AI off when it is done")
     if "episodes" in change:
         ws.move(Path(change["episodes"]) if change["episodes"] else settings.default_episodes())
     settings.save(change)
+    if turning_off:
+        localai.stop()   # this save turned the AI off: the app's own ollama serve stops (another Ollama is left alone)
     return settings_status(ws)
 
 

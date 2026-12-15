@@ -432,7 +432,7 @@ function ollamaForm(s) {
     <div id="ol-list" class="hint">Loading the models…</div>
     <label for="ol-pull">Pull a model</label>
     <input id="ol-pull" placeholder="llama3.1:8b" autocomplete="off">
-    <p><button id="ol-pull-go" type="button" ${s.running ? "disabled" : ""}>Pull</button>
+    <p><button id="ol-pull-go" type="button" ${s.running || !s.aiOn ? "disabled" : ""}>Pull</button>
       <span class="hint">Progress shows in the log below.</span></p>
     <p class="err" id="ol-err"></p></div>`;
 }
@@ -486,6 +486,27 @@ function wireOllama(s) {
   api("/api/local-ai/models").then(list, e => { $("ol-list").textContent = e.message; });
 }
 
+// The AI features: each switch hides its button in the episode page and its endpoint refuses it; the first turns the
+// whole AI off (and stops the app's own ollama serve). They apply to every provider.
+function aiFeaturesForm(g) {
+  const off = g.saved.ai_features || {};
+  return `<div class="form"><p><label><input type="checkbox" id="aif-on" ${g.saved.ai_on ? "checked" : ""}> Use the AI features</label></p>
+    <p class="hint">Off hides every AI button and skips the order check in prepare, whichever provider is chosen; it also stops the app's own Ollama. Turning it on starts it again with the next AI job.</p>
+    ${Object.entries(g.aiFeatures).map(([k, label]) => `<p><label><input type="checkbox" data-aif="${esc(k)}" ${off[k] === false ? "" : "checked"} ${g.saved.ai_on ? "" : "disabled"}> ${esc(label)}</label></p>`).join("")}
+    <p class="err" id="aif-err"></p></div>`;
+}
+function wireAiFeatures(g) {
+  const $ = id => document.getElementById(id);
+  const boxes = () => [...document.querySelectorAll("[data-aif]")];
+  const put = async (change, undo) => {
+    try { await api("/api/settings", { method: "PUT", body: JSON.stringify(change) }); await settings(); }
+    catch (e) { $("aif-err").textContent = e.message; undo(); }
+  };
+  $("aif-on").onchange = e => put({ ai_on: e.target.checked }, () => { e.target.checked = !e.target.checked; });
+  boxes().forEach(b => b.onchange = () =>
+    put({ ai_features: Object.fromEntries(boxes().map(x => [x.dataset.aif, x.checked])) }, () => { b.checked = !b.checked; }));
+}
+
 async function settings(setup) {
   const main = document.getElementById("main");
   let s, a, g, w;
@@ -494,14 +515,16 @@ async function settings(setup) {
   if (location.hash !== "#settings") return;
   main.innerHTML = `<h2>Settings</h2>${appearanceForm(g)}${libraryForm(g)}${notifyForm(g)}${transcriptionForm(g, w)}${providerForm(a)}<div class="step ${a.provider === "ollama" ? "now" : "later"}"><span class="n">AI</span><div><h3>Local AI</h3>
     <p class="mute">Used when the provider is Local: ${esc(s.ollamaModel)} through Ollama. With the app's own or the system's Ollama, transcripts never leave this computer.</p>
+    ${aiFeaturesForm(g)}
     ${ollamaForm(s)}
     <p>${s.ready ? `<span class="badge st-done">Ready</span>` : `<span class="badge st-prepare">${esc(s.running ? "Setting up…" : s.reason)}</span>`}
 </p>
-    <p><button class="primary" id="ai-on" ${s.running ? "disabled" : ""}>${s.ready ? "Run setup again" : "Set up local AI"}</button></p>
+    <p><button class="primary" id="ai-on" ${s.running || !s.aiOn ? "disabled" : ""}>${s.ready ? "Run setup again" : "Set up local AI"}</button></p>
     <pre class="log" id="ai-log" ${s.log.length ? "" : "hidden"}>${esc(s.log.join("\n"))}</pre>${s.error ? `<p class="err">${esc(s.error)}</p>` : ""}</div></div>`;
   wireProvider(a);
   wireLibrary();
   wireOllama(s);
+  wireAiFeatures(g);
   wireAppearance();
   wireNotify();
   wireTranscription();
