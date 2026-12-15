@@ -773,11 +773,12 @@ class Workspace:
 
 def _inside(root: Path, name: str, suffix: str = "") -> Path:
     """root/<name><suffix> for a NAME. LookupError for anything else, so a request cannot name a path out of root."""
-    base = os.path.join(os.path.normpath(root), "")
-    full = os.path.normpath(os.path.join(base, name + suffix))
-    if not NAME.fullmatch(name) or not full.startswith(base):
-        raise LookupError(f"no {name!r}")
-    return Path(full)
+    try:
+        if not NAME.fullmatch(name):
+            raise ValueError(name)
+        return config.safe_join(root, name, suffix)
+    except ValueError:
+        raise LookupError(f"no {name!r}") from None
 
 
 def _slug(text: str) -> str:

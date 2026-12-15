@@ -24,7 +24,7 @@ import yaml
 
 from . import audio, autocut, autoorder, check, contentorder, editdoc, fix, render
 from .clips import Clip, clip_key, discover, duplicates
-from .config import CODECS, Format, load_format
+from .config import CODECS, Format, load_format, safe_join
 from .editdoc import mmss
 from .cutlist import CutList, Source, fit, plan
 from .prepared import PreparedClips, StaleClip
@@ -49,13 +49,13 @@ class Episode:
 
     @classmethod
     def open(cls, root: Path) -> "Episode":
-        meta = yaml.safe_load((root / "episode.yaml").read_text())
+        meta = yaml.safe_load(safe_join(root, "episode.yaml").read_text())
         return cls(root, meta, load_format(meta["format"]))
 
     @classmethod
     def create(cls, root: Path, fmt_name: str | Path, sources: list[Path], title: str | None,
                probe=audio.probe) -> "Episode":
-        if (root / "episode.yaml").exists():
+        if safe_join(root, "episode.yaml").exists():
             raise FileExistsError(f"{root} is already an episode; add files with `podcastificator web` or copy them "
                                   f"into {root / 'raw'} by hand")
         fmt = load_format(fmt_name)
