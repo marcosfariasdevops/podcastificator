@@ -235,3 +235,17 @@ def test_settings_save_the_ai_provider_without_sending_the_key_back(web):
     assert code == 200 and b"sk-ant-secret" not in json.dumps(s).encode()
     assert call("/api/ai-provider", {"provider": "gemini"})[0] == 400
     assert call("/api/ai-provider/models?provider=ollama")[0] == 400
+
+
+def test_project_page_reports_the_same_recording_twice_in_raw(web):
+    """raw/ can come to hold a clip twice (copied there by hand, an older upload): the project page says so
+    before prepare, not only after."""
+    call, ws, tmp = web
+    name = call("/api/projects", {"title": "Dup", "format": "bom-dia-cuite", "date": "2026-11-06"})[1]["name"]
+    raw = tmp / "episodes" / name / "raw"
+    raw.mkdir(exist_ok=True)
+    tone(raw / "001_Host.wav", 300)
+    tone(raw / "002_Guest.wav", 400)
+    tone(raw / "003_Host.wav", 300)
+    p = call(f"/api/projects/{name}")[1]
+    assert "003_Host.wav is the same file as 001_Host.wav; delete one" in p["warnings"]

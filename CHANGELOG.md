@@ -10,6 +10,10 @@ formats, commands and files.
 
 - The AI features (clip order, order check, retakes, cuts to fit, episode text, names) can use the Claude (Anthropic) or OpenAI API instead of the local Ollama model: **Settings → AI provider** picks the provider, the model (listed from the API) and the key, kept in `~/.config/podcastificator/ai.yaml` (mode 600), or `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` from the environment. Ollama stays the default.
 
+### Fixed
+
+- A clip that holds the same recording as another is reported even when the two files differ in a few bytes (a voice message sent twice comes back re-muxed): duplicates are found by their decoded audio, not only their bytes. The project page lists what is wrong in `raw/` (a clip there twice, missing numbers) before Prepare, not only after.
+
 ### Changed
 
 - The Flatpak is less than half the size (821 MB → 298 MB installed): it uses the GNOME runtime's ffmpeg instead of a prebuilt one, and leaves out PyAV, which faster-whisper imports but podcastificator never calls.

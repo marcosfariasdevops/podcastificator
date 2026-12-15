@@ -606,12 +606,13 @@ class Workspace:
 
     def summary(self, name: str) -> dict:
         """One project as the home page shows it. stage: audio (no clips), prepare, edit (nothing exported), done.
+        warnings: what discover finds wrong in raw/ (the same recording twice, numbers missing).
         outdated: it can be edited, but some clip is read from an older prepare. A project that cannot be read comes
         with its error instead."""
         ep = self.episode(name)
         job = self._jobs.get(name)
         try:
-            clips = ep.clips()[0] if ep.raw.is_dir() else []
+            clips, clip_warnings = ep.clips() if ep.raw.is_dir() else ([], [])
             if not clips:
                 stage = "audio"
             elif job and not job.done and job.kind == "prepare":   # its work/ files are being written
@@ -624,6 +625,7 @@ class Workspace:
         return {"name": name, "title": ep.title, "date": episode_date(ep), "format": ep.fmt.name, "stage": stage, "outdated": outdated,
                 "busy": self._lock(name).locked(), "job": job.dump() if job else None,
                 "clips": [{"id": c.id, "speaker": c.speaker, "file": c.src.name} for c in clips],
+                "warnings": clip_warnings,   # what discover found in raw/: a clip there twice, numbers missing
                 "renders": [{"name": f.name, "mtime": f.stat().st_mtime, "score": (read_score(f) or {}).get("overall")}
                             for f in renders(ep.out)]}
 
