@@ -19,6 +19,8 @@ import re
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from . import whispermodels
+
 CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "podcastificator"
 FILE = CONFIG / "settings.json"
 OLD_MARKER = CONFIG / "local-ai"   # before settings.json: "yes" or "no"
@@ -31,6 +33,8 @@ DEFAULTS: dict = {
     "ollama": None,       # the Ollama instance: None (the app's own), "system" (127.0.0.1:11434) or a http(s) URL
     "ollama_model": None,  # the Ollama model the AI features ask; None: contentorder.MODEL
     "ollama_pulled": None,  # {instance: [name:tag]}: what this app pulled into each instance, the only models Settings removes
+    "whisper_model": None,  # the Whisper model the New project form starts from; None: small
+    "language": None,       # the spoken language (Whisper code) the New project form starts from, or "auto"; None: pt
 }
 ENV = {"episodes": "PODCASTIFICATOR_EPISODES", "ollama": "PODCASTIFICATOR_OLLAMA", "ollama_model": "PODCASTIFICATOR_LLM"}
 SYSTEM_OLLAMA = "http://127.0.0.1:11434"
@@ -75,7 +79,7 @@ def _instance(v) -> str | None:
     return f"{u.scheme}://{u.netloc}"
 
 
-def _model(v) -> str | None:
+def _ollama_model(v) -> str | None:
     if v is None or v == "":
         return None
     if not isinstance(v, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/:@-]*", v.strip()):
@@ -99,6 +103,21 @@ def _pulled(v) -> dict | None:
     return out or None
 
 
+def _model(v) -> str | None:
+    if v is not None and v not in whispermodels.MODELS:
+        raise ValueError(f"whisper_model: {v!r} is not one of {', '.join(whispermodels.MODELS)} or null")
+    return v
+
+
+def _language(v) -> str | None:
+    """A Whisper language code (pt, en, haw...), "auto" to detect it, or None for the default."""
+    if v is None:
+        return None
+    if not isinstance(v, str) or v.strip().lower() not in whispermodels.LANGUAGES | {whispermodels.AUTO}:
+        raise ValueError(f"language: {v!r} is not a language code (pt, en, es...), auto or null")
+    return v.strip().lower()
+
+
 def _switch(v) -> bool | None:
     if v is not None and not isinstance(v, bool):
         raise ValueError(f"notifications: {v!r} is not true or false")
@@ -115,7 +134,8 @@ def _appearance(v) -> str | None:
 
 
 CHECKS = {"episodes": _folder, "local_ai": _answer, "appearance": _appearance, "notifications": _switch,
-          "ollama": _instance, "ollama_model": _model, "ollama_pulled": _pulled}
+          "ollama": _instance, "ollama_model": _ollama_model, "ollama_pulled": _pulled, "whisper_model": _model,
+          "language": _language}
 
 
 def appearance() -> str:

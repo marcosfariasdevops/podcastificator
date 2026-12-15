@@ -14,10 +14,14 @@ starts in that folder's format and month) and makes an empty episode folder name
 made before the date field are filed by a dd/mm/yyyy in their title or folder name. **New project** makes a new show format in
 the formats folder (`~/.config/podcastificator/formats/`): a name, the format to start from (its audio cleanup, speaker rules and cut phrases are copied) and the
 main settings (vocabulary, max duration, language, editing gaps and pauses, speed-up, output type, bitrate and
-loudness). Anything else is edited in the YAML file. Each project shows four steps. **Add audio**: drop files or
+loudness), and the Whisper model; the form starts from the defaults of **Settings → Transcription**, except for a language or model the format you start from names itself (the bundled one names its language), and what it writes into the new format is kept there: changing the default later does not reach that format. Anything else is edited in the YAML file. Each project shows four steps. **Add audio**: drop files or
 pick them, and they are numbered in play order the way `new` does it; files added later go after the clips already
 there, and a file already in `raw/` is skipped. **Prepare** runs `prepare`. **Open editor** opens the editor below at
 `/p/<project>/`. **Export** renders the saved `edit.md` and lists every render to download, with its score.
+
+## Transcription settings
+
+**Settings → Transcription** (kept in `settings.json` as `whisper_model` and `language`) sets the Whisper model (tiny, base, small, medium or large-v3, each with its download size and speed on a CPU) and the spoken language, or **Detect automatically**, that the New project form starts from. It does not touch a format already made, so no existing episode turns outdated or is transcribed again; edit `language` or `transcription.model` in the format's YAML to change one. Below them the section lists the models already downloaded with their size on disk; **Remove** deletes one from the Hugging Face cache (not while a job runs), and the next **Prepare** downloads it again.
 
 ## Editing in the browser
 

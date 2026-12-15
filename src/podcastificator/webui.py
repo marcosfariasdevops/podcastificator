@@ -36,7 +36,7 @@ from urllib.parse import parse_qs, quote, unquote
 import yaml
 
 from . import (aiassist, aiprovider, audio, autocut, autoorder, config, contentorder, editdoc, localai, notices, portal,
-               settings, split, waveform)
+               settings, split, waveform, whispermodels)
 from .clips import AUDIO_EXT, clip_key
 from .episode import Episode, cut_list, read_score, renders
 from .config import EditSettings, Format, load_format
@@ -63,7 +63,7 @@ self.addEventListener("activate", (e) => e.waitUntil(caches.keys()
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")   # a project folder or format name: no path, no dotfile
 UPLOADS = ".upload"
 # Format settings the home page's New project form sets, as "section.key": type. The rest come from the base format.
-FORMAT_FIELDS = {"language": str, "vocabulary": str, "max_duration": float, "edit.gap": float, "edit.max_pause": float,
+FORMAT_FIELDS = {"language": str, "vocabulary": str, "max_duration": float, "transcription.model": str, "edit.gap": float, "edit.max_pause": float,
                  "edit.pad": float, "edit.max_speedup": float, "output.format": str, "output.bitrate": str,
                  "output.loudness": float}
 OUT_TYPES = {".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".wav": "audio/wav", ".md": "text/plain; charset=utf-8"}
@@ -642,9 +642,9 @@ class Workspace:
     def projects(self) -> dict:
         dirs = [d for d in self.root.iterdir() if (d / "episode.yaml").is_file()] if self.root.is_dir() else []
         dirs.sort(key=lambda d: (d / "episode.yaml").stat().st_mtime, reverse=True)
-        fmts = [load_format(f) for f in sorted(config.formats_dir().glob("*.yaml"))]
-        return {"formats": [{"name": f.path.stem, "label": f.name, "settings": _settings(f)} for f in fmts],
-                "defaults": _settings(config._build(config.formats_dir() / "defaults.yaml", config.DEFAULTS)),
+        fmts, app = [load_format(f) for f in sorted(config.formats_dir().glob("*.yaml"))], config.defaults()
+        return {"formats": [{"name": f.path.stem, "label": f.name, "settings": _prefill(f, app)} for f in fmts],
+                "defaults": _settings(config._build(config.formats_dir() / "defaults.yaml", app)),
                 "projects": [self.summary(d.name) for d in dirs]}
 
     def summary(self, name: str) -> dict:
@@ -714,6 +714,10 @@ class Workspace:
             v = str(body[key]).strip()
             if not v and key not in ("vocabulary", "max_duration"):
                 raise ValueError(f"{key} cannot be empty")
+            if key == "transcription.model":   # faster-whisper would load a folder or a hub repository by name
+                v = settings.CHECKS["whisper_model"](v)
+            elif key == "language":
+                v = settings.CHECKS["language"](v)
             v = None if key == "max_duration" and not v else typ(v)   # a bad number raises ValueError
             v = int(v) if isinstance(v, float) and v.is_integer() else v
             *sect, k = key.split(".")
@@ -724,7 +728,7 @@ class Workspace:
         except Exception:
             dst.unlink()
             raise
-        return {"name": stem, "label": fmt.name, "settings": _settings(fmt)}
+        return {"name": stem, "label": fmt.name, "settings": _prefill(fmt, config.defaults())}
 
     def upload(self, name: str, filename: str, body, length: int) -> dict:
         """Keep one uploaded file in the project's .upload/ until add_uploads places the batch."""
@@ -807,9 +811,20 @@ def _slug(text: str) -> str:
     return s.strip("-")[:60].strip("-")
 
 
+def _prefill(f: Format, d: dict) -> dict:
+    """_settings(f) for the New project form: a language or model the format's file does not name comes from
+    Settings → Transcription (d, from config.defaults()) instead of the built-in default."""
+    s, raw = _settings(f), yaml.safe_load(f.path.read_text()) or {}
+    if "language" not in raw:
+        s["language"] = d["language"]
+    if "model" not in (raw.get("transcription") or {}):
+        s["transcription.model"] = d["transcription"]["model"]
+    return s
+
+
 def _settings(f: Format) -> dict:
     """The FORMAT_FIELDS of a format, to prefill the New project form."""
-    return {"language": f.language, "vocabulary": f.vocabulary, "max_duration": f.max_duration,
+    return {"language": f.language, "transcription.model": f.transcription.model, "vocabulary": f.vocabulary, "max_duration": f.max_duration,
             "edit.gap": f.edit.gap, "edit.max_pause": f.edit.max_pause, "edit.pad": f.edit.pad,
             "edit.max_speedup": f.edit.max_speedup, "output.format": f.output.format,
             "output.bitrate": f.output.bitrate, "output.loudness": f.output.loudness}
@@ -932,6 +947,8 @@ def _handler(editor: Editor | None = None, ws: Workspace | None = None):
                         return self._json(localai.test())
                     if path == "/api/settings":
                         return self._json(settings_status(ws))
+                    if path == "/api/whisper-models":
+                        return self._json(whispermodels.status())
                     if path == "/api/ai-provider":
                         return self._json(aiprovider.status())
                     if path == "/api/ai-provider/models":
@@ -1029,6 +1046,8 @@ def _handler(editor: Editor | None = None, ws: Workspace | None = None):
                         return self._json(save_settings(ws, body))
                     if path == "/api/settings/folder":
                         return self._json(pick_folder())
+                    if path == "/api/whisper-models/remove":
+                        return self._json(remove_model(ws, body))
                     if path == "/api/ai-provider":
                         return self._json(save_provider(body))
                     if path == "/api/formats":
@@ -1139,6 +1158,7 @@ def settings_status(ws: Workspace) -> dict:
     """The Settings page's app-wide settings: the saved ones, and the episodes folder in use."""
     return {"saved": settings.load(), "episodes": str(ws.root), "episodesShown": portal.host_path(str(ws.root)),
             "episodesDefault": str(settings.default_episodes()), "episodesFixed": ws.fixed,
+            "transcription": {"model": (d := config.defaults())["transcription"]["model"], "language": d["language"]},
             "window": notices.BUS.attached, "picker": portal.available(), "flatpak": bool(os.environ.get("FLATPAK_ID"))}
 
 
@@ -1151,6 +1171,18 @@ def save_settings(ws: Workspace, body: dict) -> dict:
         ws.move(Path(change["episodes"]) if change["episodes"] else settings.default_episodes())
     settings.save(change)
     return settings_status(ws)
+
+
+def remove_model(ws: Workspace, body: dict) -> dict:
+    """POST /api/whisper-models/remove: delete a downloaded Whisper model. ValueError (a 400) for an unknown name or
+    while a job runs, which might be using it."""
+    if running(None, ws):
+        raise ValueError("a job is running: remove the model when it is done")
+    try:
+        freed = whispermodels.remove(str(body.get("name") or ""))
+    except OSError as e:
+        raise ValueError(f"could not remove the model: {e}") from None
+    return {"freed": freed, **whispermodels.status()}
 
 
 def pick_folder() -> dict:
