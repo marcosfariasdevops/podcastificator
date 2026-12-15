@@ -293,7 +293,7 @@ def test_settings_choose_the_ollama_instance_and_model_and_the_api_lists_pulls_a
         assert put({"ollama": "gopher://x"})[0] == 400
         assert call("/api/local-ai")[1]["url"] == fake.url
         assert call("/api/local-ai/test")[1] == {"ok": True, "url": fake.url, "version": "0.99.0"}
-        assert call("/api/local-ai/test?instance=bad%20url")[0] == 400
+        assert call("/api/local-ai/test?instance=http://127.0.0.1:1")[1]["url"] == fake.url   # a query is ignored
         assert [m["name"] for m in call("/api/local-ai/models")[1]["models"]] == ["llama3.2:3b"]
         assert call("/api/local-ai/pull", {"model": "bad name;"})[0] == 400
         assert call("/api/local-ai/pull", {"model": "phi4:14b"})[0] == 200

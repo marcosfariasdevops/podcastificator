@@ -94,7 +94,8 @@ def test_the_instance_choice_is_checked_and_normalised():
     assert settings.save({"ollama": "http://10.0.0.5:11434/"})["ollama"] == "http://10.0.0.5:11434"
     assert settings.save({"ollama": "own"})["ollama"] is None
     assert settings.save({"ollama": "system"})["ollama"] == "system"
-    for bad in ("ftp://x", "localhost:11434", "http://", 3):
+    for bad in ("ftp://x", "localhost:11434", "http://", 3, "http://user:pw@host:11434", "http://host:11434/api/x",
+                "http://host?x=1", "http://host#f", "http://host:99999", "file:///etc/passwd", "http://a b"):
         with pytest.raises(ValueError, match="ollama"):
             settings.save({"ollama": bad})
     with pytest.raises(ValueError, match="ollama_model"):
@@ -102,14 +103,14 @@ def test_the_instance_choice_is_checked_and_normalised():
 
 
 def test_test_reports_reachable_with_the_version_or_not(ollama):
-    assert localai.test(ollama.url) == {"ok": True, "url": ollama.url, "version": "0.99.0"}
-    gone = localai.test("http://127.0.0.1:1")
-    assert gone["ok"] is False and "cannot reach" in gone["error"]
-    assert localai.test("own")["ok"] is False                      # not started yet
+    assert localai.test()["ok"] is False                           # the app's own: not started yet
     settings.save({"ollama": ollama.url})
-    assert localai.test()["ok"] is True                            # None: the one in use
-    with pytest.raises(ValueError):
-        localai.test("javascript:alert(1)")
+    assert localai.test() == {"ok": True, "url": ollama.url, "version": "0.99.0"}
+    settings.save({"ollama": "http://127.0.0.1:1"})
+    gone = localai.test()
+    assert gone["ok"] is False and "cannot reach" in gone["error"]
+    with pytest.raises(TypeError):
+        localai.test("http://169.254.169.254")                     # no address comes from the caller
 
 
 def test_models_lists_name_and_size_and_marks_the_ones_the_app_pulled(ollama):

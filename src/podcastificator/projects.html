@@ -349,7 +349,8 @@ function wireOllama(s, g) {
   $("ol-test").onclick = async () => {
     $("ol-res").textContent = "Testing…";
     try {
-      const r = await api("/api/local-ai/test?instance=" + enc(choice()));
+      if (!s.instanceEnv) await api("/api/settings", { method: "PUT", body: JSON.stringify({ ollama: choice() }) });   // test what is saved
+      const r = await api("/api/local-ai/test");
       $("ol-res").textContent = r.ok ? `Reachable: Ollama ${r.version} at ${r.url}` : r.error;
     } catch (e) { $("ol-res").textContent = e.message; }
   };

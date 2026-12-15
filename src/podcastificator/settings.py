@@ -17,6 +17,7 @@ import json
 import os
 import re
 from pathlib import Path
+from urllib.parse import urlsplit
 
 CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "podcastificator"
 FILE = CONFIG / "settings.json"
@@ -57,9 +58,18 @@ def _instance(v) -> str | None:
         return None
     if v == "system":
         return v
-    if not isinstance(v, str) or not re.fullmatch(r"https?://[^\s/]+(/[^\s]*)?", v.strip()):
-        raise ValueError(f"ollama: {v!r} is not own, system or a http(s) URL")
-    return v.strip().rstrip("/")
+    bad = ValueError(f"ollama: {v!r} is not own, system or an http(s) URL of the form http://host:11434")
+    if not isinstance(v, str) or re.search(r"\s", v.strip()):
+        raise bad
+    try:
+        u = urlsplit(v.strip())
+        host, port = u.hostname, u.port
+    except ValueError:
+        raise bad from None
+    if u.scheme not in ("http", "https") or not host or u.username is not None or u.password is not None \
+            or u.path not in ("", "/") or u.query or u.fragment:
+        raise bad
+    return f"{u.scheme}://{u.netloc}"
 
 
 def _model(v) -> str | None:

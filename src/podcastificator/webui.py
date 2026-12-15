@@ -916,10 +916,7 @@ def _handler(editor: Editor | None = None, ws: Workspace | None = None):
                         except RuntimeError as e:
                             return self._json({"error": str(e)}, 502)
                     if path == "/api/local-ai/test":
-                        try:
-                            return self._json(localai.test(parse_qs(self.path.partition("?")[2]).get("instance", [None])[0]))
-                        except ValueError as e:
-                            return self._json({"error": str(e)}, 400)
+                        return self._json(localai.test())
                     if path == "/api/settings":
                         return self._json(settings_status(ws))
                     if path == "/api/ai-provider":

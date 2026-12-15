@@ -268,16 +268,10 @@ def _json(url: str, path: str, body: dict | None = None, method: str | None = No
     return json.loads(raw) if raw.strip() else {}
 
 
-def _url_of(instance: str | None) -> str | None:
-    """The address of an instance choice (own, system or a URL); None for the app's own when it is not started."""
-    v = settings.CHECKS["ollama"](instance)
-    return contentorder.OLLAMA if v is None else settings.SYSTEM_OLLAMA if v == "system" else v
-
-
-def test(instance: str | None = None) -> dict:
-    """Is the instance reachable, and which version? instance is a choice as in settings (None: the one in use).
-    Never raises for an unreachable server: {"ok": False, "error": ...}."""
-    url = contentorder.ollama_url() if instance is None else _url_of(instance)
+def test() -> dict:
+    """Is the instance saved in settings reachable, and which version? Takes no address from the caller: the URL was
+    checked when it was saved. Never raises for an unreachable server: {"ok": False, "error": ...}."""
+    url = contentorder.ollama_url()
     if url is None:
         return {"ok": False, "url": None, "error": "the app's own Ollama starts with the next AI job; there is nothing to reach yet"}
     try:
