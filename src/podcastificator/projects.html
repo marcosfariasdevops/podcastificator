@@ -285,19 +285,50 @@ async function saveProvider(a, body, quiet) {
   catch (e) { document.getElementById("ai-err").textContent = e.message; if (quiet) throw e; }
 }
 
+// Library: where the episodes live. In the app window the folder comes from the desktop's chooser (the portal,
+// which in the Flatpak also gives the app access to it); in a browser outside the Flatpak a path can be typed too.
+function libraryForm(g) {
+  const fixed = g.episodesFixed, typed = !g.flatpak;
+  return `<div class="step now"><span class="n">Lib</span><div><h3>Library</h3>
+    <p class="mute">The folder that holds your episodes. Changing it shows the projects in the new folder; the old one is left as it is.</p>
+    <div class="form"><label>Episodes folder</label>
+    <p><b>${esc(g.episodesShown)}</b>${g.episodes !== g.episodesShown ? `<br><span class="hint">${esc(g.episodes)}</span>` : ""}</p>
+    ${fixed ? `<p class="hint">Set by ${esc(fixed)}.</p>` : `
+      ${g.picker ? `<p><button class="primary" id="lib-pick" type="button">Choose folder…</button></p>` : ""}
+      ${typed ? `<input id="lib-path" placeholder="${esc(g.episodesDefault)}" value="${g.saved.episodes ? esc(g.saved.episodes) : ""}">
+        <p class="hint">A folder path; leave empty for the default, ${esc(g.episodesDefault)}.</p>
+        <p><button id="lib-save" type="button">Save</button></p>` : ""}
+      ${g.saved.episodes ? `<p><button class="quiet" id="lib-default" type="button">Use the default, ${esc(g.episodesDefault)}</button></p>` : ""}`}
+    <p class="err" id="lib-err"></p></div></div></div>`;
+}
+function wireLibrary() {
+  const $ = id => document.getElementById(id);
+  const put = async episodes => {
+    try { await api("/api/settings", { method: "PUT", body: JSON.stringify({ episodes }) }); await load(); }
+    catch (e) { $("lib-err").textContent = e.message; }
+  };
+  if ($("lib-pick")) $("lib-pick").onclick = async () => {
+    try { const r = await api("/api/settings/folder", { method: "POST", body: "{}" }); if (r.path) put(r.path); }
+    catch (e) { $("lib-err").textContent = e.message; }
+  };
+  if ($("lib-save")) $("lib-save").onclick = () => put($("lib-path").value.trim() || null);
+  if ($("lib-default")) $("lib-default").onclick = () => put(null);
+}
+
 async function settings(setup) {
   const main = document.getElementById("main");
-  let s, a;
-  try { [s, a] = await Promise.all([api("/api/local-ai", setup ? { method: "POST", body: "{}" } : undefined), api("/api/ai-provider")]); }
+  let s, a, g;
+  try { [s, a, g] = await Promise.all([api("/api/local-ai", setup ? { method: "POST", body: "{}" } : undefined), api("/api/ai-provider"), api("/api/settings")]); }
   catch (e) { return main.innerHTML = `<h2>Settings</h2><p class="err">${esc(e.message)}</p>`; }
   if (location.hash !== "#settings") return;
-  main.innerHTML = `<h2>Settings</h2>${providerForm(a)}<div class="step ${a.provider === "ollama" ? "now" : "later"}"><span class="n">AI</span><div><h3>Local AI</h3>
+  main.innerHTML = `<h2>Settings</h2>${libraryForm(g)}${providerForm(a)}<div class="step ${a.provider === "ollama" ? "now" : "later"}"><span class="n">AI</span><div><h3>Local AI</h3>
     <p class="mute">Used when the provider is Local: ${esc(s.ollamaModel)} running on this computer through Ollama. Transcripts never leave it.</p>
     <p>${s.ready ? `<span class="badge st-done">Ready</span>` : `<span class="badge st-prepare">${esc(s.running ? "Setting up…" : s.reason)}</span>`}
 </p>
     <p><button class="primary" id="ai-on" ${s.running ? "disabled" : ""}>${s.ready ? "Run setup again" : "Set up local AI"}</button></p>
     ${s.log.length ? `<pre class="log">${esc(s.log.join("\n"))}</pre>` : ""}${s.error ? `<p class="err">${esc(s.error)}</p>` : ""}</div></div>`;
   wireProvider(a);
+  wireLibrary();
   document.getElementById("ai-on").onclick = () => settings(true);
   if (s.running) { clearTimeout(polling); polling = setTimeout(() => settings(), 1000); }
 }

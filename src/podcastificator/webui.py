@@ -35,7 +35,8 @@ from urllib.parse import parse_qs, quote, unquote
 
 import yaml
 
-from . import aiassist, aiprovider, audio, autocut, autoorder, config, contentorder, editdoc, localai, split, waveform
+from . import (aiassist, aiprovider, audio, autocut, autoorder, config, contentorder, editdoc, localai, portal, settings,
+               split, waveform)
 from .clips import AUDIO_EXT, clip_key
 from .episode import Episode, cut_list, read_score, renders
 from .config import EditSettings, Format, load_format
@@ -566,11 +567,33 @@ class Workspace:
     and export as a background Job per project. Each project's Editor opens on first use, at /p/<name>/, and
     shares the project's lock, so a job started from either page waits for the other."""
 
-    def __init__(self, root: Path, transcriber=None):
-        self.root, self.transcriber = root, transcriber
+    def __init__(self, root: Path, transcriber=None, fixed: str | None = None):
+        """fixed: what set root when Settings may not change it (the command line, an environment variable)."""
+        self.root, self.transcriber, self.fixed = root, transcriber, fixed
         self._editors: dict[str, Editor] = {}
         self._jobs: dict[str, Job] = {}
         self._locks: dict[str, threading.Lock] = {}
+
+    def move(self, root: Path) -> None:
+        """Show the projects in another folder (created if missing); the old folder is left as it is.
+        Raises ValueError when root is fixed or cannot be used, Busy while a job runs."""
+        if self.fixed:
+            raise ValueError(f"the episodes folder is set by {self.fixed}")
+        if busy := [n for n, lock in self._locks.items() if lock.locked()]:
+            raise Busy(f"wait for {', '.join(busy)} to finish")
+        root = Path(root).expanduser()
+        if os.environ.get("FLATPAK_ID") and not (_under(root, settings.default_episodes()) or portal.is_document(str(root))):
+            raise ValueError(f"the app cannot reach {root}: pick the folder with Choose folder")
+        try:
+            root.mkdir(parents=True, exist_ok=True)
+        except OSError as e:
+            raise ValueError(f"cannot use {root}: {e.strerror}") from None
+        if not os.access(root, os.W_OK | os.X_OK):
+            raise ValueError(f"cannot write to {root}")
+        self.root = root
+        self._editors.clear()
+        self._jobs.clear()
+        self._locks.clear()
 
     def episode(self, name: str) -> Episode:
         """Raises LookupError unless `name` is a project folder in root. Its stale clips read as their last prepare,
@@ -879,6 +902,8 @@ def _handler(editor: Editor | None = None, ws: Workspace | None = None):
                         return self._json(ws.projects())
                     if path == "/api/local-ai":
                         return self._json(localai.status())
+                    if path == "/api/settings":
+                        return self._json(settings_status(ws))
                     if path == "/api/ai-provider":
                         return self._json(aiprovider.status())
                     if path == "/api/ai-provider/models":
@@ -951,6 +976,8 @@ def _handler(editor: Editor | None = None, ws: Workspace | None = None):
                 if ws is not None and (m := re.fullmatch(r"/api/projects/([^/]+)/upload", path)):
                     return self._json(ws.upload(unquote(m[1]), unquote(self.headers.get("X-Filename", "")), self.rfile, length))
                 body = json.loads(self.rfile.read(length) or "{}")
+                if self.command == "PUT" and not (ws is not None and path == "/api/settings"):
+                    return self._json({"error": "method not allowed"}, 405)
                 if path == "/api/quit":   # stops Ollama and the server; asks first (409) while jobs run
                     if (busy := running(self._editor, ws)) and not body.get("force"):
                         return self._json({"error": "still running: " + ", ".join(busy), "running": busy}, 409)
@@ -960,6 +987,12 @@ def _handler(editor: Editor | None = None, ws: Workspace | None = None):
                 if ws is not None:
                     if path == "/api/local-ai":
                         return self._json(localai.start())
+                    if path == "/api/settings":
+                        if self.command != "PUT":
+                            return self._json({"error": "method not allowed"}, 405)
+                        return self._json(save_settings(ws, body))
+                    if path == "/api/settings/folder":
+                        return self._json(pick_folder())
                     if path == "/api/ai-provider":
                         return self._json(save_provider(body))
                     if path == "/api/formats":
@@ -1016,6 +1049,8 @@ def _handler(editor: Editor | None = None, ws: Workspace | None = None):
             except LookupError as e:   # after KeyError: an unknown clip, not a malformed body
                 self._json({"error": str(e)}, 404)
 
+        do_PUT = do_POST   # PUT /api/settings; do_POST refuses PUT on any other path
+
     return H
 
 
@@ -1044,6 +1079,34 @@ def running(editor: Editor | None, ws: Workspace | None) -> list[str]:
     if editor is not None and editor._busy.locked():
         busy.append(editor.title)
     return busy + (["local AI setup"] if localai.JOB["running"] else [])
+
+
+def _under(path: Path, root: Path) -> bool:
+    return path == root or root in path.parents
+
+
+def settings_status(ws: Workspace) -> dict:
+    """The Settings page's app-wide settings: the saved ones, and the episodes folder in use."""
+    return {"saved": settings.load(), "episodes": str(ws.root), "episodesShown": portal.host_path(str(ws.root)),
+            "episodesDefault": str(settings.default_episodes()), "episodesFixed": ws.fixed,
+            "picker": portal.available(), "flatpak": bool(os.environ.get("FLATPAK_ID"))}
+
+
+def save_settings(ws: Workspace, body: dict) -> dict:
+    """PUT /api/settings: check the change, move the workspace when the episodes folder changes, then save it."""
+    change = settings.check(body)
+    if "episodes" in change:
+        ws.move(Path(change["episodes"]) if change["episodes"] else settings.default_episodes())
+    settings.save(change)
+    return settings_status(ws)
+
+
+def pick_folder() -> dict:
+    """POST /api/settings/folder: the folder the user picks in the portal's chooser; path null when cancelled."""
+    try:
+        return {"path": portal.pick_folder("Episodes folder")}
+    except portal.Unavailable as e:
+        raise ValueError(f"no folder chooser: {e}") from None
 
 
 def server(editor: Editor | None = None, port: int = 8765, ws: Workspace | None = None) -> ThreadingHTTPServer:

@@ -9,6 +9,8 @@ formats, commands and files.
 ### Added
 
 - The AI features (clip order, order check, retakes, cuts to fit, episode text, names) can use the Claude (Anthropic) or OpenAI API instead of the local Ollama model: **Settings → AI provider** picks the provider, the model (listed from the API) and the key, kept in `~/.config/podcastificator/ai.yaml` (mode 600), or `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` from the environment. Ollama stays the default.
+- App-wide settings are kept in one file, `~/.config/podcastificator/settings.json`, read and written by the Settings page (`GET`/`PUT /api/settings`), which is now split into sections. The local AI answer moves there from the old `local-ai` file.
+- **Settings → Library** chooses the episodes folder: through the desktop's folder chooser (the portal, which in the Flatpak keeps the app's access to that folder across restarts), or a typed path in a browser. `PODCASTIFICATOR_EPISODES` sets it from the environment.
 
 ### Fixed
 
@@ -16,6 +18,7 @@ formats, commands and files.
 
 ### Changed
 
+- Episodes go to `~/Music/Podcastificator` by default instead of `~/Podcasts`, and the Flatpak can reach only that folder of your home (`--filesystem=xdg-music/Podcastificator:create`); any other folder comes in through the portal. Episodes already in `~/Podcasts`: move them, or pick that folder in **Settings → Library**.
 - The Flatpak is less than half the size (821 MB → 298 MB installed): it uses the GNOME runtime's ffmpeg instead of a prebuilt one, and leaves out PyAV, which faster-whisper imports but podcastificator never calls.
 
 ## [0.2.0] - 2026-12-09

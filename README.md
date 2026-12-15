@@ -43,12 +43,14 @@ OpenAI-compatible server works through **Base URL**.
 The first `prepare` downloads the Whisper model (~500 MB for `small`). Everything runs on CPU.
 
 Show formats live in `~/.config/podcastificator/formats` (`$PODCASTIFICATOR_FORMATS` to move them), which starts with a
-copy of the bundled ones. `podcastificator web` keeps episodes in `./episodes` when that folder exists, else in `~/Podcasts`.
+copy of the bundled ones. `podcastificator web` keeps episodes in the folder chosen under **Settings → Library**, by default
+`~/Music/Podcastificator` (your Music folder, whatever its name; `./episodes` in a checkout), or in
+`$PODCASTIFICATOR_EPISODES`. App-wide settings are saved in `~/.config/podcastificator/settings.json`.
 
 ## Quick start
 
 ```bash
-podcastificator web          # http://localhost:8765/ over ~/Podcasts: create, add audio, prepare, edit, export
+podcastificator web          # http://localhost:8765/ over ~/Music/Podcastificator: create, add audio, prepare, edit, export
 ```
 
 To have the same page in its own window, with a launcher entry:
@@ -57,10 +59,10 @@ To have the same page in its own window, with a launcher entry:
 Or from the command line:
 
 ```bash
-podcastificator new ~/Podcasts/my-show-2026-11-06 ~/Downloads/0*_* -f bom-dia-cuite --title "My show"
-podcastificator prepare ~/Podcasts/my-show-2026-11-06    # enhance + transcribe + edit.md
-$EDITOR ~/Podcasts/my-show-2026-11-06/edit.md           # cut by deleting text
-podcastificator render ~/Podcasts/my-show-2026-11-06     # → out/my-show-2026-11-06-v1.mp3
+podcastificator new ~/Music/Podcastificator/my-show-2026-11-06 ~/Downloads/0*_* -f bom-dia-cuite --title "My show"
+podcastificator prepare ~/Music/Podcastificator/my-show-2026-11-06    # enhance + transcribe + edit.md
+$EDITOR ~/Music/Podcastificator/my-show-2026-11-06/edit.md           # cut by deleting text
+podcastificator render ~/Music/Podcastificator/my-show-2026-11-06     # → out/my-show-2026-11-06-v1.mp3
 ```
 
 ## Documentation

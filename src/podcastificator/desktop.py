@@ -30,10 +30,10 @@ def _name_the_window() -> None:
     GLib.set_prgname(APP_ID)
 
 
-def run(root: Path, webview=None) -> None:
+def run(root: Path, webview=None, fixed: str | None = None) -> None:
     """Serve the projects in root on a free port and show them in a window; closing the window stops the server."""
     webview = webview or _webview()
-    srv = server(port=0, ws=Workspace(root))
+    srv = server(port=0, ws=Workspace(root, fixed=fixed))
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     try:
         _name_the_window()
