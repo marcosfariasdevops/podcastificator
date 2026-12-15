@@ -10,6 +10,7 @@ formats, commands and files.
 
 - The AI features (clip order, order check, retakes, cuts to fit, episode text, names) can use the Claude (Anthropic) or OpenAI API instead of the local Ollama model: **Settings → AI provider** picks the provider, the model (listed from the API) and the key, kept in `~/.config/podcastificator/ai.yaml` (mode 600), or `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` from the environment. Ollama stays the default.
 - App-wide settings are kept in one file, `~/.config/podcastificator/settings.json`, read and written by the Settings page (`GET`/`PUT /api/settings`), which is now split into sections. The local AI answer moves there from the old `local-ai` file.
+- **Settings → Local AI** chooses the Ollama instance (the app's own, the system's at `127.0.0.1:11434`, or another URL, with a Test button that reports the version) and the model: the instance's models are listed with their size, another can be pulled by name with progress in the log, and one the app pulled can be removed. A note says when the model is small or large for the AI features. A change applies to the next AI job with no restart, so Flatpak users no longer need environment variables; `PODCASTIFICATOR_OLLAMA` and `PODCASTIFICATOR_LLM` still override the settings.
 - **Settings → Library** chooses the episodes folder: through the desktop's folder chooser (the portal, which in the Flatpak keeps the app's access to that folder across restarts), or a typed path in a browser. `PODCASTIFICATOR_EPISODES` sets it from the environment.
 
 ### Fixed

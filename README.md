@@ -31,7 +31,7 @@ To work on the code, from a checkout: `git clone https://github.com/marcosfarias
 `uv sync`, and `uv run podcastificator …` in it ([CONTRIBUTING.md](CONTRIBUTING.md)).
 
 On the first interactive run, `podcastificator` asks whether to use the local AI features and, on yes,
-installs Ollama (in the Flatpak, into its own data folder), starts it and pulls `llama3.2:3b`. To run that setup again, open **Settings**.
+installs Ollama (in the Flatpak, into its own data folder), starts it and pulls `llama3.2:3b`. To run that setup again, or to use the system's Ollama, another URL or another model, open **Settings → Local AI**.
 
 To use a cloud model instead, pick **Claude (Anthropic API)** or **OpenAI API** under **AI provider** in **Settings**,
 with an API key and a model (**List the models this key can use** fills the choices). The settings go to

@@ -25,7 +25,7 @@ there, and a file already in `raw/` is skipped. **Prepare** runs `prepare`. **Op
 uv run podcastificator edit episodes/bdc-2026-11-06       # opens http://localhost:8765/
 ```
 
-The AI buttons ask the provider chosen under **Settings → AI provider**: the local Ollama model, or the Claude or
+**Settings → Local AI** chooses the Ollama instance (the app's own, started on a free port; the system's, `127.0.0.1:11434`; or another URL, with a **Test** button that shows the version) and the model: the instance's models are listed with their size, any model can be pulled by name (progress in the log) and a model the app pulled can be removed. A note says when the model is small or large for the features. The choice applies to the next AI job with no restart; `PODCASTIFICATOR_OLLAMA` and `PODCASTIFICATOR_LLM` still override it and are shown as such. The AI buttons ask the provider chosen under **Settings → AI provider**: the local Ollama model, or the Claude or
 OpenAI API (see the README).
 
 **Find retakes** (Edit step) asks the AI for false starts and production talk inside clips, shown underlined
