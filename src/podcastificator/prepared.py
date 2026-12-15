@@ -20,13 +20,13 @@ import json
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from . import audio, check
+from . import audio, check, i18n
 from .clips import Clip, file_sha
 from .transcribe import Transcriber, Word
 
 
-class StaleClip(RuntimeError):
-    pass
+class StaleClip(i18n.Failed):
+    """A clip needs `prepare` first (a 409 in the web UI)."""
 
 
 @dataclass(frozen=True)
@@ -72,8 +72,7 @@ class PreparedClips:
 
         if (need_enhance or need_transcribe) and not build:
             if not (self.allow_stale and (old := self._latest(clip.label, src))):
-                what = "audio" if need_enhance else "transcript"
-                raise StaleClip(f"clip {clip.label}: {what} is out of date with its inputs; run `prepare` first")
+                raise StaleClip("err.stale_clip." + ("audio" if need_enhance else "transcript"), label=clip.label)
             (wav, meta_path, meta), stale, need_enhance, need_transcribe = old, True, False, False
         if need_enhance:
             log(f"enhance    {clip.src.name}")
