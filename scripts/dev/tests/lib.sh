@@ -6,6 +6,7 @@ set -eu
 # why: run from a git hook, GIT_DIR and friends point at the real repository, and git init --bare here then rewrote its config
 # shellcheck disable=SC2046 # one name per word
 unset $(git rev-parse --local-env-vars)
+# shellcheck disable=SC2034 # read by the test files that source this one
 scripts=$(cd "$(dirname "$0")/../.." && pwd)
 failed=0
 tmp=$(mktemp -d)

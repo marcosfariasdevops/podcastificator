@@ -2,7 +2,9 @@
 # why: scripts/dev/review-tier.sh decides whether a pull request gets a review and which one, and finish.sh merges a skip head
 # without one, so a path that needs a review must never come out as skip
 # Usage: sh scripts/dev/tests/review-tier-test.sh
+# shellcheck source=lib.sh
 . "$(dirname "$0")/lib.sh"
+# shellcheck disable=SC2154 # scripts comes from lib.sh
 tier=$scripts/dev/review-tier.sh
 
 # change <path> [<old line> <new line>]: a unified diff of one file, as git diff and gh pr diff print it
