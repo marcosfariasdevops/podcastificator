@@ -1,146 +1,85 @@
 import socket
-import sys
-import types
+import threading
 import urllib.request
 
 import pytest
-from typer.testing import CliRunner
 
-from podcastificator import cli, desktop
+from podcastificator import desktop
 
 
-class FakeWebview:
-    """Stands in for pywebview: start() is where the window would be open, so the page is fetched there."""
+class FakeWindow:
+    """Stands in for the GTK window: while it is "open" the page is fetched."""
 
     def __init__(self):
-        self.page = None
+        self.page = self.url = self.stopped = None
 
-    def create_window(self, title, url, **kw):
-        self.title, self.url = title, url
-
-    def start(self, **kw):
-        self.icon = kw.get("icon")
-        with urllib.request.urlopen(self.url) as r:
+    def __call__(self, url, stopped):
+        self.url, self.stopped = url, stopped
+        with urllib.request.urlopen(url) as r:
             self.page = r.read().decode()
 
 
+def _port(url):
+    return int(url.rsplit(":", 1)[1].strip("/"))
+
+
 def test_run_serves_the_projects_while_the_window_is_open_then_stops(tmp_path):
-    wv = FakeWebview()
-    desktop.run(tmp_path, webview=wv)
-    assert wv.title == "Podcastificator"
-    assert wv.url.startswith("http://127.0.0.1:")
-    assert "manifest.webmanifest" in wv.page
-    assert wv.icon.endswith("icon-512.png")
-    port = int(wv.url.rsplit(":", 1)[1].strip("/"))
-    with pytest.raises(OSError), socket.create_connection(("127.0.0.1", port), timeout=1):
+    win = FakeWindow()
+    desktop.run(tmp_path, window=win)
+    assert win.url.startswith("http://127.0.0.1:")
+    assert "<title>Podcastificator</title>" in win.page
+    assert win.stopped.is_set()
+    with pytest.raises(OSError), socket.create_connection(("127.0.0.1", _port(win.url)), timeout=1):
         pass
 
 
-def test_the_dark_style_is_followed_before_the_window_opens(tmp_path, monkeypatch):
-    calls = []
-    monkeypatch.setattr(desktop, "_follow_the_dark_style", lambda: calls.append("dark style"))
-    wv = FakeWebview()
-    wv.create_window = lambda *a, **kw: calls.append("window")
-    wv.start = lambda **kw: None
-    desktop.run(tmp_path, webview=wv)
-    assert calls == ["dark style", "window"]
+def test_quit_on_the_page_tells_the_window_the_server_stopped(tmp_path):
+    seen = []
+
+    def window(url, stopped):
+        req = urllib.request.Request(url + "api/quit", data=b"{}", method="POST",
+                                     headers={"Content-Type": "application/json", "Origin": url.rstrip("/")})
+        urllib.request.urlopen(req).read()
+        seen.append(stopped.wait(5))
+
+    desktop.run(tmp_path, window=window)
+    assert seen == [True]
 
 
-def test_without_the_gtk_backend_the_dark_style_is_left_to_the_web_engine(monkeypatch):
+def test_without_gtk_4_the_error_says_to_run_the_flatpak(monkeypatch):
+    import sys
     monkeypatch.setitem(sys.modules, "gi", None)
-    assert desktop._follow_the_dark_style() is None
-
-
-class FakeGi(types.ModuleType):
-    """PyGObject with GTK's settings and a Settings portal whose color-scheme is scheme; emit() sends SettingChanged."""
-
-    def __init__(self, scheme, read_one=True):
-        super().__init__("gi")
-        self.require_version = lambda ns, v: None
-        self.settings = types.SimpleNamespace(props=types.SimpleNamespace(gtk_application_prefer_dark_theme=False))
-        self.subscribed = []
-        fake = self
-
-        class Error(Exception):
-            pass
-
-        class Bus:
-            def call_sync(self, bus, path, iface, method, params, *rest):
-                if method == "ReadOne" and not read_one:
-                    raise Error("no ReadOne")
-                return types.SimpleNamespace(unpack=lambda: (scheme,))
-
-            def signal_subscribe(self, bus, iface, signal, path, arg0, flags, callback):
-                fake.subscribed.append((iface, signal, callback))
-
-        self.repository = types.SimpleNamespace(
-            Gtk=types.SimpleNamespace(Settings=types.SimpleNamespace(get_default=lambda: self.settings)),
-            GLib=types.SimpleNamespace(Error=Error, Variant=lambda *a: a, VariantType=lambda *a: a),
-            Gio=types.SimpleNamespace(bus_get_sync=lambda *a: Bus(), BusType=types.SimpleNamespace(SESSION=0),
-                                      DBusCallFlags=types.SimpleNamespace(NONE=0),
-                                      DBusSignalFlags=types.SimpleNamespace(NONE=0)))
-
-    @property
-    def dark(self):
-        return self.settings.props.gtk_application_prefer_dark_theme
-
-    def emit(self, namespace, key, value):
-        for _iface, _signal, callback in self.subscribed:
-            callback(None, None, None, None, None, types.SimpleNamespace(unpack=lambda: (namespace, key, value)))
-
-
-def _with_gi(monkeypatch, gi):
-    monkeypatch.setitem(sys.modules, "gi", gi)
-    monkeypatch.setitem(sys.modules, "gi.repository", gi.repository)
-
-
-@pytest.mark.parametrize("read_one", [True, False])
-def test_a_dark_desktop_makes_gtk_prefer_dark_and_a_change_follows(monkeypatch, read_one):
-    gi = FakeGi(scheme=1, read_one=read_one)
-    _with_gi(monkeypatch, gi)
-    desktop._follow_the_dark_style()
-    assert gi.dark
-    assert [s[:2] for s in gi.subscribed] == [("org.freedesktop.portal.Settings", "SettingChanged")]
-    gi.emit("org.freedesktop.appearance", "accent-color", 1)
-    assert gi.dark
-    gi.emit("org.freedesktop.appearance", "color-scheme", 2)   # prefer light
-    assert not gi.dark
-    gi.emit("org.freedesktop.appearance", "color-scheme", 1)
-    assert gi.dark
-
-
-def test_a_desktop_with_no_preference_stays_light(monkeypatch):
-    gi = FakeGi(scheme=0)
-    _with_gi(monkeypatch, gi)
-    desktop._follow_the_dark_style()
-    assert not gi.dark
-
-
-def test_without_pywebview_the_error_says_how_to_install_it(tmp_path, monkeypatch):
-    monkeypatch.setitem(sys.modules, "webview", None)
-    with pytest.raises(ValueError, match=r"podcastificator\[app\]"):
-        desktop.run(tmp_path)
-
-
-def test_install_adds_a_launcher_entry_and_icon_that_uninstall_removes(tmp_path):
-    entry, icon = desktop.install(tmp_path, command="/opt/bin/podcastificator")
-    assert entry == tmp_path / "applications" / f"{desktop.APP_ID}.desktop"
-    text = entry.read_text()
-    assert "Exec=/opt/bin/podcastificator app\n" in text
-    assert f"Icon={desktop.APP_ID}\n" in text
-    assert icon.read_text().startswith("<svg")
-    assert desktop.uninstall(tmp_path) == [entry, icon]
-    assert not entry.exists() and not icon.exists()
-
-
-def test_the_cli_installs_under_xdg_data_home(tmp_path, monkeypatch):
-    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
-    r = CliRunner().invoke(cli.app, ["app", "--install"])
-    assert r.exit_code == 0, r.output
-    assert (tmp_path / "applications" / f"{desktop.APP_ID}.desktop").exists()
-
-
-def test_the_flatpak_does_not_install_a_second_launcher_entry(tmp_path, monkeypatch):
-    monkeypatch.setenv("FLATPAK_ID", desktop.APP_ID)
     with pytest.raises(ValueError, match="Flatpak"):
-        desktop.install(tmp_path)
+        desktop._gi()
+
+
+@pytest.mark.parametrize("uri, local", [
+    ("http://127.0.0.1:4000/", True),
+    ("http://127.0.0.1:4000/p/show/#x", True),
+    ("about:blank", True),
+    ("https://github.com/marcosfariasdevops/podcastificator", False),
+    ("http://127.0.0.1:40001/", False),
+    ("http://127.0.0.1:4000.evil/", False),
+])
+def test_only_pages_of_the_local_server_stay_in_the_window(uri, local):
+    assert desktop.is_local(uri, "http://127.0.0.1:4000/") is local
+
+
+def test_window_size_is_saved_and_restored(tmp_path):
+    f = tmp_path / "window.json"
+    assert desktop.load_state(f) == {"width": 1280, "height": 860, "maximized": False}
+    desktop.save_state(1500, 900, True, f)
+    assert desktop.load_state(f) == {"width": 1500, "height": 900, "maximized": True}
+
+
+@pytest.mark.parametrize("text", ["not json", "[]", '{"width": 10, "height": "x", "maximized": 1}'])
+def test_a_broken_or_odd_state_file_falls_back_to_the_defaults(tmp_path, text):
+    f = tmp_path / "window.json"
+    f.write_text(text)
+    assert desktop.load_state(f) == {"width": 1280, "height": 860, "maximized": False}
+
+
+def test_the_window_runs_in_the_main_thread_and_the_server_beside_it(tmp_path):
+    threads = []
+    desktop.run(tmp_path, window=lambda url, stopped: threads.append(threading.current_thread()))
+    assert threads == [threading.main_thread()]
