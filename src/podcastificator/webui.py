@@ -36,7 +36,7 @@ from urllib.parse import parse_qs, quote, unquote
 import yaml
 
 from . import (aiassist, aiprovider, audio, autocut, autoorder, config, contentorder, editdoc, localai, portal, settings,
-               split, waveform)
+               split, waveform, whispermodels)
 from .clips import AUDIO_EXT, clip_key
 from .episode import Episode, cut_list, read_score, renders
 from .config import EditSettings, Format, load_format
@@ -632,7 +632,7 @@ class Workspace:
         dirs.sort(key=lambda d: (d / "episode.yaml").stat().st_mtime, reverse=True)
         fmts = [load_format(f) for f in sorted(config.formats_dir().glob("*.yaml"))]
         return {"formats": [{"name": f.path.stem, "label": f.name, "settings": _settings(f)} for f in fmts],
-                "defaults": _settings(config._build(config.formats_dir() / "defaults.yaml", config.DEFAULTS)),
+                "defaults": _settings(config._build(config.formats_dir() / "defaults.yaml", config.defaults())),
                 "projects": [self.summary(d.name) for d in dirs]}
 
     def summary(self, name: str) -> dict:
@@ -912,6 +912,8 @@ def _handler(editor: Editor | None = None, ws: Workspace | None = None):
                         return self._json(localai.status())
                     if path == "/api/settings":
                         return self._json(settings_status(ws))
+                    if path == "/api/whisper-models":
+                        return self._json(whispermodels.status())
                     if path == "/api/ai-provider":
                         return self._json(aiprovider.status())
                     if path == "/api/ai-provider/models":
@@ -1001,6 +1003,8 @@ def _handler(editor: Editor | None = None, ws: Workspace | None = None):
                         return self._json(save_settings(ws, body))
                     if path == "/api/settings/folder":
                         return self._json(pick_folder())
+                    if path == "/api/whisper-models/remove":
+                        return self._json(remove_model(ws, body))
                     if path == "/api/ai-provider":
                         return self._json(save_provider(body))
                     if path == "/api/formats":
@@ -1097,6 +1101,7 @@ def settings_status(ws: Workspace) -> dict:
     """The Settings page's app-wide settings: the saved ones, and the episodes folder in use."""
     return {"saved": settings.load(), "episodes": str(ws.root), "episodesShown": portal.host_path(str(ws.root)),
             "episodesDefault": str(settings.default_episodes()), "episodesFixed": ws.fixed,
+            "transcription": {"model": config.defaults()["transcription"]["model"], "language": config.defaults()["language"]},
             "picker": portal.available(), "flatpak": bool(os.environ.get("FLATPAK_ID"))}
 
 
@@ -1107,6 +1112,15 @@ def save_settings(ws: Workspace, body: dict) -> dict:
         ws.move(Path(change["episodes"]) if change["episodes"] else settings.default_episodes())
     settings.save(change)
     return settings_status(ws)
+
+
+def remove_model(ws: Workspace, body: dict) -> dict:
+    """POST /api/whisper-models/remove: delete a downloaded Whisper model. ValueError (a 400) for an unknown name or
+    while a job runs, which might be using it."""
+    if running(None, ws):
+        raise ValueError("a job is running: remove the model when it is done")
+    freed = whispermodels.remove(str(body.get("name") or ""))
+    return {"freed": freed, **whispermodels.status()}
 
 
 def pick_folder() -> dict:

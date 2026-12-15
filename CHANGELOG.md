@@ -12,6 +12,8 @@ formats, commands and files.
 - App-wide settings are kept in one file, `~/.config/podcastificator/settings.json`, read and written by the Settings page (`GET`/`PUT /api/settings`), which is now split into sections. The local AI answer moves there from the old `local-ai` file.
 - **Settings → Library** chooses the episodes folder: through the desktop's folder chooser (the portal, which in the Flatpak keeps the app's access to that folder across restarts), or a typed path in a browser. `PODCASTIFICATOR_EPISODES` sets it from the environment.
 
+- **Settings → Transcription** sets the default Whisper model (tiny, base, small, medium, large-v3, with size and CPU speed) and the default language, including **Detect automatically** (`auto`, Whisper detects it per clip). A format's own `language` and `transcription.model` still win; the New project form starts from the defaults. The section lists the models already downloaded with their size on disk and a **Remove** button: the next prepare downloads a removed model again.
+
 ### Fixed
 
 - A clip that holds the same recording as another is reported even when the two files differ in a few bytes (a voice message sent twice comes back re-muxed): duplicates are found by their decoded audio, not only their bytes. The project page lists what is wrong in `raw/` (a clip there twice, missing numbers) before Prepare, not only after.

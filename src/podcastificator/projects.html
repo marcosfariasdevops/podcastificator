@@ -298,6 +298,37 @@ function libraryForm(g) {
       ${g.saved.episodes ? `<p><button class="quiet" id="lib-default" type="button">Use the default, ${esc(g.episodesDefault)}</button></p>` : ""}`}
     <p class="err" id="lib-err"></p></div></div></div>`;
 }
+// Transcription: the model and language a project starts from, and the models downloaded.
+const MB = b => b >= 1e9 ? (b / 1e9).toFixed(1) + " GB" : Math.round(b / 1e6) + " MB";
+function transcriptionForm(g, w) {
+  const t = g.transcription, langs = [["auto", "Detect automatically"], ["pt", "Portuguese"], ["en", "English"], ["es", "Spanish"],
+    ["fr", "French"], ["de", "German"], ["it", "Italian"]];
+  if (!langs.some(l => l[0] === t.language)) langs.push([t.language, t.language]);
+  return `<div class="step now"><span class="n">Tr</span><div><h3>Transcription</h3>
+    <p class="mute">The Whisper model and language a new project starts from. A project's own format can name another; it wins.</p>
+    <div class="form"><label for="tr-model">Default model</label><select id="tr-model">${w.models.map(m =>
+      `<option value="${m.name}" ${m.name === t.model ? "selected" : ""}>${m.name}: ~${MB(m.mb * 1e6)}, ${esc(m.speed)}</option>`).join("")}</select>
+    <label for="tr-lang">Default language</label><select id="tr-lang">${langs.map(([c, n]) =>
+      `<option value="${c}" ${c === t.language ? "selected" : ""}>${esc(n)}${c === "auto" ? "" : " (" + c + ")"}</option>`).join("")}</select>
+    <p class="hint">Detecting the language costs a little time on every clip and can be wrong on a short one.</p>
+    <h4>Downloaded models</h4>
+    ${w.models.some(m => m.bytes != null) ? w.models.filter(m => m.bytes != null).map(m =>
+      `<p><b>${m.name}</b>: ${MB(m.bytes)} <button class="quiet" data-rm="${m.name}" type="button">Remove</button></p>`).join("")
+      : `<p class="hint">None yet: a model is downloaded the first time a project is prepared.</p>`}
+    <p class="hint">In ${esc(w.cache)}. A removed model is downloaded again by the next prepare.</p>
+    <p class="err" id="tr-err"></p></div></div></div>`;
+}
+function wireTranscription() {
+  const $ = id => document.getElementById(id), err = e => $("tr-err").textContent = e.message;
+  const put = body => api("/api/settings", { method: "PUT", body: JSON.stringify(body) }).then(() => load(), err);
+  $("tr-model").onchange = e => put({ whisper_model: e.target.value });
+  $("tr-lang").onchange = e => put({ language: e.target.value });
+  document.querySelectorAll("[data-rm]").forEach(b => b.onclick = async () => {
+    if (!confirm(`Remove the ${b.dataset.rm} model? The next prepare downloads it again.`)) return;
+    try { await api("/api/whisper-models/remove", { method: "POST", body: JSON.stringify({ name: b.dataset.rm }) }); settings(); }
+    catch (e) { err(e); }
+  });
+}
 function wireLibrary() {
   const $ = id => document.getElementById(id);
   const put = async episodes => {
@@ -314,11 +345,11 @@ function wireLibrary() {
 
 async function settings(setup) {
   const main = document.getElementById("main");
-  let s, a, g;
-  try { [s, a, g] = await Promise.all([api("/api/local-ai", setup ? { method: "POST", body: "{}" } : undefined), api("/api/ai-provider"), api("/api/settings")]); }
+  let s, a, g, w;
+  try { [s, a, g, w] = await Promise.all([api("/api/local-ai", setup ? { method: "POST", body: "{}" } : undefined), api("/api/ai-provider"), api("/api/settings"), api("/api/whisper-models")]); }
   catch (e) { return main.innerHTML = `<h2>Settings</h2><p class="err">${esc(e.message)}</p>`; }
   if (location.hash !== "#settings") return;
-  main.innerHTML = `<h2>Settings</h2>${libraryForm(g)}${providerForm(a)}<div class="step ${a.provider === "ollama" ? "now" : "later"}"><span class="n">AI</span><div><h3>Local AI</h3>
+  main.innerHTML = `<h2>Settings</h2>${libraryForm(g)}${transcriptionForm(g, w)}${providerForm(a)}<div class="step ${a.provider === "ollama" ? "now" : "later"}"><span class="n">AI</span><div><h3>Local AI</h3>
     <p class="mute">Used when the provider is Local: ${esc(s.ollamaModel)} running on this computer through Ollama. Transcripts never leave it.</p>
     <p>${s.ready ? `<span class="badge st-done">Ready</span>` : `<span class="badge st-prepare">${esc(s.running ? "Setting up…" : s.reason)}</span>`}
 </p>
@@ -326,6 +357,7 @@ async function settings(setup) {
     ${s.log.length ? `<pre class="log">${esc(s.log.join("\n"))}</pre>` : ""}${s.error ? `<p class="err">${esc(s.error)}</p>` : ""}</div></div>`;
   wireProvider(a);
   wireLibrary();
+  wireTranscription();
   document.getElementById("ai-on").onclick = () => settings(true);
   if (s.running) { clearTimeout(polling); polling = setTimeout(() => settings(), 1000); }
 }

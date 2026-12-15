@@ -40,7 +40,7 @@ wins over a saved key, and `PODCASTIFICATOR_AI` (`ollama`, `anthropic`, `openai`
 provider the transcripts the AI features read are sent to it. Claude defaults to `claude-opus-5-5`; an
 OpenAI-compatible server works through **Base URL**.
 
-The first `prepare` downloads the Whisper model (~500 MB for `small`). Everything runs on CPU.
+The first `prepare` downloads the Whisper model (~500 MB for `small`). Everything runs on CPU. Settings → Transcription picks the default model and language and removes downloaded models.
 
 Show formats live in `~/.config/podcastificator/formats` (`$PODCASTIFICATOR_FORMATS` to move them), which starts with a
 copy of the bundled ones. `podcastificator web` keeps episodes in the folder chosen under **Settings → Library**, by default

@@ -194,6 +194,35 @@ def test_settings_api_moves_the_episodes_folder(web, monkeypatch):
     assert code == 400 and "the command line" in err["error"] and not (tmp / "other").exists()
 
 
+def test_the_transcription_settings_api_saves_the_defaults_and_removes_a_model(web, monkeypatch):
+    from podcastificator import whispermodels
+    call, ws, tmp = web
+    monkeypatch.setenv("HF_HUB_CACHE", str(tmp / "hub"))
+    model = whispermodels.folder("medium") / "snapshots" / "a"
+    model.mkdir(parents=True)
+    (model / "model.bin").write_bytes(b"x" * 5000)
+
+    def put(body):
+        req = urllib.request.Request(ws_base(call) + "/api/settings", json.dumps(body).encode(), method="PUT")
+        try:
+            with urllib.request.urlopen(req) as r:
+                return r.status, json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            return e.code, json.loads(e.read())
+
+    assert call("/api/settings")[1]["transcription"] == {"model": "small", "language": "pt"}
+    code, g = put({"whisper_model": "base", "language": "auto"})
+    assert code == 200 and g["transcription"] == {"model": "base", "language": "auto"}
+    assert put({"whisper_model": "nope"})[0] == 400
+    # the New project form starts from the defaults
+    assert call("/api/projects")[1]["defaults"]["language"] == "auto"
+    code, w = call("/api/whisper-models")
+    assert code == 200 and {m["name"]: m["bytes"] for m in w["models"]}["medium"] == 5000
+    code, r = call("/api/whisper-models/remove", {"name": "medium"})
+    assert code == 200 and r["freed"] == 5000 and not whispermodels.folder("medium").exists()
+    assert call("/api/whisper-models/remove", {"name": "x"})[0] == 400
+
+
 def ws_base(call):
     """The test server's base URL, from the call closure."""
     return next(c.cell_contents for c in call.__closure__ if isinstance(c.cell_contents, str) and c.cell_contents.startswith("http"))

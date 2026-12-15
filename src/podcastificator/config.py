@@ -35,6 +35,20 @@ DEFAULTS: dict = {
               "lra_max": 10, "snr_min": 20,
               "fillers": ["hã", "ãh", "ã", "hum", "humm", "hmm", "eh", "ah", "uh", "éé", "ééé"]},
 }
+
+
+def defaults() -> dict:
+    """DEFAULTS with the app-wide transcription settings (Settings → Transcription) over them: the language and
+    the Whisper model a format that does not name its own uses."""
+    from . import settings   # settings.json lives beside the formats; imported here to keep config's import light
+    saved, d = settings.load(), copy.deepcopy(DEFAULTS)
+    if saved["language"]:
+        d["language"] = saved["language"]
+    if saved["whisper_model"]:
+        d["transcription"]["model"] = saved["whisper_model"]
+    return d
+
+
 FREE_FORM = {"speakers", "chains"}  # user-named keys inside these maps
 
 # ffmpeg encoder arguments per output format.
@@ -313,6 +327,6 @@ def load_format(name_or_path: str | Path) -> Format:
         known = ", ".join(f.stem for f in formats_dir().glob("*.yaml"))
         raise FileNotFoundError(f"format {name_or_path!r} not found (known: {known})")
     try:
-        return _build(p.resolve(), _merge(DEFAULTS, yaml.safe_load(p.read_text()), ""))
+        return _build(p.resolve(), _merge(defaults(), yaml.safe_load(p.read_text()), ""))
     except FormatError as e:
         raise FormatError(f"format {p.name}: {e}") from None

@@ -18,7 +18,7 @@ def test_a_missing_or_broken_file_reads_as_the_defaults():
 def test_save_merges_and_none_restores_the_default(tmp_path):
     settings.save({"episodes": str(tmp_path / "shows")})
     settings.save({"local_ai": "no"})
-    assert settings.load() == {"episodes": str(tmp_path / "shows"), "local_ai": "no"}
+    assert settings.load() == {**settings.DEFAULTS, "episodes": str(tmp_path / "shows"), "local_ai": "no"}
     settings.save({"episodes": None})
     assert settings.load()["episodes"] is None and "episodes" not in json.loads(settings.FILE.read_text())
 

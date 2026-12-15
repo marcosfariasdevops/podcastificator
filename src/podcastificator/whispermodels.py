@@ -1,0 +1,68 @@
+"""The Whisper models: what Settings offers, which ones are downloaded and how much space they take.
+
+faster-whisper downloads a model the first time it is used, from the Hugging Face hub into the hub's cache
+(HF_HUB_CACHE, else HF_HOME/hub, else $XDG_CACHE_HOME/huggingface/hub; in the Flatpak that is under the app's own
+cache folder). remove() deletes a model's folder there, so the next prepare downloads it again.
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+from pathlib import Path
+
+# name: (download size in MB, how it runs on a CPU). The sizes are the faster-whisper repositories' (float16).
+MODELS: dict[str, tuple[int, str]] = {
+    "tiny": (75, "fastest, rough on names and accents"),
+    "base": (145, "fast, fair"),
+    "small": (484, "moderate, good for clear speech"),
+    "medium": (1500, "slow, careful"),
+    "large-v3": (3100, "very slow on a CPU, the most accurate"),
+}
+REPO = "Systran/faster-whisper-"
+AUTO = "auto"   # the language setting that lets Whisper detect it
+
+
+def cache_dir() -> Path:
+    """The Hugging Face hub cache faster-whisper downloads into."""
+    if d := os.environ.get("HF_HUB_CACHE") or os.environ.get("HUGGINGFACE_HUB_CACHE"):
+        return Path(d)
+    if d := os.environ.get("HF_HOME"):
+        return Path(d) / "hub"
+    base = os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache"
+    return Path(base) / "huggingface" / "hub"
+
+
+def folder(name: str) -> Path:
+    """Where model `name` is cached. ValueError for a name that is not one of MODELS."""
+    if name not in MODELS:
+        raise ValueError(f"no Whisper model {name!r}: one of {', '.join(MODELS)}")
+    return cache_dir() / ("models--" + (REPO + name).replace("/", "--"))
+
+
+def _size(path: Path) -> int:
+    return sum(f.stat().st_size for f in path.rglob("*") if f.is_file() and not f.is_symlink())
+
+
+def downloaded(name: str) -> int | None:
+    """Bytes the model takes on disk, or None when it is not (completely) downloaded."""
+    d = folder(name)
+    if not any(d.glob("snapshots/*/model.bin")):
+        return None
+    return _size(d)
+
+
+def status() -> dict:
+    """Every model with its size, speed note and, when downloaded, its bytes on disk."""
+    return {"cache": str(cache_dir()),
+            "models": [{"name": n, "mb": mb, "speed": speed, "bytes": downloaded(n)} for n, (mb, speed) in MODELS.items()]}
+
+
+def remove(name: str) -> int:
+    """Delete the downloaded model; returns the bytes freed (0 when it was not there)."""
+    d = folder(name)
+    freed = _size(d) if d.is_dir() else 0
+    shutil.rmtree(d, ignore_errors=True)
+    from . import transcribe
+    transcribe._model.cache_clear()   # a model loaded in memory would otherwise keep serving
+    return freed

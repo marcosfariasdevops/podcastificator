@@ -18,6 +18,8 @@ import os
 import re
 from pathlib import Path
 
+from . import whispermodels
+
 CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "podcastificator"
 FILE = CONFIG / "settings.json"
 OLD_MARKER = CONFIG / "local-ai"   # before settings.json: "yes" or "no"
@@ -25,6 +27,8 @@ OLD_MARKER = CONFIG / "local-ai"   # before settings.json: "yes" or "no"
 DEFAULTS: dict = {
     "episodes": None,     # the episodes folder; None: default_episodes()
     "local_ai": None,     # the first run's answer to "use the local AI?": "yes", "no", or None (not asked yet)
+    "whisper_model": None,  # the Whisper model a format that names none uses; None: small
+    "language": None,       # the spoken language (Whisper code) a format that names none uses, or "auto"; None: pt
 }
 ENV = {"episodes": "PODCASTIFICATOR_EPISODES"}
 FOLDER_NAME = "Podcastificator"
@@ -47,7 +51,22 @@ def _answer(v) -> str | None:
     return v
 
 
-CHECKS = {"episodes": _folder, "local_ai": _answer}
+def _model(v) -> str | None:
+    if v is not None and v not in whispermodels.MODELS:
+        raise ValueError(f"whisper_model: {v!r} is not one of {', '.join(whispermodels.MODELS)} or null")
+    return v
+
+
+def _language(v) -> str | None:
+    """A Whisper language code (pt, en, haw...), "auto" to detect it, or None for the default."""
+    if v is None:
+        return None
+    if not isinstance(v, str) or not re.fullmatch(r"auto|[a-z]{2,3}", v.strip().lower()):
+        raise ValueError(f"language: {v!r} is not a language code (pt, en, es...), auto or null")
+    return v.strip().lower()
+
+
+CHECKS = {"episodes": _folder, "local_ai": _answer, "whisper_model": _model, "language": _language}
 
 
 def _read() -> dict:
