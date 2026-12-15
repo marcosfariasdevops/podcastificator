@@ -1,8 +1,9 @@
 """`podcastificator app`: the web UI in a GTK 4 + libadwaita window with WebKitGTK 6.0, as the Flatpak runs it.
 
 The window serves the projects on a free port of 127.0.0.1 while it is open. Closing it, Quit in the menu or Quit on
-the page all go through the page's quit, which asks first while a job runs, then stop the server and close the window. libadwaita follows the desktop's light or dark style and accent colour, and WebKitGTK hands the style
-to the page as prefers-color-scheme. Links that leave the local server open in the default browser; a download (an
+the page ask first while there are unsaved edits or a job runs, then stop the server and close the window. libadwaita
+follows the desktop's light or dark style and accent colour, and WebKitGTK hands the style to the page as
+prefers-color-scheme. Links that leave the local server open in the default browser; a download (an
 exported episode) asks where to save it through the file chooser portal.
 """
 from __future__ import annotations
@@ -18,6 +19,18 @@ from .webui import Workspace, server
 APP_ID = "io.github.marcosfariasdevops.Podcastificator"
 NEEDS = "the app window needs GTK 4, libadwaita and WebKitGTK 6.0 with PyGObject: run it as the Flatpak"
 STATE = "window.json"
+# Run in the page when the window closes: the editor's unsaved-changes question, then /api/quit, which answers 409
+# while a job runs. Returns "stopped", "kept" (the user said no) or "failed".
+ASK_QUIT = """
+if (typeof dirty === 'function' && dirty() && !confirm('Unsaved changes are lost on quit. Quit anyway?')) return 'kept';
+const go = force => fetch('/api/quit', { method: 'POST', body: JSON.stringify({ force }) });
+let r = await go(false);
+if (r.status === 409) {
+  if (!confirm(`Still running: ${(await r.json()).running.join(', ')}. Quitting stops it. Quit anyway?`)) return 'kept';
+  r = await go(true);
+}
+return r.ok ? 'stopped' : 'failed';
+"""
 DEFAULT_SIZE = (1280, 860)
 MIN_SIZE = (720, 480)
 
@@ -202,20 +215,24 @@ def _build(app, url, stopped, Adw, Gio, GLib, Gtk, WebKit):   # pragma: no cover
 
     view.get_network_session().connect("download-started", started)
 
+    forced = []
+
     def closing(win) -> bool:
-        if stopped.is_set():   # the server is down: close, keeping the unmaximized size
+        if stopped.is_set() or forced:   # the server is down, or would not stop: close, keeping the unmaximized size
             width, height = win.get_default_size()
             save_state(width, height, win.is_maximized())
             return False
 
-        def asked(view, result) -> None:   # the page asks while a job runs; its quit stops the server and watch() closes
+        def asked(view, result) -> None:   # "stopped": watch() closes the window; "kept": the user said no
             try:
-                view.evaluate_javascript_finish(result)
-            except GLib.Error:   # not our page (it failed to load): stop without asking
-                stopped.set()
+                answer = view.call_async_javascript_function_finish(result).to_string()
+            except GLib.Error:   # not our page (it failed to load)
+                answer = "failed"
+            if answer == "failed":   # close anyway; run() stops the server
+                forced.append(True)
                 win.close()
 
-        view.evaluate_javascript("void quit()", -1, None, None, None, asked)
+        view.call_async_javascript_function(ASK_QUIT, -1, None, None, None, None, asked)
         return True
 
     win.connect("close-request", closing)
