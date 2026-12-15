@@ -8,6 +8,9 @@ GET/PUT /api/settings (webui).
 The answer to "use the local AI?" (localai.first_run) used to live in its own marker file, local-ai; load() moves it
 into the file the first time it runs.
 
+ai_on turns the AI features off as a whole (and webui stops the app's own ollama serve); ai_features switches single
+ones off (AI_FEATURES), whatever the provider.
+
 The AI provider and its API keys stay in ai.yaml (aiprovider), which is readable only by the user.
 """
 
@@ -33,6 +36,8 @@ DEFAULTS: dict = {
     "ollama": None,       # the Ollama instance: None (the app's own), "system" (127.0.0.1:11434) or a http(s) URL
     "ollama_model": None,  # the Ollama model the AI features ask; None: contentorder.MODEL
     "ollama_pulled": None,  # {instance: [name:tag]}: what this app pulled into each instance, the only models Settings removes
+    "ai_on": True,          # the AI features as a whole; off also stops the app's own ollama serve
+    "ai_features": None,    # {feature: False} for each AI feature switched off (AI_FEATURES); None: all on
     "whisper_model": None,  # the Whisper model the New project form starts from; None: small
     "language": None,       # the spoken language (Whisper code) the New project form starts from, or "auto"; None: pt
 }
@@ -118,10 +123,27 @@ def _language(v) -> str | None:
     return v.strip().lower()
 
 
-def _switch(v) -> bool | None:
-    if v is not None and not isinstance(v, bool):
-        raise ValueError(f"notifications: {v!r} is not true or false")
-    return v
+def _flag(key: str):
+    def check(v) -> bool | None:
+        if v is not None and not isinstance(v, bool):
+            raise ValueError(f"{key}: {v!r} is not true or false")
+        return v
+    return check
+
+
+AI_FEATURES = {"order": "Order check", "retakes": "Retakes and production talk", "fitcuts": "Cuts to fit the length",
+               "eptext": "Episode text", "names": "Proper names"}
+
+
+def _features(v) -> dict | None:
+    """{feature: bool} for some or all of AI_FEATURES; what is not named stays on. Stored as the ones switched off."""
+    if v is None:
+        return None
+    if not isinstance(v, dict) or not all(isinstance(x, bool) for x in v.values()):
+        raise ValueError("ai_features: an object of feature to true or false")
+    if unknown := sorted(set(v) - set(AI_FEATURES)):
+        raise ValueError(f"ai_features: unknown feature {unknown[0]!r}: one of {', '.join(AI_FEATURES)}")
+    return {k: False for k in AI_FEATURES if v.get(k) is False} or None
 
 
 APPEARANCES = ("system", "light", "dark")
@@ -133,9 +155,26 @@ def _appearance(v) -> str | None:
     return None if v == "system" else v   # system is the default, so it is not stored
 
 
-CHECKS = {"episodes": _folder, "local_ai": _answer, "appearance": _appearance, "notifications": _switch,
+CHECKS = {"episodes": _folder, "local_ai": _answer, "appearance": _appearance, "notifications": _flag("notifications"),
+          "ai_on": _flag("ai_on"), "ai_features": _features,
           "ollama": _instance, "ollama_model": _ollama_model, "ollama_pulled": _pulled, "whisper_model": _model,
           "language": _language}
+
+
+def ai_enabled(feature: str | None = None) -> bool:
+    """False when the AI is off as a whole or, with a feature of AI_FEATURES, when that one is. The switches are about
+    the feature, so they hold for every provider (Ollama, Claude, OpenAI)."""
+    data = load()
+    return data["ai_on"] is not False and (feature is None or (data["ai_features"] or {}).get(feature) is not False)
+
+
+def ai_refusal(feature: str) -> str | None:
+    """Why the AI feature may not run (it or the whole AI is off in Settings), None when it may."""
+    if not ai_enabled():
+        return "the AI is off: turn it on under Settings, Local AI"
+    if not ai_enabled(feature):
+        return f"the AI feature {AI_FEATURES[feature]!r} is off: turn it on under Settings, Local AI"
+    return None
 
 
 def appearance() -> str:

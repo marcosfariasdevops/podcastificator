@@ -146,6 +146,8 @@ def ensure_own(log=print) -> None:
 def ensure(log=print) -> str | None:
     """Why the AI provider cannot answer, after starting Ollama when it is the provider and is installed but not
     running; None when ready. A cloud provider needs no start."""
+    if not settings.ai_enabled():
+        return "the AI is off in Settings"   # the app's own ollama serve is not started
     reason = contentorder.llm_unavailable()
     if startable(reason):
         serve(log)

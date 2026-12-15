@@ -22,7 +22,7 @@ from pathlib import Path
 
 import yaml
 
-from . import audio, autocut, autoorder, check, contentorder, editdoc, fix, render
+from . import audio, autocut, autoorder, check, contentorder, editdoc, fix, render, settings
 from .clips import Clip, clip_key, discover, duplicates
 from .config import CODECS, Format, load_format, safe_join
 from .editdoc import mmss
@@ -197,6 +197,8 @@ class Episode:
     def check_order(self, ready: list, ask=None) -> list[str]:
         """Ask the local model to order the numbered clips; warn when it disagrees with the numbering. Its answer
         is kept in auto_order (offered under Sorting) and asked again only when a clip or transcript changes."""
+        if not settings.ai_enabled("order"):   # switched off in Settings: skipped, no note
+            return []
         items = [contentorder.Item(p.clip.id, p.clip.speaker, " ".join(w.text.strip() for w in p.words)) for p in ready]
         ids = [i.clip_id for i in items]
         key = hashlib.sha256(repr(items).encode()).hexdigest()[:16]

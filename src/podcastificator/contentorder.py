@@ -176,6 +176,8 @@ def llm(items: list[Item], movable: set[str], ask) -> list[str]:
 
 def propose(items: list[Item], movable: set[str], ask=None) -> Proposal:
     p = Proposal(orders={"heuristic": heuristic(items, movable)})
+    if ask is None and not settings.ai_enabled("order"):
+        return p   # the order check is switched off: no model order, and no "not available" note
     reason = llm_unavailable() if ask is None else None
     if reason:
         p.unavailable["llm"] = reason
