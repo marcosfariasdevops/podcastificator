@@ -19,7 +19,7 @@ import time
 import urllib.request
 from pathlib import Path
 
-from . import contentorder
+from . import aiprovider, contentorder
 
 MARKER = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "podcastificator" / "local-ai"
 FLATPAK = bool(os.environ.get("FLATPAK_ID"))
@@ -114,7 +114,8 @@ def serve(log=print) -> None:
 
 
 def ensure(log=print) -> str | None:
-    """Why the local AI cannot run, after starting Ollama when it is installed but not running; None when ready."""
+    """Why the AI provider cannot answer, after starting Ollama when it is the provider and is installed but not
+    running; None when ready. A cloud provider needs no start."""
     reason = contentorder.llm_unavailable()
     if startable(reason):
         serve(log)
@@ -205,8 +206,9 @@ JOB: dict = {"running": False, "log": [], "error": ""}   # the one web-started s
 
 
 def status() -> dict:
-    reason = contentorder.llm_unavailable()
-    return {"model": contentorder.MODEL, "answer": MARKER.read_text().strip() if MARKER.exists() else None,
+    """The local AI's setup, whichever provider the AI features use."""
+    reason = contentorder.llm_unavailable() if aiprovider.provider() == "ollama" else contentorder.ollama_unavailable()
+    return {"model": contentorder.model_label(), "ollamaModel": contentorder.MODEL, "answer": MARKER.read_text().strip() if MARKER.exists() else None,
             "ready": reason is None, "reason": reason, **JOB, "log": list(JOB["log"])}
 
 

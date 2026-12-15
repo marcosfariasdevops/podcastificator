@@ -242,18 +242,62 @@ function openProject() {
   dlg.showModal();
 }
 
+// AI provider: which model the AI features ask. The keys never come back from the server, only whether one is saved.
+function providerForm(a) {
+  const c = a.cloud[a.provider], cloud = !!c;
+  const keyHint = !cloud ? "" : c.env ? `From ${esc(c.envName)} in the environment.` : c.saved ? "A key is saved. Leave empty to keep it." : `Or set ${esc(c.envName)} in the environment.`;
+  return `<div class="step now"><span class="n">AI</span><div><h3>AI provider</h3>
+    <p class="mute">Which model the AI features ask: the order check, retakes, cuts to fit, episode text and names.</p>
+    <div class="form"><label for="ai-p">Provider</label><select id="ai-p">${Object.entries(a.providers).map(([k, v]) =>
+      `<option value="${k}" ${k === a.provider ? "selected" : ""}>${esc(v)}</option>`).join("")}</select>
+    ${cloud ? `<p class="warn-note">The transcripts the AI features read are sent to ${esc(a.providers[a.provider])}.</p>
+      <label for="ai-key">API key</label><input id="ai-key" type="password" autocomplete="off" placeholder="${c.saved || c.env ? "••••••••" : ""}">
+      <p class="hint">${keyHint}</p>
+      <label for="ai-m">Model</label><input id="ai-m" list="ai-models" value="${esc(c.model)}"><datalist id="ai-models"></datalist>
+      <p class="hint" id="ai-mh"><button class="quiet" id="ai-list" type="button">List the models this key can use</button></p>
+      ${a.provider === "openai" ? `<label for="ai-url">Base URL</label><input id="ai-url" value="${esc(a.baseUrl)}" placeholder="https://api.openai.com/v1">
+        <p class="hint">Only for an OpenAI-compatible server; leave empty for OpenAI.</p>` : ""}` : ""}
+    <p><button class="primary" id="ai-save" type="button">Save</button>
+    ${cloud ? (c.unavailable ? ` <span class="badge st-prepare">${esc(c.unavailable)}</span>` : ` <span class="badge st-done">Ready</span>`) : ""}</p>
+    <p class="err" id="ai-err"></p></div></div></div>`;
+}
+function wireProvider(a) {
+  const $ = id => document.getElementById(id);
+  $("ai-p").onchange = e => { a.provider = e.target.value; settings(); saveProvider(a, { provider: a.provider }); };
+  if ($("ai-list")) $("ai-list").onclick = async () => {
+    try {
+      await saveProvider(a, providerBody(a), true);
+      const r = await api(`/api/ai-provider/models?provider=${enc(a.provider)}`);
+      $("ai-models").innerHTML = r.models.map(m => `<option value="${esc(m)}">`).join("");
+      $("ai-mh").textContent = `${r.models.length} models: pick one in the Model field.`;
+    } catch (e) { $("ai-err").textContent = e.message; }
+  };
+  $("ai-save").onclick = () => saveProvider(a, providerBody(a));
+}
+function providerBody(a) {
+  const v = id => document.getElementById(id)?.value;
+  const body = { provider: a.provider, model: v("ai-m"), key: v("ai-key") || null };
+  if (a.provider === "openai") body.baseUrl = v("ai-url") ?? "";
+  return body;
+}
+async function saveProvider(a, body, quiet) {
+  try { await api("/api/ai-provider", { method: "POST", body: JSON.stringify(body) }); if (!quiet) settings(); }
+  catch (e) { document.getElementById("ai-err").textContent = e.message; if (quiet) throw e; }
+}
+
 async function settings(setup) {
   const main = document.getElementById("main");
-  let s;
-  try { s = await api("/api/local-ai", setup ? { method: "POST", body: "{}" } : undefined); }
+  let s, a;
+  try { [s, a] = await Promise.all([api("/api/local-ai", setup ? { method: "POST", body: "{}" } : undefined), api("/api/ai-provider")]); }
   catch (e) { return main.innerHTML = `<h2>Settings</h2><p class="err">${esc(e.message)}</p>`; }
   if (location.hash !== "#settings") return;
-  main.innerHTML = `<h2>Settings</h2><div class="step now"><span class="n">AI</span><div><h3>Local AI</h3>
-    <p class="mute">Orders clips by their content with ${esc(s.model)} running on this computer through Ollama. Transcripts never leave it.</p>
+  main.innerHTML = `<h2>Settings</h2>${providerForm(a)}<div class="step ${a.provider === "ollama" ? "now" : "later"}"><span class="n">AI</span><div><h3>Local AI</h3>
+    <p class="mute">Used when the provider is Local: ${esc(s.ollamaModel)} running on this computer through Ollama. Transcripts never leave it.</p>
     <p>${s.ready ? `<span class="badge st-done">Ready</span>` : `<span class="badge st-prepare">${esc(s.running ? "Setting up…" : s.reason)}</span>`}
 </p>
     <p><button class="primary" id="ai-on" ${s.running ? "disabled" : ""}>${s.ready ? "Run setup again" : "Set up local AI"}</button></p>
     ${s.log.length ? `<pre class="log">${esc(s.log.join("\n"))}</pre>` : ""}${s.error ? `<p class="err">${esc(s.error)}</p>` : ""}</div></div>`;
+  wireProvider(a);
   document.getElementById("ai-on").onclick = () => settings(true);
   if (s.running) { clearTimeout(polling); polling = setTimeout(() => settings(), 1000); }
 }

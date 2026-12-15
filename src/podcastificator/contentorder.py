@@ -1,9 +1,10 @@
 """Propose a play order from the clips' transcripts.
 
-A heuristic (greetings first, goodbyes last, speakers alternating) always runs. When a local Ollama server
-(`sudo dnf install ollama`, `ollama pull llama3.2:3b`) has the model, it also proposes an order.
-The transcripts go only to that server: podcastificator's own `ollama serve` on a free localhost port (see localai),
-or PODCASTIFICATOR_OLLAMA; PODCASTIFICATOR_LLM picks the model.
+A heuristic (greetings first, goodbyes last, speakers alternating) always runs. When the AI provider can answer, it
+also proposes an order. By default that is a local Ollama server (`sudo dnf install ollama`, `ollama pull
+llama3.2:3b`) and the transcripts go only to it: podcastificator's own `ollama serve` on a free localhost port (see
+localai), or PODCASTIFICATOR_OLLAMA; PODCASTIFICATOR_LLM picks the model. With a cloud provider chosen in Settings
+(see aiprovider), default_ask sends them to that API instead.
 Each Proposal says why a method could not run. Pure apart from the injectable `ask` seam.
 """
 
@@ -16,6 +17,8 @@ import unicodedata
 import urllib.request
 from dataclasses import dataclass, field
 
+from . import aiprovider
+from .aiprovider import Unavailable  # noqa: F401  (raised by every ask, local or cloud)
 from .autocut import norm
 
 MODEL = os.environ.get("PODCASTIFICATOR_LLM", "llama3.2:3b")
@@ -26,10 +29,6 @@ GOODBYE = [
     re.compile(p)
     for p in (r"\btchau\b", r"\bate (a proxima|mais|logo|amanha)\b", r"\bobrigad[oa]\b", r"\bum abraco\b", r"\bfui\b")
 ]
-
-
-class Unavailable(RuntimeError):
-    pass
 
 
 @dataclass(frozen=True)
@@ -87,7 +86,18 @@ def heuristic(items: list[Item], movable: set[str]) -> list[str]:
     return order
 
 
+def model_label() -> str:
+    """The model the AI features ask, for logs: the Ollama model, or the cloud provider's."""
+    return MODEL if aiprovider.provider() == "ollama" else aiprovider.model()
+
+
 def llm_unavailable() -> str | None:
+    """Why the provider chosen in Settings cannot answer, None when it can."""
+    return ollama_unavailable() if aiprovider.provider() == "ollama" else aiprovider.unavailable()
+
+
+def ollama_unavailable() -> str | None:
+    """Why the local Ollama model cannot answer, None when it can."""
     if OLLAMA is None:
         return "ollama not running (ollama serve)"
     try:
@@ -109,6 +119,11 @@ def _ollama_ask(prompt: str) -> str:
             return json.load(r)["message"]["content"]
     except (OSError, ValueError, KeyError) as e:
         raise Unavailable(f"llm: {e.__class__.__name__}") from e
+
+
+def default_ask(prompt: str) -> str:
+    """Ask the provider chosen in Settings: the local Ollama model, or a cloud API."""
+    return _ollama_ask(prompt) if aiprovider.provider() == "ollama" else aiprovider.ask(prompt)
 
 
 def llm(items: list[Item], movable: set[str], ask) -> list[str]:
@@ -143,7 +158,7 @@ def propose(items: list[Item], movable: set[str], ask=None) -> Proposal:
         p.unavailable["llm"] = reason
         return p
     try:
-        p.orders["llm"] = llm(items, movable, ask or _ollama_ask)
+        p.orders["llm"] = llm(items, movable, ask or default_ask)
     except Unavailable as e:
         p.unavailable["llm"] = str(e)
     return p

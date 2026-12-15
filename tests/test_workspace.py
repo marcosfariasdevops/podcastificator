@@ -224,3 +224,14 @@ def test_a_project_or_format_name_cannot_leave_its_folder(tmp_path):
     for bad in ("../formats/bom-dia-cuite", "/etc/passwd", ".hidden"):
         with pytest.raises(ValueError):
             ws.create("x", bad)
+
+
+def test_settings_save_the_ai_provider_without_sending_the_key_back(web):
+    call, ws, tmp = web
+    body = {"provider": "anthropic", "model": "claude-opus-5-5", "key": "sk-ant-secret"}
+    code, s = call("/api/ai-provider", body, {"Content-Type": "application/json"})
+    assert code == 200 and s["provider"] == "anthropic" and s["cloud"]["anthropic"]["saved"]
+    code, s = call("/api/ai-provider")
+    assert code == 200 and b"sk-ant-secret" not in json.dumps(s).encode()
+    assert call("/api/ai-provider", {"provider": "gemini"})[0] == 400
+    assert call("/api/ai-provider/models?provider=ollama")[0] == 400

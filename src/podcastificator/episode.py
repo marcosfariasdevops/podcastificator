@@ -206,7 +206,7 @@ class Episode:
             if ask is None and contentorder.llm_unavailable():
                 return []
             try:
-                got = contentorder.llm(items, set(ids), ask or contentorder._ollama_ask)
+                got = contentorder.llm(items, set(ids), ask or contentorder.default_ask)
             except contentorder.Unavailable as e:
                 return [f"numbering not checked by the local model: {e}"]
             auto.orders["llm"] = got

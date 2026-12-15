@@ -31,11 +31,11 @@ from dataclasses import dataclass, field
 from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import quote, unquote
+from urllib.parse import parse_qs, quote, unquote
 
 import yaml
 
-from . import aiassist, audio, autocut, autoorder, config, contentorder, editdoc, localai, split, waveform
+from . import aiassist, aiprovider, audio, autocut, autoorder, config, contentorder, editdoc, localai, split, waveform
 from .clips import AUDIO_EXT, clip_key
 from .episode import Episode, cut_list, read_score, renders
 from .config import EditSettings, Format, load_format
@@ -351,12 +351,12 @@ class Editor:
         return self._start("check", work)
 
     def _ai(self, kind, work, ask=None) -> dict:
-        """Start work(log, ask) as the one job, on the local model unless `ask` is given; the job fails with how
-        to set it up when the local AI is not available."""
+        """Start work(log, ask) as the one job, on the provider chosen in Settings unless `ask` is given; the job
+        fails with how to set it up when that provider is not available."""
         def run(log):
             if ask is None and (reason := localai.ensure(log)):
-                raise ValueError(f"local AI not available: {reason}. Set it up under Settings on the projects page")
-            return work(log, ask or contentorder._ollama_ask)
+                raise ValueError(f"AI not available: {reason}. Set it up under Settings on the projects page")
+            return work(log, ask or contentorder.default_ask)
         return self._start(kind, run)
 
     def retakes(self, sel: Selection, ask=None) -> dict:
@@ -369,7 +369,7 @@ class Editor:
                     continue
                 words = self.sources[cid].words
                 keep = set(range(len(words))) - sel.cut.get(cid, set())
-                log(f"{cid}: asking {contentorder.MODEL}")
+                log(f"{cid}: asking {contentorder.model_label()}")
                 try:
                     cuts += aiassist.retakes(cid, words, keep, ask)
                 except contentorder.Unavailable as e:
@@ -385,7 +385,7 @@ class Editor:
         def work(log, ask):
             found, notes = [], []
             for cid, src in self.sources.items():
-                log(f"{cid}: asking {contentorder.MODEL}")
+                log(f"{cid}: asking {contentorder.model_label()}")
                 try:
                     found += aiassist.names(" ".join(w.text.strip() for w in src.words), ask)
                 except contentorder.Unavailable as e:
@@ -420,7 +420,7 @@ class Editor:
             raise ValueError("the edit already fits max_duration")
 
         def work(log, ask):
-            log(f"asking {contentorder.MODEL} for {over:.0f}s of cuts")
+            log(f"asking {contentorder.model_label()} for {over:.0f}s of cuts")
             clips = [(cid, self.sources[cid].words, set(range(len(self.sources[cid].words))) - sel.cut.get(cid, set()))
                      for cid in sel.order if cid not in sel.dropped]
             cuts, saved = aiassist.fit_cuts(clips, over, ask)
@@ -437,7 +437,7 @@ class Editor:
             raise ValueError("nothing kept to describe")
 
         def work(log, ask):
-            log(f"asking {contentorder.MODEL} for the episode text")
+            log(f"asking {contentorder.model_label()} for the episode text")
             md = aiassist.episode_text(self.title, text, ask)
             f = self.episode.notes_file
             f.parent.mkdir(exist_ok=True)
@@ -454,8 +454,8 @@ class Editor:
 
         def work(log):
             if ask is None and (reason := localai.ensure(log)):
-                raise ValueError(f"local AI not available: {reason}. Set it up under Settings on the projects page")
-            log(f"asking {contentorder.MODEL} for the order")
+                raise ValueError(f"AI not available: {reason}. Set it up under Settings on the projects page")
+            log(f"asking {contentorder.model_label()} for the order")
             store = ep.prepared(self.transcriber)
             notes = ep.check_order([store.get(c, build=False) for c in ep.clips()[0]], ask)
             self.auto = ep.auto_order
@@ -876,6 +876,13 @@ def _handler(editor: Editor | None = None, ws: Workspace | None = None):
                         return self._json(ws.projects())
                     if path == "/api/local-ai":
                         return self._json(localai.status())
+                    if path == "/api/ai-provider":
+                        return self._json(aiprovider.status())
+                    if path == "/api/ai-provider/models":
+                        try:
+                            return self._json(provider_models(parse_qs(self.path.partition("?")[2]).get("provider", [""])[0]))
+                        except ValueError as e:
+                            return self._json({"error": str(e)}, 400)
                     if m := re.fullmatch(r"/api/projects/([^/]+)", path):
                         return self._json(ws.summary(unquote(m[1])))
                     m = re.fullmatch(r"/p/([^/]+)(/.*)?", path)
@@ -950,6 +957,8 @@ def _handler(editor: Editor | None = None, ws: Workspace | None = None):
                 if ws is not None:
                     if path == "/api/local-ai":
                         return self._json(localai.start())
+                    if path == "/api/ai-provider":
+                        return self._json(save_provider(body))
                     if path == "/api/formats":
                         return self._json(ws.create_format(body))
                     if path == "/api/projects":
@@ -1005,6 +1014,25 @@ def _handler(editor: Editor | None = None, ws: Workspace | None = None):
                 self._json({"error": str(e)}, 404)
 
     return H
+
+
+def save_provider(body: dict) -> dict:
+    """Save the Settings page's AI provider form (see aiprovider.save): a key left empty keeps the saved one."""
+    p = str(body.get("provider") or "")
+    models = {p: body["model"]} if body.get("model") is not None else None
+    keys = {p: body["key"]} if body.get("key") else None
+    aiprovider.save(p, models, keys, body.get("baseUrl"))
+    return aiprovider.status()
+
+
+def provider_models(p: str) -> dict:
+    """The models a cloud provider's API lists for its key; ValueError (a 400) with the reason when it cannot."""
+    if p not in aiprovider.CLOUD:
+        raise ValueError(f"not a cloud AI provider: {p!r}")
+    try:
+        return {"models": aiprovider.models(p)}
+    except aiprovider.Unavailable as e:
+        raise ValueError(str(e).removeprefix("llm: ")) from e
 
 
 def running(editor: Editor | None, ws: Workspace | None) -> list[str]:
