@@ -35,8 +35,8 @@ from urllib.parse import parse_qs, quote, unquote
 
 import yaml
 
-from . import (aiassist, aiprovider, audio, autocut, autoorder, config, contentorder, editdoc, localai, notices, portal,
-               settings, split, waveform, whispermodels)
+from . import (aiassist, aiprovider, audio, autocut, autoorder, config, contentorder, editdoc, i18n, localai, notices,
+               portal, settings, split, waveform, whispermodels)
 from .clips import AUDIO_EXT, clip_key
 from .episode import Episode, cut_list, read_score, renders
 from .config import EditSettings, Format, load_format
@@ -943,6 +943,7 @@ def _handler(editor: Editor | None = None, ws: Workspace | None = None):
         def do_GET(self):
             if self._foreign():
                 return
+            i18n.use(self.headers.get("Accept-Language"))
             path, editor = self.path.split("?")[0], self._editor
             if path == "/sw.js":   # a browser that installed the old web app checks here for its service worker
                 return self._send(200, SW_GONE, "text/javascript", [("Cache-Control", "no-cache")])
@@ -1031,6 +1032,7 @@ def _handler(editor: Editor | None = None, ws: Workspace | None = None):
         def do_POST(self):
             if self._foreign():
                 return
+            i18n.use(self.headers.get("Accept-Language"))
             port = self.server.server_address[1]
             if self.headers.get("Origin") not in (None, f"http://localhost:{port}", f"http://127.0.0.1:{port}"):
                 return self._send(403, b"forbidden", "text/plain")   # a form or fetch from another site
@@ -1161,9 +1163,10 @@ def _under(path: Path, root: Path) -> bool:
     return path == root or root in path.parents
 
 
-def themed(page: bytes, appearance: str | None = None) -> bytes:
-    """page with the chosen colour scheme in it before the first paint: data-theme on <html> for light or dark, and
-    the theme-color meta of the scheme in use (both, by media query, for System, which the CSS follows itself)."""
+def themed(page: bytes, appearance: str | None = None, lang: str | None = None) -> bytes:
+    """page with the chosen colour scheme and language in it before the first paint: data-theme on <html> for light or
+    dark, and the theme-color meta of the scheme in use (both, by media query, for System, which the CSS follows
+    itself); then the catalogue of the language in use (i18n.inject)."""
     appearance = appearance or settings.appearance()
     if appearance in THEME_COLORS:
         attr, metas = f' data-theme="{appearance}"', f'<meta name="theme-color" content="{THEME_COLORS[appearance]}">'
@@ -1171,8 +1174,9 @@ def themed(page: bytes, appearance: str | None = None) -> bytes:
         attr = ""
         metas = "".join(f'<meta name="theme-color" content="{c}" media="(prefers-color-scheme: {n})">'
                         for n, c in THEME_COLORS.items())
-    return (page.replace(b'<html lang="pt-BR">', f'<html lang="pt-BR"{attr}>'.encode(), 1)
+    page = (page.replace(b'<html lang="pt-BR">', f'<html lang="pt-BR"{attr}>'.encode(), 1)
             .replace(b'<meta charset="utf-8">', b'<meta charset="utf-8">\n' + metas.encode(), 1))
+    return i18n.inject(page, lang)
 
 
 def settings_status(ws: Workspace) -> dict:

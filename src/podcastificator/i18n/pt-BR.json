@@ -1,0 +1,4 @@
+{
+  "err.language_ui": "language_ui: {value} não é um destes: {choices}",
+  "lang.title": "Idioma"
+}

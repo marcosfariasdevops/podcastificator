@@ -22,7 +22,7 @@ import re
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from . import whispermodels
+from . import i18n, whispermodels
 
 CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "podcastificator"
 FILE = CONFIG / "settings.json"
@@ -39,6 +39,7 @@ DEFAULTS: dict = {
     "ai_on": True,          # the AI features as a whole; off also stops the app's own ollama serve
     "ai_features": None,    # {feature: False} for each AI feature switched off (AI_FEATURES); None: all on
     "whisper_model": None,  # the Whisper model the New project form starts from; None: small
+    "language_ui": None,    # the interface language: "system" (None), "en" or "pt-BR" (i18n)
     "language": None,       # the spoken language (Whisper code) the New project form starts from, or "auto"; None: pt
 }
 ENV = {"episodes": "PODCASTIFICATOR_EPISODES", "ollama": "PODCASTIFICATOR_OLLAMA", "ollama_model": "PODCASTIFICATOR_LLM"}
@@ -155,7 +156,13 @@ def _appearance(v) -> str | None:
     return None if v == "system" else v   # system is the default, so it is not stored
 
 
-CHECKS = {"episodes": _folder, "local_ai": _answer, "appearance": _appearance, "notifications": _flag("notifications"),
+def _ui_language(v) -> str | None:
+    if v not in (None, *i18n.CHOICES):
+        raise i18n.Invalid("err.language_ui", value=repr(v), choices=", ".join(i18n.CHOICES))
+    return None if v == "system" else v   # system is the default, so it is not stored
+
+
+CHECKS = {"episodes": _folder, "local_ai": _answer, "appearance": _appearance, "language_ui": _ui_language, "notifications": _flag("notifications"),
           "ai_on": _flag("ai_on"), "ai_features": _features,
           "ollama": _instance, "ollama_model": _ollama_model, "ollama_pulled": _pulled, "whisper_model": _model,
           "language": _language}
