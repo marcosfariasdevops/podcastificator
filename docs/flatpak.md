@@ -27,8 +27,9 @@ It is not on Flathub yet. That needs screenshots in the metainfo.
   the audio itself, so the real one (~127 MB) is left out.
 - **Ollama:** not shipped. On yes to the local AI (first run or Settings), podcastificator downloads the official
   `ollama-linux-<arch>.tar.zst` (~1.7 GB) into `~/.var/app/io.github.marcosfariasdevops.Podcastificator/data/ollama`, unpacking as it streams,
-  keeps the models there, and runs its own `ollama serve` on a free port, as Alpaca does. An Ollama elsewhere can
-  be used instead: `flatpak override --user --env=PODCASTIFICATOR_OLLAMA=http://127.0.0.1:11434 io.github.marcosfariasdevops.Podcastificator`.
+  keeps the models there, and runs its own `ollama serve` on a free port, as Alpaca does. The system's Ollama or one
+  elsewhere is chosen under **Settings → Local AI → Ollama instance**, no environment variable needed (`PODCASTIFICATOR_OLLAMA`
+  still overrides it: `flatpak override --user --env=PODCASTIFICATOR_OLLAMA=http://127.0.0.1:11434 io.github.marcosfariasdevops.Podcastificator`).
 - **Whisper models** download into the sandbox's cache on the first `prepare`.
 
 ## Permissions

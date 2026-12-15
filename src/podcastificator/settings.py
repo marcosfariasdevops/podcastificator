@@ -17,6 +17,7 @@ import json
 import os
 import re
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from . import whispermodels
 
@@ -29,10 +30,15 @@ DEFAULTS: dict = {
     "appearance": None,   # "system" (None), "light" or "dark": the colour scheme of the window and the pages
     "notifications": True,   # notify (in the app window) when a job ends while the window is in the background
     "local_ai": None,     # the first run's answer to "use the local AI?": "yes", "no", or None (not asked yet)
+    "ollama": None,       # the Ollama instance: None (the app's own), "system" (127.0.0.1:11434) or a http(s) URL
+    "ollama_model": None,  # the Ollama model the AI features ask; None: contentorder.MODEL
+    "ollama_pulled": None,  # {instance: [name:tag]}: what this app pulled into each instance, the only models Settings removes
     "whisper_model": None,  # the Whisper model the New project form starts from; None: small
     "language": None,       # the spoken language (Whisper code) the New project form starts from, or "auto"; None: pt
 }
-ENV = {"episodes": "PODCASTIFICATOR_EPISODES"}
+ENV = {"episodes": "PODCASTIFICATOR_EPISODES", "ollama": "PODCASTIFICATOR_OLLAMA", "ollama_model": "PODCASTIFICATOR_LLM"}
+SYSTEM_OLLAMA = "http://127.0.0.1:11434"
+PRIVATE = ("ollama_pulled",)   # bookkeeping the app keeps itself: PUT /api/settings refuses it
 FOLDER_NAME = "Podcastificator"
 
 
@@ -51,6 +57,50 @@ def _answer(v) -> str | None:
     if v not in (None, "yes", "no"):
         raise ValueError(f"local_ai: {v!r} is not yes, no or null")
     return v
+
+
+def _instance(v) -> str | None:
+    """None or "own": the app's own Ollama (stored as None); "system"; or a http(s) URL without a trailing slash."""
+    if v in (None, "", "own"):
+        return None
+    if v == "system":
+        return v
+    bad = ValueError(f"ollama: {v!r} is not own, system or an http(s) URL of the form http://host:11434")
+    if not isinstance(v, str) or re.search(r"\s", v.strip()):
+        raise bad
+    try:
+        u = urlsplit(v.strip())
+        host, port = u.hostname, u.port
+    except ValueError:
+        raise bad from None
+    if u.scheme not in ("http", "https") or not host or u.username is not None or u.password is not None \
+            or u.path not in ("", "/") or u.query or u.fragment:
+        raise bad
+    return f"{u.scheme}://{u.netloc}"
+
+
+def _ollama_model(v) -> str | None:
+    if v is None or v == "":
+        return None
+    if not isinstance(v, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/:@-]*", v.strip()):
+        raise ValueError(f"ollama_model: {v!r} is not a model name such as llama3.2:3b")
+    return v.strip()
+
+
+def tag(name: str) -> str:
+    """name as Ollama lists it: name:tag, with :latest when no tag was given."""
+    return name if ":" in name else f"{name}:latest"
+
+
+def _pulled(v) -> dict | None:
+    """{instance: [name:tag, ...]}: the models this app pulled into each instance ("own:<models folder>", "system" or the URL)."""
+    if v is None or v == {}:
+        return None
+    if not isinstance(v, dict) or not all(isinstance(k, str) and k and isinstance(n, list)
+                                          and all(isinstance(x, str) and x for x in n) for k, n in v.items()):
+        raise ValueError("ollama_pulled: an object of instance to a list of model names")
+    out = {k: sorted({tag(x) for x in n}) for k, n in v.items() if n}
+    return out or None
 
 
 def _model(v) -> str | None:
@@ -84,7 +134,8 @@ def _appearance(v) -> str | None:
 
 
 CHECKS = {"episodes": _folder, "local_ai": _answer, "appearance": _appearance, "notifications": _switch,
-          "whisper_model": _model, "language": _language}
+          "ollama": _instance, "ollama_model": _ollama_model, "ollama_pulled": _pulled, "whisper_model": _model,
+          "language": _language}
 
 
 def appearance() -> str:

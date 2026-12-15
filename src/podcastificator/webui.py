@@ -938,6 +938,13 @@ def _handler(editor: Editor | None = None, ws: Workspace | None = None):
                         return self._json(ws.projects())
                     if path == "/api/local-ai":
                         return self._json(localai.status())
+                    if path == "/api/local-ai/models":
+                        try:
+                            return self._json({"models": localai.models()})
+                        except RuntimeError as e:
+                            return self._json({"error": str(e)}, 502)
+                    if path == "/api/local-ai/test":
+                        return self._json(localai.test())
                     if path == "/api/settings":
                         return self._json(settings_status(ws))
                     if path == "/api/whisper-models":
@@ -1025,6 +1032,14 @@ def _handler(editor: Editor | None = None, ws: Workspace | None = None):
                 if ws is not None:
                     if path == "/api/local-ai":
                         return self._json(localai.start())
+                    if path == "/api/local-ai/pull":
+                        return self._json(localai.start_pull(str(body.get("model") or "")))
+                    if path == "/api/local-ai/delete":
+                        try:
+                            localai.remove_model(str(body.get("model") or ""))
+                            return self._json({"models": localai.models()})
+                        except RuntimeError as e:
+                            return self._json({"error": str(e)}, 502)
                     if path == "/api/settings":
                         if self.command != "PUT":
                             return self._json({"error": "method not allowed"}, 405)
@@ -1149,6 +1164,8 @@ def settings_status(ws: Workspace) -> dict:
 
 def save_settings(ws: Workspace, body: dict) -> dict:
     """PUT /api/settings: check the change, move the workspace when the episodes folder changes, then save it."""
+    if private := [k for k in settings.PRIVATE if isinstance(body, dict) and k in body]:
+        raise ValueError(f"{private[0]} is kept by the app, not set here")
     change = settings.check(body)
     if "episodes" in change:
         ws.move(Path(change["episodes"]) if change["episodes"] else settings.default_episodes())
