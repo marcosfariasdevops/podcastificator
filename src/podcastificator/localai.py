@@ -1,6 +1,6 @@
 """First run: ask once whether to set up the local AI (Ollama + contentorder.MODEL) and install it on yes.
 
-The answer is kept in ~/.config/podcastificator/local-ai. The web UI's Settings view runs the setup again (start()).
+The answer is kept in settings.json (settings.local_ai). The web UI's Settings view runs the setup again (start()).
 In the Flatpak, Ollama is the official release, downloaded into the app's data folder (fetch()), as Alpaca does.
 """
 
@@ -19,9 +19,8 @@ import time
 import urllib.request
 from pathlib import Path
 
-from . import aiprovider, contentorder
+from . import aiprovider, contentorder, settings
 
-MARKER = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "podcastificator" / "local-ai"
 FLATPAK = bool(os.environ.get("FLATPAK_ID"))
 # Where fetch() puts Ollama: the Flatpak's own data folder (~/.var/app/<id>/data/ollama).
 OWN = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "ollama"
@@ -30,7 +29,7 @@ RELEASE = "https://github.com/ollama/ollama/releases/latest/download/ollama-linu
 
 def first_run(confirm, log=print, run=subprocess.run) -> None:
     """Ask on an interactive first run; on yes install Ollama, start it and pull the model."""
-    if MARKER.exists() or not sys.stdin.isatty():
+    if settings.get("local_ai") or not sys.stdin.isatty():
         return
     if not confirm(f"Use the local AI features? This installs Ollama and the {contentorder.MODEL} model (~2 GB)."):
         _save("no")
@@ -198,8 +197,7 @@ def install(log=print, run=subprocess.run) -> None:
 
 
 def _save(answer: str) -> None:
-    MARKER.parent.mkdir(parents=True, exist_ok=True)
-    MARKER.write_text(answer + "\n")
+    settings.save({"local_ai": answer})
 
 
 JOB: dict = {"running": False, "log": [], "error": ""}   # the one web-started setup
@@ -208,7 +206,7 @@ JOB: dict = {"running": False, "log": [], "error": ""}   # the one web-started s
 def status() -> dict:
     """The local AI's setup, whichever provider the AI features use."""
     reason = contentorder.llm_unavailable() if aiprovider.provider() == "ollama" else contentorder.ollama_unavailable()
-    return {"model": contentorder.model_label(), "ollamaModel": contentorder.MODEL, "answer": MARKER.read_text().strip() if MARKER.exists() else None,
+    return {"model": contentorder.model_label(), "ollamaModel": contentorder.MODEL, "answer": settings.get("local_ai"),
             "ready": reason is None, "reason": reason, **JOB, "log": list(JOB["log"])}
 
 

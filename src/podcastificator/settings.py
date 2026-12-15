@@ -1,0 +1,139 @@
+"""App-wide settings: one JSON file in the XDG config folder, beside formats/ and ai.yaml.
+
+Every key has a default, so a missing or partial file reads as the defaults. An environment variable named in ENV
+wins over the saved value. save() checks a change the way formats are checked: an unknown key or a bad value raises
+ValueError with a message, and nothing is written. The Settings page reads and writes the file through
+GET/PUT /api/settings (webui).
+
+The answer to "use the local AI?" (localai.first_run) used to live in its own marker file, local-ai; load() moves it
+into the file the first time it runs.
+
+The AI provider and its API keys stay in ai.yaml (aiprovider), which is readable only by the user.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+from pathlib import Path
+
+CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "podcastificator"
+FILE = CONFIG / "settings.json"
+OLD_MARKER = CONFIG / "local-ai"   # before settings.json: "yes" or "no"
+
+DEFAULTS: dict = {
+    "episodes": None,     # the episodes folder; None: default_episodes()
+    "local_ai": None,     # the first run's answer to "use the local AI?": "yes", "no", or None (not asked yet)
+}
+ENV = {"episodes": "PODCASTIFICATOR_EPISODES"}
+FOLDER_NAME = "Podcastificator"
+
+
+def _folder(v) -> str | None:
+    if v is None:
+        return None
+    if not isinstance(v, str) or not v.strip():
+        raise ValueError("episodes: a folder path, or null for the default")
+    p = Path(v.strip()).expanduser()
+    if not p.is_absolute():
+        raise ValueError(f"episodes: {v!r} is not an absolute path")
+    return str(p)
+
+
+def _answer(v) -> str | None:
+    if v not in (None, "yes", "no"):
+        raise ValueError(f"local_ai: {v!r} is not yes, no or null")
+    return v
+
+
+CHECKS = {"episodes": _folder, "local_ai": _answer}
+
+
+def _read() -> dict:
+    try:
+        data = json.loads(FILE.read_text())
+    except (OSError, ValueError):
+        return {}
+    return {k: v for k, v in data.items() if k in DEFAULTS} if isinstance(data, dict) else {}
+
+
+def _write(data: dict) -> None:
+    FILE.parent.mkdir(parents=True, exist_ok=True)
+    tmp = FILE.with_name(FILE.name + ".tmp")
+    tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+    tmp.replace(FILE)   # a reader never sees half a file
+
+
+def load() -> dict:
+    """The saved settings over DEFAULTS, without the environment overrides (see get). Moves the old local-ai marker
+    into the file."""
+    data = _read()
+    if OLD_MARKER.is_file():
+        if data.get("local_ai") is None and (old := OLD_MARKER.read_text().strip()) in ("yes", "no"):
+            data["local_ai"] = old
+            _write(data)
+        OLD_MARKER.unlink(missing_ok=True)
+    return {**DEFAULTS, **data}
+
+
+def get(key: str):
+    """One setting: its environment variable when set, else the saved value, else the default."""
+    if (var := ENV.get(key)) and os.environ.get(var):
+        return os.environ[var]
+    return load()[key]
+
+
+def overridden(key: str) -> str | None:
+    """The environment variable that sets key now, if one does."""
+    var = ENV.get(key)
+    return var if var and os.environ.get(var) else None
+
+
+def check(change: dict) -> dict:
+    """change with every value normalised; ValueError for an unknown key or a bad value."""
+    if not isinstance(change, dict):
+        raise ValueError("settings: a JSON object of keys to change")
+    unknown = sorted(set(change) - set(DEFAULTS))
+    if unknown:
+        raise ValueError(f"unknown setting {unknown[0]!r}: one of {', '.join(DEFAULTS)}")
+    return {k: CHECKS[k](v) for k, v in change.items()}
+
+
+def save(change: dict) -> dict:
+    """Merge change (checked first) into the file; a key set to None goes back to its default. Returns load()."""
+    change = check(change)
+    data = {k: v for k, v in {**load(), **change}.items() if v is not None}
+    _write(data)
+    return load()
+
+
+def music_dir() -> Path:
+    """The user's Music folder (XDG_MUSIC_DIR from user-dirs.dirs, which the Flatpak also sees), else ~/Music."""
+    if d := os.environ.get("XDG_MUSIC_DIR"):
+        return Path(d)
+    home = Path.home()
+    for base in (os.environ.get("XDG_CONFIG_HOME"), os.environ.get("HOST_XDG_CONFIG_HOME"), home / ".config"):
+        try:
+            text = (Path(base) / "user-dirs.dirs").read_text() if base else ""
+        except OSError:
+            continue
+        if m := re.search(r'^XDG_MUSIC_DIR="(.+)"\s*$', text, re.M):
+            p = Path(m[1].replace("$HOME", str(home)))
+            if p != home:   # "$HOME/" means the folder is turned off
+                return p
+    return home / "Music"
+
+
+def default_episodes() -> Path:
+    """Where episodes go when nothing is chosen: ./episodes in a checkout, else Music/Podcastificator. In the
+    Flatpak the app may write only there (--filesystem=xdg-music/Podcastificator:create) and in folders the user
+    picks through the portal."""
+    here = Path.cwd() / "episodes"
+    return here if here.is_dir() and not os.environ.get("FLATPAK_ID") else music_dir() / FOLDER_NAME
+
+
+def episodes() -> Path:
+    """The episodes folder in use: PODCASTIFICATOR_EPISODES, else the saved one, else default_episodes()."""
+    v = get("episodes")
+    return Path(v).expanduser() if v else default_episodes()
