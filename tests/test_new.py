@@ -1,5 +1,6 @@
 import shutil
 import subprocess
+import zlib
 
 import pytest
 import yaml
@@ -14,10 +15,13 @@ from podcastificator.episode import Episode
 BDC = str(BUNDLED_FORMATS / "bom-dia-cuite.yaml")
 
 
-def ffmpeg(path, *meta):
+def ffmpeg(path, *meta, freq=None):
+    """A 0.2 s tone, its pitch taken from the name unless given, so files of different names hold different audio
+    (duplicates compares the decoded audio, not only the bytes)."""
     codec = {"m4a": "aac", "mp3": "libmp3lame", "wav": "pcm_s16le"}[path.suffix[1:]]
-    cmd = ["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "anullsrc=r=16000:cl=mono", "-t", "0.2",
-           "-c:a", codec, *meta, "-metadata", f"title={path.stem}", str(path)]  # distinct bytes per name
+    freq = freq or 200 + zlib.crc32(path.name.encode()) % 3000
+    cmd = ["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"sine=frequency={freq}:sample_rate=16000", "-t", "0.2",
+           "-c:a", codec, *meta, "-metadata", f"title={path.stem}", str(path)]
     subprocess.run(cmd, check=True)
 
 
@@ -25,8 +29,8 @@ def m4a(path, ts):
     ffmpeg(path, "-metadata", f"creation_time={ts}", "-metadata:s:a:0", "handler_name=Core Media Audio")
 
 
-def mp3(path):
-    ffmpeg(path, "-map_metadata", "-1")
+def mp3(path, freq=None):
+    ffmpeg(path, "-map_metadata", "-1", freq=freq)
 
 
 def test_new_renames_copies_by_creation_time_and_alternation(tmp_path):
@@ -167,6 +171,20 @@ def test_discover_warns_when_raw_holds_the_same_file_twice(tmp_path):
     clips, warnings = discover(raw, load_format(BDC))
     assert [c.id for c in clips] == ["004", "006"]
     assert "006_Guest.mp3 is the same file as 004_Guest.mp3; delete one" in warnings
+
+
+def test_discover_warns_when_raw_holds_the_same_audio_in_bytes_that_differ(tmp_path):
+    """A voice message sent twice can come back re-muxed: same stream, a few container bytes changed."""
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    mp3(raw / "004_Guest.mp3")
+    subprocess.run(["ffmpeg", "-v", "error", "-i", str(raw / "004_Guest.mp3"), "-c", "copy", "-metadata",
+                    "comment=sent again", str(raw / "006_Guest.mp3")], check=True)
+    assert (raw / "004_Guest.mp3").read_bytes() != (raw / "006_Guest.mp3").read_bytes()
+    mp3(raw / "008_Guest.mp3", freq=660)
+    clips, warnings = discover(raw, load_format(BDC))
+    assert "006_Guest.mp3 is the same file as 004_Guest.mp3; delete one" in warnings
+    assert not any("008_Guest.mp3" in w for w in warnings)
 
 
 def test_add_audio_keeps_numbered_clips_and_gives_new_files_the_next_numbers(tmp_path):

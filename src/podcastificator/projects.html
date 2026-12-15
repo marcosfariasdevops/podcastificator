@@ -270,7 +270,7 @@ function view(p) {
     ${step(0, "Add audio", `<div class="drop" id="drop" tabindex="0" role="button">${uploading ? esc(uploading)
         : "Drop audio files here or click to choose. They are numbered in play order as they come in."}</div>
       ${p.clips.length ? `<ul class="files">${p.clips.map(c => `<li><b>${esc(c.id)}</b>${esc(c.speaker)}<span>${esc(c.file)}</span></li>`).join("")}</ul>` : ""}
-      ${warnings.length ? `<ul class="warn">${warnings.map(w => `<li>${esc(w)}</li>`).join("")}</ul>` : ""}${error ? `<p class="err">${esc(error)}</p>` : ""}`)}
+      ${(ws => ws.length ? `<ul class="warn">${ws.map(w => `<li>${esc(w)}</li>`).join("")}</ul>` : "")([...new Set([...warnings, ...(p.warnings || [])])])}${error ? `<p class="err">${esc(error)}</p>` : ""}`)}
     ${step(1, "Prepare", `<p class="mute">Clean up the audio, transcribe it and suggest cuts. Only new or changed clips are redone.</p>
       <button class="primary" data-run="prepare" ${!p.clips.length || running ? "disabled" : ""}>${at > 1 ? "Prepare again" : "Prepare"}</button>
       ${p.outdated ? `<p class="warn-note">The format changed since some clips were prepared. You can edit them as they are, or prepare again to redo them.</p>` : ""}${jobOut("prepare")}`)}

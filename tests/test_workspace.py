@@ -224,3 +224,17 @@ def test_a_project_or_format_name_cannot_leave_its_folder(tmp_path):
     for bad in ("../formats/bom-dia-cuite", "/etc/passwd", ".hidden"):
         with pytest.raises(ValueError):
             ws.create("x", bad)
+
+
+def test_project_page_reports_the_same_recording_twice_in_raw(web):
+    """raw/ can come to hold a clip twice (copied there by hand, an older upload): the project page says so
+    before prepare, not only after."""
+    call, ws, tmp = web
+    name = call("/api/projects", {"title": "Dup", "format": "bom-dia-cuite", "date": "2026-11-06"})[1]["name"]
+    raw = tmp / "episodes" / name / "raw"
+    raw.mkdir(exist_ok=True)
+    tone(raw / "001_Host.wav", 300)
+    tone(raw / "002_Guest.wav", 400)
+    tone(raw / "003_Host.wav", 300)
+    p = call(f"/api/projects/{name}")[1]
+    assert "003_Host.wav is the same file as 001_Host.wav; delete one" in p["warnings"]
