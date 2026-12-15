@@ -312,6 +312,69 @@ function wireLibrary() {
   if ($("lib-default")) $("lib-default").onclick = () => put(null);
 }
 
+// Local AI: which Ollama (the app's own, the system's, or a URL) and which of its models the AI features ask.
+function ollamaForm(s, g) {
+  const inst = s.instance === "own" || s.instance === "system" ? s.instance : "url";
+  const url = inst === "url" ? s.instance : "";
+  return `<div class="form"><label for="ol-i">Ollama instance</label>
+    <select id="ol-i" ${s.instanceEnv ? "disabled" : ""}>
+      <option value="own" ${inst === "own" ? "selected" : ""}>The app's own (started for you)</option>
+      <option value="system" ${inst === "system" ? "selected" : ""}>The system's Ollama (127.0.0.1:11434)</option>
+      <option value="url" ${inst === "url" ? "selected" : ""}>Another URL</option></select>
+    <input id="ol-url" placeholder="http://host:11434" value="${esc(url)}" ${inst === "url" && !s.instanceEnv ? "" : "hidden"}>
+    ${s.instanceEnv ? `<p class="hint">Set by ${esc(s.instanceEnv)}: ${esc(s.url || "")}.</p>` : ""}
+    <p><button id="ol-save" type="button" ${s.instanceEnv ? "disabled" : ""}>Save instance</button>
+      <button class="quiet" id="ol-test" type="button">Test</button> <span class="hint" id="ol-res"></span></p>
+    <label for="ol-m">Model</label>
+    <input id="ol-m" list="ol-models" value="${esc(s.ollamaModel)}" ${s.modelEnv ? "disabled" : ""}>
+    <datalist id="ol-models"></datalist>
+    ${s.modelEnv ? `<p class="hint">Set by ${esc(s.modelEnv)}.</p>` : `<p><button id="ol-use" type="button">Use this model</button></p>`}
+    ${s.note ? `<p class="hint" id="ol-note">${esc(s.note)}</p>` : ""}
+    <div id="ol-list" class="hint">Loading the models…</div>
+    <label for="ol-pull">Pull a model</label>
+    <input id="ol-pull" placeholder="llama3.1:8b" autocomplete="off">
+    <p><button id="ol-pull-go" type="button" ${s.running ? "disabled" : ""}>Pull</button>
+      <span class="hint">Progress shows in the log below.</span></p>
+    <p class="err" id="ol-err"></p></div>`;
+}
+function wireOllama(s, g) {
+  const $ = id => document.getElementById(id);
+  const put = async change => {
+    try { await api("/api/settings", { method: "PUT", body: JSON.stringify(change) }); await settings(); }
+    catch (e) { $("ol-err").textContent = e.message; }
+  };
+  const choice = () => $("ol-i").value === "url" ? $("ol-url").value.trim() : $("ol-i").value;
+  $("ol-i").onchange = () => { $("ol-url").hidden = $("ol-i").value !== "url"; };
+  $("ol-save").onclick = () => put({ ollama: choice() });
+  $("ol-test").onclick = async () => {
+    $("ol-res").textContent = "Testing…";
+    try {
+      const r = await api("/api/local-ai/test?instance=" + enc(choice()));
+      $("ol-res").textContent = r.ok ? `Reachable: Ollama ${r.version} at ${r.url}` : r.error;
+    } catch (e) { $("ol-res").textContent = e.message; }
+  };
+  if ($("ol-use")) $("ol-use").onclick = () => put({ ollama_model: $("ol-m").value.trim() || null });
+  $("ol-pull-go").onclick = async () => {
+    const model = $("ol-pull").value.trim();
+    if (!model) return;
+    try { await api("/api/local-ai/pull", { method: "POST", body: JSON.stringify({ model }) }); await settings(); }
+    catch (e) { $("ol-err").textContent = e.message; }
+  };
+  const list = r => {
+    $("ol-models").innerHTML = r.models.map(m => `<option value="${esc(m.name)}">`).join("");
+    $("ol-list").innerHTML = r.models.length ? r.models.map(m => `<div>${esc(m.name)}, ${(m.size / 1e9).toFixed(1)} GB
+      ${m.name === s.ollamaModel ? "(in use)" : `<button class="quiet" data-use="${esc(m.name)}" type="button" ${s.modelEnv ? "disabled" : ""}>Use</button>`}
+      ${m.pulled && m.name !== s.ollamaModel ? `<button class="quiet" data-rm="${esc(m.name)}" type="button">Remove</button>` : ""}</div>`).join("")
+      : "This instance has no models yet.";
+    $("ol-list").querySelectorAll("[data-use]").forEach(b => b.onclick = () => put({ ollama_model: b.dataset.use }));
+    $("ol-list").querySelectorAll("[data-rm]").forEach(b => b.onclick = async () => {
+      try { list(await api("/api/local-ai/delete", { method: "POST", body: JSON.stringify({ model: b.dataset.rm }) })); }
+      catch (e) { $("ol-err").textContent = e.message; }
+    });
+  };
+  api("/api/local-ai/models").then(list, e => { $("ol-list").textContent = e.message; });
+}
+
 async function settings(setup) {
   const main = document.getElementById("main");
   let s, a, g;
@@ -319,13 +382,15 @@ async function settings(setup) {
   catch (e) { return main.innerHTML = `<h2>Settings</h2><p class="err">${esc(e.message)}</p>`; }
   if (location.hash !== "#settings") return;
   main.innerHTML = `<h2>Settings</h2>${libraryForm(g)}${providerForm(a)}<div class="step ${a.provider === "ollama" ? "now" : "later"}"><span class="n">AI</span><div><h3>Local AI</h3>
-    <p class="mute">Used when the provider is Local: ${esc(s.ollamaModel)} running on this computer through Ollama. Transcripts never leave it.</p>
+    <p class="mute">Used when the provider is Local: ${esc(s.ollamaModel)} through Ollama. With the app's own or the system's Ollama, transcripts never leave this computer.</p>
+    ${ollamaForm(s, g)}
     <p>${s.ready ? `<span class="badge st-done">Ready</span>` : `<span class="badge st-prepare">${esc(s.running ? "Setting up…" : s.reason)}</span>`}
 </p>
     <p><button class="primary" id="ai-on" ${s.running ? "disabled" : ""}>${s.ready ? "Run setup again" : "Set up local AI"}</button></p>
     ${s.log.length ? `<pre class="log">${esc(s.log.join("\n"))}</pre>` : ""}${s.error ? `<p class="err">${esc(s.error)}</p>` : ""}</div></div>`;
   wireProvider(a);
   wireLibrary();
+  wireOllama(s, g);
   document.getElementById("ai-on").onclick = () => settings(true);
   if (s.running) { clearTimeout(polling); polling = setTimeout(() => settings(), 1000); }
 }
