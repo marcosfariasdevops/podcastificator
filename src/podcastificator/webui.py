@@ -1069,7 +1069,7 @@ def _handler(editor: Editor | None = None, ws: Workspace | None = None):
                         try:
                             localai.remove_model(str(body.get("model") or ""))
                             return self._json({"models": localai.models()})
-                        except RuntimeError as e:
+                        except (RuntimeError, OSError) as e:
                             return self._json(i18n.error_body(e), 502)
                     if path == "/api/settings":
                         if self.command != "PUT":

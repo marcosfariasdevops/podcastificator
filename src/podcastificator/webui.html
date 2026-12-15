@@ -1169,6 +1169,10 @@ document.addEventListener('mouseup', () => {
   const p = paint; paint = null; setCut(p.cid, range(p.from, p.to), p.val);
 });
 document.addEventListener('input', e => { if (e.target.id === 'ep-text') S.episodeText = e.target.value; });
+function askQuit() {   // the editor's own question before a quit: unsaved edits, or a split dialog with work in it
+  const split = typeof SP !== 'undefined' && SP && !spDefault();
+  return !(dirty() || split) || confirm(t('editor.quit.unsaved'));
+}
 async function quit() {   // stops Ollama and podcastificator; asks first while a job still runs
   const go = force => fetch('/api/quit', { method:'POST', body:JSON.stringify({ force }) });
   let r = await go(false);
@@ -1185,7 +1189,7 @@ document.addEventListener('click', e => {
   const el = e.target.closest('button,.ts,a.spot'); if (!el) return;
   if (el.id === 'save') save();
   if (el.id === 'undo') undo();
-  if (el.id === 'quit' && (!dirty() || confirm(t('editor.quit.unsaved')))) quit();
+  if (el.id === 'quit' && askQuit()) quit();
   if (el.id === 'mdb') drawer('md');
   if (el.id === 'rdb') drawer('rd');
   if (el.id === 'rdx') drawer(null);

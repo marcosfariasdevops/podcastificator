@@ -35,8 +35,5 @@ msgstr "Salvar episódio"
 msgid "Saved {name}"
 msgstr "{name} salvo"
 
-msgid "Unsaved changes are lost on quit. Quit anyway?"
-msgstr "As alterações não salvas serão perdidas ao sair. Sair mesmo assim?"
-
 msgid "Still running: {jobs}. Quitting stops it. Quit anyway?"
 msgstr "Ainda em andamento: {jobs}. Sair interrompe a tarefa. Sair mesmo assim?"

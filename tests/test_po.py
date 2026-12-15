@@ -50,10 +50,10 @@ def test_parse_reads_continued_lines_and_skips_fuzzy_and_empty():
 def test_the_quit_script_asks_in_the_windows_language(monkeypatch):
     monkeypatch.setenv("LANGUAGE", "pt_BR")
     script = desktop.ask_quit()
-    assert json.dumps("As alterações não salvas serão perdidas ao sair. Sair mesmo assim?") in script
+    assert json.dumps("Ainda em andamento: {jobs}. Sair interrompe a tarefa. Sair mesmo assim?") in script
     assert ".replace('{jobs}', (await r.json()).running.join(', '))" in script
     monkeypatch.setenv("LANGUAGE", "en")
-    assert "Unsaved changes are lost on quit. Quit anyway?" in desktop.ask_quit()
+    assert "Still running: {jobs}. Quitting stops it. Quit anyway?" in desktop.ask_quit()
 
 
 def test_the_desktop_file_is_translated():

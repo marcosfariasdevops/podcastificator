@@ -535,6 +535,7 @@
   "settings.notify.on": "Notificar quando um trabalho terminar",
   "settings.notify.title": "Notificações",
   "settings.notify.web": "Mostrar neste navegador",
+  "settings.ollama.ai_off_first": "Ative a IA em Configurações primeiro",
   "settings.ollama.in_use": "(em uso)",
   "settings.ollama.instance": "Instância do Ollama",
   "settings.ollama.loading": "Carregando os modelos…",

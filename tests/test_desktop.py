@@ -1,6 +1,7 @@
 import socket
 import threading
 import urllib.request
+from pathlib import Path
 
 import pytest
 
@@ -83,3 +84,21 @@ def test_the_window_runs_in_the_main_thread_and_the_server_beside_it(tmp_path):
     threads = []
     desktop.run(tmp_path, window=lambda url, stopped: threads.append(threading.current_thread()))
     assert threads == [threading.main_thread()]
+
+
+def test_a_project_name_is_quoted_the_way_webkit_reports_it():
+    base = "http://127.0.0.1:1/"
+    name = "Ep (1) it's! *new*"
+    here = base + "p/Ep%20(1)%20it's!%20*new*/"   # encodeURIComponent leaves !'()* unescaped
+    assert desktop.episode_url(base, name, editor=True) == here
+    assert desktop.target(here, base, name, True) is None
+
+
+def test_the_quit_question_is_the_pages_askquit_for_the_window_too():
+    assert "askQuit()" in desktop.ask_quit()
+    assert "function askQuit(" in (Path(desktop.__file__).parent / "webui.html").read_text()   # the page defines it
+
+
+def test_every_appearance_has_a_colour_scheme_and_the_odd_ones_follow_the_system():
+    assert {desktop.color_scheme(a) for a in ("system", "light", "dark")} == set(desktop.SCHEMES.values())
+    assert desktop.color_scheme("sepia") == "DEFAULT"

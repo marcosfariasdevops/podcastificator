@@ -33,7 +33,7 @@ RELEASE = "https://github.com/ollama/ollama/releases/latest/download/ollama-linu
 
 def first_run(confirm, log=print, run=subprocess.run) -> None:
     """Ask on an interactive first run; on yes install Ollama, start it and pull the model."""
-    if settings.get("local_ai") or not sys.stdin.isatty():
+    if not settings.ai_enabled() or settings.get("local_ai") or not sys.stdin.isatty():
         return
     if not confirm(i18n.t("log.confirm_setup", model=contentorder.model())):
         _save("no")
@@ -114,8 +114,18 @@ def _free_port() -> int:
         return s.getsockname()[1]
 
 
+_SERVE = threading.Lock()
+
+
 def serve(log=print) -> None:
     """Start our own `ollama serve` and wait until it answers (not until the AI provider can: that may be a cloud one)."""
+    with _SERVE:   # two callers (a pull and a job) must not start two servers
+        if PROC is not None and PROC.poll() is None and contentorder.ollama_unavailable() != NOT_RUNNING:
+            return   # the other caller has just started it
+        _serve(log)
+
+
+def _serve(log) -> None:
     global PROC, OWN_FOLDER
     if not contentorder.own_instance():
         raise RuntimeError("serve() starts the app's own Ollama, and another instance is chosen")
@@ -334,7 +344,8 @@ OWN_FOLDER: str | None = None   # the models folder our running `ollama serve` w
 
 
 def own_folder() -> str:
-    """The models folder the app's own Ollama serves from: the running one's, else the one _env() would start it on."""
+    """The models folder the app's own Ollama serves from: the running one's, else the one _env() would start it on
+    (_models_env())."""
     if OWN_FOLDER and PROC is not None and PROC.poll() is None:
         return OWN_FOLDER
     return _folder(_models_env())

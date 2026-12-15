@@ -535,6 +535,7 @@
   "settings.notify.on": "Notify when a job ends",
   "settings.notify.title": "Notifications",
   "settings.notify.web": "Show them in this browser",
+  "settings.ollama.ai_off_first": "Turn the AI on in Settings first",
   "settings.ollama.in_use": "(in use)",
   "settings.ollama.instance": "Ollama instance",
   "settings.ollama.loading": "Loading the models…",

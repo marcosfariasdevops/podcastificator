@@ -191,7 +191,8 @@ def ai_refusal(feature: str) -> str | None:
 
 def appearance() -> str:
     """The colour scheme chosen: "system" (the default), "light" or "dark"."""
-    return load()["appearance"] or "system"
+    v = load()["appearance"]
+    return v if v in APPEARANCES else "system"   # a hand-edited value of another type is the default
 
 
 def _read() -> dict:

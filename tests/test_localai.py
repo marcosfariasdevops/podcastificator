@@ -1,5 +1,7 @@
 from podcastificator import localai, settings
 
+_REAL_SERVE = localai.serve   # before conftest's autouse fixture stubs it
+
 
 def _tty(monkeypatch, tmp_path, tty=True):
     monkeypatch.setattr(localai.sys.stdin, "isatty", lambda: tty, raising=False)
@@ -110,3 +112,42 @@ def test_in_the_flatpak_install_fetches_and_models_stay_in_the_sandbox(monkeypat
     localai.install(lambda m: None, run=lambda cmd, **kw: ran.append((cmd, kw["env"]["OLLAMA_MODELS"])))
     assert fetched == [1]
     assert ran == [([str(tmp_path / "ollama/bin/ollama"), "pull", localai.contentorder.MODEL], str(tmp_path / "ollama/models"))]
+
+
+def test_first_run_does_not_ask_while_the_ai_is_off(monkeypatch, tmp_path):
+    _tty(monkeypatch, tmp_path)
+    settings.save({"ai_on": False})
+    localai.first_run(lambda q: 1 / 0)
+    assert settings.get("local_ai") is None
+
+
+def test_two_callers_start_one_ollama_serve(monkeypatch):
+    import threading
+    import time
+    real_sleep = time.sleep
+    started = []
+
+    class Proc:
+        returncode = None
+
+        def poll(self):
+            return None
+
+    def popen(*a, **k):
+        started.append(1)
+        threading.Timer(0.05, up.append, [1]).start()   # answers a moment after it started
+        return Proc()
+
+    up = []
+    monkeypatch.setattr(localai.subprocess, "Popen", popen)
+    monkeypatch.setattr(localai, "PROC", None)
+    monkeypatch.setattr(localai, "binary", lambda: "/x/ollama")
+    monkeypatch.setattr(localai.time, "sleep", lambda s: real_sleep(0.05))
+    monkeypatch.setattr(localai.contentorder, "own_instance", lambda: True)
+    monkeypatch.setattr(localai.contentorder, "ollama_unavailable", lambda: None if up else localai.NOT_RUNNING)
+    monkeypatch.setattr(localai.contentorder, "OLLAMA", None)   # serve() sets these two; keep them out of later tests
+    monkeypatch.setattr(localai, "OWN_FOLDER", None)
+    ts = [threading.Thread(target=_REAL_SERVE, args=(lambda m: None,)) for _ in range(2)]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    assert started == [1]

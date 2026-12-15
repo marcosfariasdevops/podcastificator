@@ -235,6 +235,7 @@ function openProject() {
   const fill = name => {   // the base's values; no base: what the defaults would give
     const st = D.formats.find(f => f.name === name)?.settings || D.defaults;
     for (const [k, v] of Object.entries(st)) { const el = dlg.querySelector(`[name="${k}"]`);
+      if (el && k === "transcription.model" && v && ![...el.options].some(o => o.value === v)) el.add(new Option(v, v));   // a model outside the five
       if (el) el.value = k === "max_duration" ? (v ? +(v / 60).toFixed(2) : "") : v ?? ""; }
   };
   fill(base?.name ?? "");
@@ -494,7 +495,7 @@ function wireOllama(s) {
     $("ol-models").innerHTML = r.models.map(m => `<option value="${esc(m.name)}">`).join("");
     $("ol-list").innerHTML = r.models.length ? r.models.map(m => `<div>${esc(m.name)}, ${(m.size / 1e9).toFixed(1)} GB
       ${same(m.name, s.ollamaModel) ? esc(t("settings.ollama.in_use")) : `<button class="quiet" data-use="${esc(m.name)}" type="button" ${s.modelEnv ? "disabled" : ""}>${esc(t("settings.use"))}</button>`}
-      ${m.pulled && !same(m.name, s.ollamaModel) ? `<button class="quiet" data-rm="${esc(m.name)}" type="button">${esc(t("settings.remove"))}</button>` : ""}</div>`).join("")
+      ${m.pulled && !same(m.name, s.ollamaModel) ? `<button class="quiet" data-rm="${esc(m.name)}" type="button" ${s.aiOn ? "" : `disabled title="${esc(t("settings.ollama.ai_off_first"))}"`}>${esc(t("settings.remove"))}</button>` : ""}</div>`).join("")
       : esc(t("settings.ollama.no_models"));
     $("ol-list").querySelectorAll("[data-use]").forEach(b => b.onclick = () => put({ ollama_model: b.dataset.use }));
     $("ol-list").querySelectorAll("[data-rm]").forEach(b => b.onclick = async () => {
