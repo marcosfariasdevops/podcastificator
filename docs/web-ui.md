@@ -34,6 +34,22 @@ OpenAI API (see the README).
 
 **Settings → Local AI** also has a switch per AI feature (order check, retakes, cuts to fit, episode text, proper names), all on by default, and a **Use the AI features** switch for the whole AI. The switches are about the feature, so they hold for every provider (local, Claude, OpenAI). A feature that is off has no button in the episode page and its endpoint (`/api/order`, `/api/retakes`, `/api/fit-cuts`, `/api/episode-text`, `/api/names`) answers 403 with the reason; `prepare` skips the order check, with no "AI not available" note, and still orders by the heuristic. Turning the whole AI off also stops the app's own `ollama serve` and keeps it from starting (the system's Ollama or a URL is left alone, as are the cloud providers' keys); it is refused while a job runs. While the AI is off the Local AI setup and the model pull are refused (their buttons are greyed) rather than starting Ollama, and Sorting offers no "Content (local model)" order. They are the `ai_on` and `ai_features` keys of `settings.json`.
 
+Which model an AI button asks, and when it answers no:
+
+```mermaid
+flowchart TD
+    btn["an AI button or prepare's order check"] --> on{"Use the AI features on,<br/>and this feature's switch?"}
+    on -- no --> off["403 with the reason,<br/>no button in the page"]
+    on -- yes --> prov{"provider:<br/>PODCASTIFICATOR_AI, else ai.yaml,<br/>else ollama"}
+    prov -- ollama --> inst["Ollama instance from Settings → Local AI<br/>PODCASTIFICATOR_OLLAMA wins"]
+    inst --> up{"server answers and<br/>has the model?"}
+    up -- no --> grey["button greyed with the reason"]
+    up -- yes --> local["local model answers,<br/>nothing leaves the computer"]
+    prov -- "anthropic or openai" --> key{"API key and model?<br/>environment key wins"}
+    key -- no --> grey
+    key -- yes --> cloud["cloud API answers,<br/>the transcripts are sent to it"]
+```
+
 **Find retakes** (Edit step) asks the AI for false starts and production talk inside clips, shown underlined
 and listed with **Cut** / **Cut all**; nothing is cut until you accept, and the button is greyed with the reason when
 the AI is not set up.
@@ -62,6 +78,32 @@ the episode's vocabulary (saved to `episode.yaml`) and redoes out-of-date clips,
 `edit.md` (the old one kept as `edit.md.bak`). Each asks you to save first. `edit` still needs a `prepare` first
 when a clip is out of date; `podcastificator web` creates episodes and prepares them from the browser.
 
+How a step started from the page runs: one job per project, which the page follows until it ends.
+
+```mermaid
+sequenceDiagram
+    participant P as Page
+    participant S as Local server, webui.py
+    participant J as Job thread
+    participant E as Episode, episode.py
+    P->>S: POST /api/render, or prepare, check, fix, an AI step
+    alt another job or a split holds the project
+        S-->>P: error err.busy
+    else the project is free
+        S->>J: start the job, holding the project lock
+        S-->>P: job started
+        J->>E: render, prepare, check
+        loop until the job is done
+            P->>S: GET /api/job
+            S-->>P: progress, log and logCodes
+        end
+        E-->>J: notes, score, file
+        J-->>S: result, lock released
+        P->>S: GET /api/job
+        S-->>P: done, with notes and score
+    end
+```
+
 The **Sorting** selector offers "Off (as received)" plus one entry per method; methods that could not run are greyed
 with the reason. Choosing one reorders the page only: Save writes it, Ctrl+Z undoes. Each clip has a badge for how it
 got its place, in the warning colour for guesses.
@@ -71,6 +113,25 @@ got its place, in the warning colour for guesses.
 `podcastificator app`, what the Flatpak runs, opens the web UI in a GTK 4 + libadwaita window with WebKitGTK
 6.0. It serves the same pages on a free port of 127.0.0.1, only while the window is open: closing it, or **Quit**
 on the page, stops the server and the `ollama serve` it started. The code is in `desktop.py`.
+
+What the window starts and stops:
+
+```mermaid
+sequenceDiagram
+    participant U as You
+    participant W as Window, desktop.py
+    participant S as Local server, webui.py
+    participant O as ollama serve
+    U->>W: open Podcastificator
+    W->>S: start on a free port of 127.0.0.1
+    W->>S: load the projects page in WebKitGTK
+    S->>O: start the app's own, when an AI job, the setup or a pull needs it
+    U->>W: close, Ctrl+Q, or Quit on the page
+    W->>W: the page asks first about unsaved edits or a running job
+    W->>S: POST /api/quit, 409 while a job runs unless forced
+    S->>O: stop the ollama serve it started
+    S-->>W: server stopped, the window closes and saves its size
+```
 
 - It follows the desktop's light or dark style and accent colour, and the page gets the style as
   `prefers-color-scheme`.
