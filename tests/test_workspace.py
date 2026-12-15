@@ -279,7 +279,7 @@ def test_new_project_writes_a_format_from_a_base_and_the_form(web, tmp_path, mon
     assert call("/api/formats", {"name": "Y", "edit.gap": "abc"})[0] == 400
     assert call("/api/formats", {"name": "Z", "base": "../x"})[0] == 400
     assert call("/api/formats", {"name": " "})[0] == 400
-    assert sorted(f.stem for f in config.FORMATS_DIR.glob("*.yaml")) == ["bom-dia-cuite", "entrevistas-da-semana"]
+    assert sorted(f.stem for f in config.FORMATS_DIR.glob("*.yaml")) == ["bom-dia-cuite", "entrevistas-da-semana", "interview", "solo"]
     code, f = call("/api/formats", {"name": "Bare", "max_duration": ""})                # no base: the defaults
     assert code == 200 and config.load_format("bare").max_duration is None
 
