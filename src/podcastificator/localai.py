@@ -7,8 +7,10 @@ In the Flatpak, Ollama is the official release, downloaded into the app's data f
 from __future__ import annotations
 
 import atexit
+import json
 import os
 import platform
+import re
 import socket
 import shutil
 import subprocess
@@ -16,6 +18,7 @@ import sys
 import tarfile
 import threading
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -31,7 +34,7 @@ def first_run(confirm, log=print, run=subprocess.run) -> None:
     """Ask on an interactive first run; on yes install Ollama, start it and pull the model."""
     if settings.get("local_ai") or not sys.stdin.isatty():
         return
-    if not confirm(f"Use the local AI features? This installs Ollama and the {contentorder.MODEL} model (~2 GB)."):
+    if not confirm(f"Use the local AI features? This installs Ollama and the {contentorder.model()} model (~2 GB)."):
         _save("no")
         log("Skipped. Turn it on later in Settings (podcastificator web).")
         return
@@ -41,7 +44,7 @@ def first_run(confirm, log=print, run=subprocess.run) -> None:
         log(f"Local AI setup failed ({e}); you will be asked again next run.")
         return
     _save("yes")
-    log(f"Local AI ready: {contentorder.MODEL} via Ollama.")
+    log(f"Local AI ready: {contentorder.model()} via Ollama.")
 
 
 NOT_RUNNING = "ollama not running (ollama serve)"
@@ -49,7 +52,7 @@ NOT_RUNNING = "ollama not running (ollama serve)"
 
 def startable(reason: str | None) -> bool:
     """True when the only thing missing is a running Ollama, which ensure() can start."""
-    return reason == NOT_RUNNING and bool(binary())
+    return reason == NOT_RUNNING and bool(binary()) and contentorder.own_instance()
 
 
 def binary() -> str | None:
@@ -62,9 +65,9 @@ PROC: subprocess.Popen | None = None   # our own `ollama serve`, stopped by stop
 
 
 def models_dir() -> Path | None:
-    """A models folder that already holds contentorder.MODEL: OLLAMA_MODELS, the user's, or a system service's
+    """A models folder that already holds the model in use: OLLAMA_MODELS, the user's, or a system service's
     (dnf: /var/lib/ollama, install.sh: /usr/share/ollama). None: the default ~/.ollama/models, where pull goes."""
-    name, _, tag = contentorder.MODEL.partition(":")
+    name, _, tag = contentorder.model().partition(":")
     for d in (os.environ.get("OLLAMA_MODELS"), Path.home() / ".ollama/models", "/var/lib/ollama/.ollama/models",
               "/usr/share/ollama/.ollama/models"):
         try:
@@ -189,11 +192,18 @@ def install(log=print, run=subprocess.run) -> None:
             run(["sudo", "dnf", "install", "-y", "ollama"], check=True)
         else:
             run(["sh", "-c", "curl -fsSL https://ollama.com/install.sh | sh"], check=True)
+    if not contentorder.own_instance():   # someone else's Ollama: nothing to install or start, only the model to pull
+        reason = contentorder.ollama_unavailable()
+        if reason and reason.startswith("ollama not reachable"):
+            raise RuntimeError(reason)
+        if reason:
+            pull_model(contentorder.model(), log)
+        return
     if contentorder.llm_unavailable() == NOT_RUNNING:
         serve(log)
     if contentorder.llm_unavailable():
-        log(f"Downloading {contentorder.MODEL}...")
-        run([binary() or "ollama", "pull", contentorder.MODEL], check=True, env=_env())
+        log(f"Downloading {contentorder.model()}...")
+        run([binary() or "ollama", "pull", contentorder.model()], check=True, env=_env())
 
 
 def _save(answer: str) -> None:
@@ -206,8 +216,11 @@ JOB: dict = {"running": False, "log": [], "error": ""}   # the one web-started s
 def status() -> dict:
     """The local AI's setup, whichever provider the AI features use."""
     reason = contentorder.llm_unavailable() if aiprovider.provider() == "ollama" else contentorder.ollama_unavailable()
-    return {"model": contentorder.model_label(), "ollamaModel": contentorder.MODEL, "answer": settings.get("local_ai"),
-            "ready": reason is None, "reason": reason, **JOB, "log": list(JOB["log"])}
+    return {"model": contentorder.model_label(), "ollamaModel": contentorder.model(), "answer": settings.get("local_ai"),
+            "instance": settings.get("ollama") or "own", "url": contentorder.ollama_url(),
+            "instanceEnv": settings.overridden("ollama"), "modelEnv": settings.overridden("ollama_model"),
+            "note": size_note(contentorder.model()), "ready": reason is None, "reason": reason, **JOB,
+            "log": list(JOB["log"])}
 
 
 def start() -> dict:
@@ -230,3 +243,145 @@ def start() -> dict:
         threading.Thread(target=run, daemon=True).start()
         return started
     return status()
+
+
+# --- the instance and the model chosen in Settings ---------------------------------------------------------------
+
+def size_note(name: str) -> str | None:
+    """A word on a model's size for the AI features, from the parameter count in its name (llama3.2:3b), else None."""
+    m = re.search(r"(?<![\w.])(\d+(?:\.\d+)?)b\b", name.lower())
+    if not m:
+        return None
+    b = float(m[1])
+    if b <= 4:
+        return f"{name} is small: fast, but it misses more retakes and orders worse than a larger model."
+    if b <= 9:
+        return f"{name} is a good balance: better answers than a 3B model, slower on a CPU."
+    return f"{name} is large: the best answers, but slow and memory-hungry on a CPU; an AI job can take many minutes."
+
+
+def _json(url: str, path: str, body: dict | None = None, method: str | None = None, timeout: float = 5):
+    req = urllib.request.Request(url + path, None if body is None else json.dumps(body).encode(),
+                                 {"Content-Type": "application/json"}, method=method)
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        raw = r.read()
+    return json.loads(raw) if raw.strip() else {}
+
+
+def _url_of(instance: str | None) -> str | None:
+    """The address of an instance choice (own, system or a URL); None for the app's own when it is not started."""
+    v = settings.CHECKS["ollama"](instance)
+    return contentorder.OLLAMA if v is None else settings.SYSTEM_OLLAMA if v == "system" else v
+
+
+def test(instance: str | None = None) -> dict:
+    """Is the instance reachable, and which version? instance is a choice as in settings (None: the one in use).
+    Never raises for an unreachable server: {"ok": False, "error": ...}."""
+    url = contentorder.ollama_url() if instance is None else _url_of(instance)
+    if url is None:
+        return {"ok": False, "url": None, "error": "the app's own Ollama starts with the next AI job; there is nothing to reach yet"}
+    try:
+        return {"ok": True, "url": url, "version": str(_json(url, "/api/version").get("version", "?"))}
+    except (OSError, ValueError) as e:
+        return {"ok": False, "url": url, "error": f"cannot reach Ollama at {url} ({e.__class__.__name__})"}
+
+
+def pulled() -> list[str]:
+    return settings.get("ollama_pulled") or []
+
+
+def models() -> list[dict]:
+    """The models the instance in use has (/api/tags): name, size in bytes, and whether this app pulled it (so Settings
+    may remove it). RuntimeError when the instance cannot be reached."""
+    url = contentorder.ollama_url()
+    if url is None:
+        raise RuntimeError(NOT_RUNNING)
+    try:
+        tags = _json(url, "/api/tags").get("models", [])
+    except (OSError, ValueError) as e:
+        raise RuntimeError(f"cannot reach Ollama at {url} ({e.__class__.__name__})") from e
+    mine = set(pulled())
+    return sorted(({"name": m["name"], "size": m.get("size", 0), "pulled": m["name"] in mine} for m in tags),
+                  key=lambda m: m["name"])
+
+
+MODEL_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/:@-]*")
+
+
+def pull_model(name: str, log=print) -> None:
+    """Pull a model into the instance in use, streaming /api/pull into log (every 10% of a layer). A model that was not
+    there before is remembered as pulled by the app. RuntimeError on a refusal or a broken stream."""
+    if not MODEL_NAME.fullmatch(name):
+        raise ValueError(f"{name!r} is not a model name such as llama3.2:3b")
+    url = contentorder.ollama_url()
+    if url is None:
+        raise RuntimeError(NOT_RUNNING)
+    before = {m["name"] for m in models()}
+    log(f"Pulling {name} from {url}...")
+    req = urllib.request.Request(url + "/api/pull", json.dumps({"model": name, "stream": True}).encode(),
+                                 {"Content-Type": "application/json"})
+    shown: dict[str, int] = {}
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            for line in r:
+                if not line.strip():
+                    continue
+                msg = json.loads(line)
+                if msg.get("error"):
+                    raise RuntimeError(f"ollama: {msg['error']}")
+                digest, total = msg.get("digest", ""), msg.get("total") or 0
+                if total and "completed" in msg:
+                    pct = msg["completed"] * 100 // total // 10 * 10
+                    if pct > shown.get(digest, -1):
+                        shown[digest] = pct
+                        log(f"{msg.get('status', 'pulling')} {pct}%")
+                elif msg.get("status") and digest not in shown:
+                    log(msg["status"])
+    except (OSError, ValueError) as e:
+        raise RuntimeError(f"pull of {name} failed ({e.__class__.__name__}: {e})") from e
+    if name not in before and f"{name}:latest" not in before:
+        settings.save({"ollama_pulled": [*pulled(), name]})
+    log(f"{name} is ready.")
+
+
+def remove_model(name: str) -> None:
+    """Remove a model this app pulled (never one the user had before). ValueError for any other, or the one in use."""
+    if name not in pulled():
+        raise ValueError(f"{name} was not pulled by podcastificator; remove it with ollama rm")
+    if name == contentorder.model():
+        raise ValueError(f"{name} is the model in use; choose another first")
+    url = contentorder.ollama_url()
+    if url is None:
+        raise RuntimeError(NOT_RUNNING)
+    try:
+        _json(url, "/api/delete", {"model": name}, method="DELETE")
+    except urllib.error.HTTPError as e:
+        if e.code != 404:   # already gone
+            raise RuntimeError(f"ollama refused to remove {name} ({e.code})") from e
+    except (OSError, ValueError) as e:
+        raise RuntimeError(f"cannot reach Ollama ({e.__class__.__name__})") from e
+    settings.save({"ollama_pulled": [n for n in pulled() if n != name]})
+
+
+def start_pull(name: str) -> dict:
+    """Pull in a thread, logging into JOB like the setup (one job at a time; a call while one runs does nothing).
+    Starts the app's own Ollama first when that is the instance and it is installed."""
+    if not MODEL_NAME.fullmatch(name):
+        raise ValueError(f"{name!r} is not a model name such as llama3.2:3b")
+    if JOB["running"]:
+        return status()
+    JOB.update(running=True, log=[], error="")
+
+    def run():
+        try:
+            if startable(contentorder.ollama_unavailable()):
+                serve(JOB["log"].append)
+            pull_model(name, JOB["log"].append)
+        except (OSError, RuntimeError, ValueError) as e:
+            JOB["error"] = str(e)
+        finally:
+            JOB["running"] = False
+
+    started = status()
+    threading.Thread(target=run, daemon=True).start()
+    return started

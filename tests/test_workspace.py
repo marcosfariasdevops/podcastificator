@@ -273,6 +273,42 @@ def test_settings_save_the_ai_provider_without_sending_the_key_back(web):
     assert call("/api/ai-provider/models?provider=ollama")[0] == 400
 
 
+def test_settings_choose_the_ollama_instance_and_model_and_the_api_lists_pulls_and_removes(web):
+    from podcastificator import localai
+    from test_ollama_choice import Fake
+    call, ws, tmp = web
+    fake = Fake({"llama3.2:3b": 2_000_000_000})
+
+    def put(body):
+        req = urllib.request.Request(ws_base(call) + "/api/settings", json.dumps(body).encode(), method="PUT")
+        try:
+            with urllib.request.urlopen(req) as r:
+                return r.status, json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            return e.code, json.loads(e.read())
+
+    try:
+        code, s = put({"ollama": fake.url, "ollama_model": "llama3.2:3b"})
+        assert code == 200 and s["saved"]["ollama"] == fake.url
+        assert put({"ollama": "gopher://x"})[0] == 400
+        assert call("/api/local-ai")[1]["url"] == fake.url
+        assert call("/api/local-ai/test")[1] == {"ok": True, "url": fake.url, "version": "0.99.0"}
+        assert call("/api/local-ai/test?instance=bad%20url")[0] == 400
+        assert [m["name"] for m in call("/api/local-ai/models")[1]["models"]] == ["llama3.2:3b"]
+        assert call("/api/local-ai/pull", {"model": "bad name;"})[0] == 400
+        assert call("/api/local-ai/pull", {"model": "phi4:14b"})[0] == 200
+        for _ in range(200):
+            if not localai.JOB["running"]:
+                break
+            time.sleep(0.02)
+        assert [m["name"] for m in call("/api/local-ai/models")[1]["models"]] == ["llama3.2:3b", "phi4:14b"]
+        assert call("/api/local-ai/delete", {"model": "llama3.2:3b"})[0] == 400      # not pulled by the app
+        code, r = call("/api/local-ai/delete", {"model": "phi4:14b"})
+        assert code == 200 and [m["name"] for m in r["models"]] == ["llama3.2:3b"]
+    finally:
+        fake.close()
+
+
 def test_project_page_reports_the_same_recording_twice_in_raw(web):
     """raw/ can come to hold a clip twice (copied there by hand, an older upload): the project page says so
     before prepare, not only after."""

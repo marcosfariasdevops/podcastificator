@@ -910,6 +910,16 @@ def _handler(editor: Editor | None = None, ws: Workspace | None = None):
                         return self._json(ws.projects())
                     if path == "/api/local-ai":
                         return self._json(localai.status())
+                    if path == "/api/local-ai/models":
+                        try:
+                            return self._json({"models": localai.models()})
+                        except RuntimeError as e:
+                            return self._json({"error": str(e)}, 502)
+                    if path == "/api/local-ai/test":
+                        try:
+                            return self._json(localai.test(parse_qs(self.path.partition("?")[2]).get("instance", [None])[0]))
+                        except ValueError as e:
+                            return self._json({"error": str(e)}, 400)
                     if path == "/api/settings":
                         return self._json(settings_status(ws))
                     if path == "/api/ai-provider":
@@ -995,6 +1005,14 @@ def _handler(editor: Editor | None = None, ws: Workspace | None = None):
                 if ws is not None:
                     if path == "/api/local-ai":
                         return self._json(localai.start())
+                    if path == "/api/local-ai/pull":
+                        return self._json(localai.start_pull(str(body.get("model") or "")))
+                    if path == "/api/local-ai/delete":
+                        try:
+                            localai.remove_model(str(body.get("model") or ""))
+                        except RuntimeError as e:
+                            return self._json({"error": str(e)}, 502)
+                        return self._json({"models": localai.models()})
                     if path == "/api/settings":
                         if self.command != "PUT":
                             return self._json({"error": "method not allowed"}, 405)
