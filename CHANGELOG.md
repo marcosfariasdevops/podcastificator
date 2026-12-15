@@ -6,9 +6,12 @@ formats, commands and files.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-15
+
 ### Changed
 
 - Settings is a sidebar of three pages, **General**, **Transcription** and **AI** (tabs on a narrow window), with each setting in a row (title left, control right) in boxed groups: switches instead of checkboxes, a segmented control for Appearance, and expanders for what is rarely needed (pulling a model, the setup log, the OpenAI base URL). Local AI shows only when the provider is the local one. In the app window the projects page no longer repeats the header bar menu's Settings and Quit.
+- The README is a public landing page, in English and Brazilian Portuguese, with Mermaid diagrams of the main flows.
 
 ### Fixed
 
@@ -77,7 +80,8 @@ The first release: what the project does before it had releases.
 - Optional local AI with its own Ollama: retakes, cuts to fit, order check, proper names and episode text.
 - `podcastifiator --version`.
 
-[Unreleased]: https://github.com/marcosfariasdevops/podcastificator/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/marcosfariasdevops/podcastificator/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/marcosfariasdevops/podcastificator/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/marcosfariasdevops/podcastificator/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/marcosfariasdevops/podcastificator/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/marcosfariasdevops/podcastificator/releases/tag/v0.1.0
