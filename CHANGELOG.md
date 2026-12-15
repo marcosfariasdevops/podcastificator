@@ -12,6 +12,8 @@ formats, commands and files.
 - App-wide settings are kept in one file, `~/.config/podcastificator/settings.json`, read and written by the Settings page (`GET`/`PUT /api/settings`), which is now split into sections. The local AI answer moves there from the old `local-ai` file.
 - **Settings → Library** chooses the episodes folder: through the desktop's folder chooser (the portal, which in the Flatpak keeps the app's access to that folder across restarts), or a typed path in a browser. `PODCASTIFICATOR_EPISODES` sets it from the environment.
 
+- The app window shows a desktop notification when a prepare, export or AI job ends while the window is in the background, with its result (done and score, or the error); clicking it opens the episode. **Settings → Notifications** turns it off; in a browser the same page can use the Notification API after you allow it.
+
 ### Fixed
 
 - A clip that holds the same recording as another is reported even when the two files differ in a few bytes (a voice message sent twice comes back re-muxed): duplicates are found by their decoded audio, not only their bytes. The project page lists what is wrong in `raw/` (a clip there twice, missing numbers) before Prepare, not only after.

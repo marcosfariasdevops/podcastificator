@@ -24,6 +24,7 @@ OLD_MARKER = CONFIG / "local-ai"   # before settings.json: "yes" or "no"
 
 DEFAULTS: dict = {
     "episodes": None,     # the episodes folder; None: default_episodes()
+    "notifications": True,   # notify (in the app window) when a job ends while the window is in the background
     "local_ai": None,     # the first run's answer to "use the local AI?": "yes", "no", or None (not asked yet)
 }
 ENV = {"episodes": "PODCASTIFICATOR_EPISODES"}
@@ -47,7 +48,13 @@ def _answer(v) -> str | None:
     return v
 
 
-CHECKS = {"episodes": _folder, "local_ai": _answer}
+def _switch(v) -> bool:
+    if not isinstance(v, bool):
+        raise ValueError(f"notifications: {v!r} is not true or false")
+    return v
+
+
+CHECKS = {"episodes": _folder, "local_ai": _answer, "notifications": _switch}
 
 
 def _read() -> dict:

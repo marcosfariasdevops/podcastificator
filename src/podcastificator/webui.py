@@ -35,8 +35,8 @@ from urllib.parse import parse_qs, quote, unquote
 
 import yaml
 
-from . import (aiassist, aiprovider, audio, autocut, autoorder, config, contentorder, editdoc, localai, portal, settings,
-               split, waveform)
+from . import (aiassist, aiprovider, audio, autocut, autoorder, config, contentorder, editdoc, localai, notices, portal,
+               settings, split, waveform)
 from .clips import AUDIO_EXT, clip_key
 from .episode import Episode, cut_list, read_score, renders
 from .config import EditSettings, Format, load_format
@@ -116,6 +116,7 @@ class Editor:
     _pauses: dict = field(default_factory=dict, repr=False)    # (path, mtime) -> pauses, decoded once per file
     _timelines: dict = field(default_factory=dict, repr=False)  # (render name, mtime) -> its word times (auto fix decodes)
     job: Job | None = None              # the latest render, check or prepare, running or finished
+    on_done: object | None = None       # called with the Job when it ends (the Workspace notifies through it)
     outdated: bool = False              # some clip is read from an older prepare (Episode.allow_stale)
     _busy: threading.Lock = field(default_factory=threading.Lock, repr=False)   # held by a split or a job
 
@@ -318,6 +319,8 @@ class Editor:
             finally:
                 job.done = True
                 self._busy.release()
+                if self.on_done:
+                    self.on_done(job)
 
         threading.Thread(target=run, daemon=True).start()
         return job.dump()
@@ -616,6 +619,13 @@ class Workspace:
         ep.allow_stale = True
         return ep
 
+    def _ended(self, name: str, job: Job) -> None:
+        """Tell the app window a job ended (see notices); never lets that fail the job."""
+        try:
+            notices.BUS.publish(job.kind, name, job.result, job.error)
+        except Exception:   # a notice is a courtesy
+            pass
+
     def _lock(self, name: str) -> threading.Lock:
         return self._locks.setdefault(name, threading.Lock())
 
@@ -624,6 +634,7 @@ class Workspace:
         if name not in self._editors:
             ed = Editor.open(self.episode(name), self.transcriber)
             ed._busy = self._lock(name)
+            ed.on_done = lambda job: self._ended(name, job)
             self._editors.setdefault(name, ed)
         return self._editors[name]
 
@@ -774,6 +785,7 @@ class Workspace:
                 self._editors.pop(name, None)   # its clips may have changed
                 job.done = True
                 lock.release()
+                self._ended(name, job)
 
         threading.Thread(target=run, daemon=True).start()
         return job.dump()
@@ -1097,7 +1109,7 @@ def settings_status(ws: Workspace) -> dict:
     """The Settings page's app-wide settings: the saved ones, and the episodes folder in use."""
     return {"saved": settings.load(), "episodes": str(ws.root), "episodesShown": portal.host_path(str(ws.root)),
             "episodesDefault": str(settings.default_episodes()), "episodesFixed": ws.fixed,
-            "picker": portal.available(), "flatpak": bool(os.environ.get("FLATPAK_ID"))}
+            "window": notices.BUS.attached, "picker": portal.available(), "flatpak": bool(os.environ.get("FLATPAK_ID"))}
 
 
 def save_settings(ws: Workspace, body: dict) -> dict:
