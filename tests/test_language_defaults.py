@@ -52,7 +52,7 @@ def test_a_bad_phrase_list_is_refused(tmp_path):
 
 
 @pytest.mark.parametrize("text", [
-    "ready? so today we talk about bread", "is this recording? ok so", "can you hear me? great hello",
+    "is this recording? ok so", "can you hear me? great hello",
     "okay are we recording? good", "hello can you hear me? great", "so is it recording? yes",
 ])
 def test_english_questions_that_open_a_clip_are_cut(tmp_path, text):
@@ -114,6 +114,7 @@ def test_a_users_existing_formats_are_not_touched():
 
 
 ORDINARY_ENGLISH = [
+    "Ready? Honestly, I was never ready.", "Ready? I was born ready.", "How did you know you were ready?", "Were you ready?",
     "we should do this again sometime",
     "I'll try to answer that",
     "things were going to start changing",
@@ -137,14 +138,31 @@ ORDINARY_ENGLISH = [
     "We were recording the audio for the film",
     "Im going to start the second part of my life",
     "Im going to record the audio for my grandmother",
+    "okay did that work? good",
+]
+LEFT_TO_THE_FORMAT_ENGLISH = [
     "lets start the first take now ok",
     "I'm going to start the first audio now",
     "let me start that over",
     "recording the first take",
     "we are going to start the recording",
-    "okay did that work? good",
+    "ready? so today we talk about bread",
+]
+LEFT_TO_THE_FORMAT_PORTUGUESE = [
+    "vou começar o primeiro áudio agora",
+    "vou mandar o próximo áudio",
+    "gravando o segundo áudio",
+    "testando o áudio",
+    "deixa eu começar de novo",
+    "deixa eu repetir a pergunta",
+    "acabou o áudio",
+    "terminei a gravação",
+    "fim do áudio",
+    "deu certo? ótimo",
+    "pronto? vamos lá então",
 ]
 ORDINARY_PORTUGUESE_QUESTIONS = [
+    "Pronto? Eu nunca fiquei pronto.", "Pronto? Nunca.",
     "Você se sentiu pronto?",
     "Quando você soube que estava pronto?",
     "E aí, deu certo?",
@@ -157,6 +175,7 @@ ORDINARY_PORTUGUESE_QUESTIONS = [
     "pronto vamos começar",
 ]
 ORDINARY_PORTUGUESE = [
+    "Pronto? Eu nunca fiquei pronto.", "Pronto? Nunca.", "Então, tá gravando? Que legal, e como tá sendo?"
     "Você se sentiu pronto?",
     "Quando você soube que estava pronto?",
     "E aí, deu certo?",
@@ -187,16 +206,6 @@ ORDINARY_PORTUGUESE = [
     "Vou mandar a resposta pro juiz amanhã",
     "Estou gravando o áudio do livro",
     "Vou gravar o áudio do livro",
-    "vou começar o primeiro áudio agora",
-    "vou mandar o próximo áudio",
-    "gravando o segundo áudio",
-    "testando o áudio",
-    "deixa eu começar de novo",
-    "deixa eu repetir a pergunta",
-    "acabou o áudio",
-    "terminei a gravação",
-    "fim do áudio",
-    "deu certo? ótimo",
 ]
 
 
@@ -204,6 +213,19 @@ ORDINARY_PORTUGUESE = [
 def test_ordinary_english_at_a_clip_edge_keeps_every_word(tmp_path, text):
     f = fmt(tmp_path, "language: en\n")
     assert autocut.suggest(words(text.replace("'", "")), list(f.edit.autocut_phrases), 8) == set()
+
+
+@pytest.mark.parametrize("text", LEFT_TO_THE_FORMAT_ENGLISH)
+def test_english_production_talk_is_left_to_the_formats_own_phrases(tmp_path, text):
+    # deliberately not cut by the built-in list: too close to ordinary speech; a format adds its own phrases
+    f = fmt(tmp_path, "language: en\n")
+    assert autocut.suggest(words(text.replace("'", "")), list(f.edit.autocut_phrases), 8) == set()
+
+
+@pytest.mark.parametrize("text", LEFT_TO_THE_FORMAT_PORTUGUESE)
+def test_portuguese_production_talk_is_left_to_the_formats_own_phrases(tmp_path, text):
+    f = fmt(tmp_path, "language: pt\n")
+    assert autocut.suggest(words(text), list(f.edit.autocut_phrases), 8) == set()
 
 
 @pytest.mark.parametrize("text", ORDINARY_PORTUGUESE)
@@ -219,7 +241,7 @@ def test_the_example_show_keeps_ordinary_questions_too(text):
 
 
 @pytest.mark.parametrize("text", [
-    "pronto? vamos lá então", "tá gravando? bom dia", "Oi gente, tá gravando? Bom dia", "oi tá me ouvindo? bom dia",
+    "tá gravando? bom dia", "Oi gente, tá gravando? Bom dia", "oi tá me ouvindo? bom dia",
     "Oi, tudo bem? Pronto? Então vamos", "olá tá gravando? então vamos",
 ])
 def test_portuguese_questions_that_open_a_clip_are_cut(tmp_path, text):
@@ -229,7 +251,7 @@ def test_portuguese_questions_that_open_a_clip_are_cut(tmp_path, text):
 
 def test_the_example_show_cuts_its_own_phrases_and_the_anchored_questions():
     f = load_format(BUNDLED_FORMATS / "bom-dia-cuite.yaml")
-    for text in ("vou começar o primeiro áudio agora olá", "pronto? vamos lá", "oi gente tá gravando? bom dia"):
+    for text in ("vou começar o primeiro áudio agora olá", "oi gente tá gravando? bom dia", "oi tudo bem? pronto? vamos lá"):
         assert autocut.suggest(words(text), list(f.edit.autocut_phrases), 8)
 
 

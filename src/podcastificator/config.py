@@ -39,20 +39,20 @@ DEFAULTS: dict = {
 
 # Per language: the hesitation words check counts when kept, and the spoken production talk autocut marks when it
 # opens or closes a clip (regexes over the lowercased text with punctuation and apostrophes removed). The phrase
-# lists are deliberately small: only questions that open a clip ("ready?", "are we recording?"), which ordinary
-# speech seldom starts with. Verb and object talk ("I'm going to start the audio") is left to a format's own list,
-# since a built-in one cuts real speech a show never meant to lose.
+# lists are deliberately small: "ready?" right after another question, and "are we recording?" style questions
+# that open a clip, which ordinary speech seldom starts with. Verb and object talk ("I'm going to start the
+# audio") is left to a format's own list, since a built-in one cuts real speech a show never meant to lose.
 LANGUAGES: dict[str, dict[str, list[str]]] = {
     "pt": {
         "fillers": ["hã", "ãh", "ã", "hum", "humm", "hmm", "eh", "ah", "uh", "éé", "ééé"],
         "autocut_phrases": [
-            r"(?:^|(?<=\? ))pronto(?=\?)|^((oi|ol[aá]|al[oô]|ok|gente|ent[aã]o) ){0,2}(t[aá] gravando|t[aá] me ouvindo)(?=\?)",
+            r"(?<=\? )pronto(?=\?)|^((oi|ol[aá]|al[oô]|ok|gente) ){0,2}(t[aá] gravando|t[aá] me ouvindo)(?=\?)",
         ],
     },
     "en": {
         "fillers": ["um", "umm", "uh", "uhh", "er", "erm", "hmm", "hm", "ah", "eh"],
         "autocut_phrases": [
-            r"(?:^|(?<=\? ))ready(?=\?)|^((ok|okay|hi|hello|hey|so) ){0,2}(are we recording|is it recording|is this recording|can you hear me)(?=\?)",
+            r"(?<=\? )ready(?=\?)|^((ok|okay|hi|hello|hey|so) ){0,2}(are we recording|is it recording|is this recording|can you hear me)(?=\?)",
         ],
     },
 }
