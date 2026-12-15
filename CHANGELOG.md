@@ -6,6 +6,8 @@ formats, commands and files.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-15
+
 ### Added
 
 - The AI features (clip order, order check, retakes, cuts to fit, episode text, names) can use the Claude (Anthropic) or OpenAI API instead of the local Ollama model: **Settings → AI provider** picks the provider, the model (listed from the API) and the key, kept in `~/.config/podcastificator/ai.yaml` (mode 600), or `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` from the environment. Ollama stays the default.
@@ -17,7 +19,6 @@ formats, commands and files.
 - **Settings → Local AI** has a switch per AI feature (order check, retakes, cuts to fit, episode text, proper names), all on by default, and one for the whole AI. A feature that is off has no button in the episode page, its endpoint refuses it (403 with the reason) and prepare skips the order check without a "not available" note; the switches hold whichever provider is chosen. Off for the whole AI also stops the app's own `ollama serve` (another Ollama is left alone) and keeps it from starting; turning it off is refused while a job runs, and the Local AI setup and model pull are refused while it is off. Turning it on again starts Ollama with the next AI job.
 - The app window shows a desktop notification when a prepare, export or AI job ends while the window is in the background, with its result (done and score, or the error); clicking it opens the episode. **Settings → Notifications** turns it off; in a browser the same page can use the Notification API after you allow it.
 - Starter formats with neutral names, **Interview** (host and guests) and **Solo**, with the audio chain of `bom-dia-cuite`, which stays as the example. Fillers and production-talk phrases now follow the format's language (pt and en to start) when the format does not set them, so an English project counts English fillers and auto-cuts "ready?" right after another question and "are we recording?" or "can you hear me?" when they open a clip; the built-in phrase lists are deliberately small, and a format adds its own phrases for more. For `auto` (the starters use it until you pick a language) or a language without a list, only the fillers every list shares count and no phrases are cut. The dead Portuguese phrase `pronto?` now matches in the built-in list and in a new formats folder; a `bom-dia-cuite.yaml` already in your folder keeps the old pattern. A format that sets its own lists keeps them; one in Portuguese that set no `edit.autocut_phrases` now gets the Portuguese questions ("pronto?" right after another question, "tá gravando?", "tá me ouvindo?"). Only a new formats folder gets the starters; yours is not touched.
-
 - The interface is in English and Brazilian Portuguese (pt-BR): every string of the projects page, the Settings page and the episode editor comes from one JSON catalogue per language (`src/podcastificator/i18n/`), filled into the page by the server before its first paint with `lang` and the dates in the language in use. The server's errors reach the page translated, with a stable `code` in the API answer. **Settings → Language** chooses System (the default), English or Português (Brasil); System follows `LANGUAGE`/`LANG` in the app window and the browser's language in a plain browser. The app window's own strings (menu, About, toasts, quit question) go through gettext (`po/pt_BR.po`, read at run time), and the desktop file and the metainfo are translated. A test fails when a string is missing from a catalogue, a placeholder differs, or English text is left in a page. The engine's check notes, warnings, prepare and render log lines and sorting reasons are catalogue keys too (`i18n.Note`: its text is the English, so the CLI, `edit.md` and the score files do not change) and the pages word them in the language in use; the API sends a `notesCodes` list beside `notes` (likewise `warnings`, `log`) and the editor filters the over-length note by code. Numbers follow the language too: the pages format them with `Intl`, and the pt-BR notes use the decimal comma ("31,0 min"). The menu and tooltips of the app window change language the next time it opens.
 
 ### Fixed
@@ -67,6 +68,7 @@ The first release: what the project does before it had releases.
 - Optional local AI with its own Ollama: retakes, cuts to fit, order check, proper names and episode text.
 - `podcastifiator --version`.
 
-[Unreleased]: https://github.com/marcosfariasdevops/podcastificator/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/marcosfariasdevops/podcastificator/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/marcosfariasdevops/podcastificator/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/marcosfariasdevops/podcastificator/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/marcosfariasdevops/podcastificator/releases/tag/v0.1.0
