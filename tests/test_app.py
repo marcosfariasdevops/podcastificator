@@ -13,8 +13,14 @@ def test_home_links_the_icon_and_it_is_served(web):
 
 def test_the_installable_web_app_is_gone(web):
     call, _, _ = web
-    for gone in ("/sw.js", "/app/manifest.webmanifest", "/app/offline.html"):
+    for gone in ("/app/manifest.webmanifest", "/app/offline.html"):
         assert call(gone)[0] == 404
+
+
+def test_the_old_service_worker_is_replaced_by_one_that_unregisters(web):
+    call, _, _ = web
+    code, sw = call("/sw.js")
+    assert code == 200 and b"unregister()" in sw and b"fetch" not in sw
 
 
 def test_only_the_app_files_are_served_under_app(web):

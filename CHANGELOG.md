@@ -19,9 +19,13 @@ formats, commands and files.
 ### Changed
 
 - The app window is GTK 4 and libadwaita with WebKitGTK 6.0 instead of pywebview on GTK 3: it follows the desktop's light or dark style and accent colour while open, has a header bar with Back and a main menu (Settings, About, Quit), opens outside links in the browser, asks where to save an exported episode, and keeps its size.
-- podcastificator is Linux only and ships only as the Flatpak: no more PyPI releases (`uv tool install`), `podcastificator[app]`, `podcastificator app --install`/`--uninstall` or the installable web app (PWA). Python 3.14 is the minimum.
+- podcastificator is Linux only and ships only as the Flatpak. Python 3.14 is the minimum.
 - Episodes go to `~/Music/Podcastificator` by default instead of `~/Podcasts`, and the Flatpak can reach only that folder of your home (`--filesystem=xdg-music/Podcastificator:create`); any other folder comes in through the portal. Episodes already in `~/Podcasts`: move them, or pick that folder in **Settings → Library**.
 - The Flatpak is less than half the size (821 MB → 298 MB installed): it uses the GNOME runtime's ffmpeg instead of a prebuilt one, and leaves out PyAV, which faster-whisper imports but podcastificator never calls.
+
+### Removed
+
+- PyPI releases (`uv tool install`), `podcastificator[app]`, `podcastificator app --install`/`--uninstall` and the installable web app (PWA); a browser that installed it drops its service worker on the next visit.
 
 ## [0.2.0] - 2026-12-09
 

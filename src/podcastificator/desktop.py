@@ -1,7 +1,7 @@
 """`podcastificator app`: the web UI in a GTK 4 + libadwaita window with WebKitGTK 6.0, as the Flatpak runs it.
 
-The window serves the projects on a free port of 127.0.0.1 while it is open; closing it, or Quit on the page, stops
-the server. libadwaita follows the desktop's light or dark style and accent colour, and WebKitGTK hands the style
+The window serves the projects on a free port of 127.0.0.1 while it is open. Closing it, Quit in the menu or Quit on
+the page all go through the page's quit, which asks first while a job runs, then stop the server and close the window. libadwaita follows the desktop's light or dark style and accent colour, and WebKitGTK hands the style
 to the page as prefers-color-scheme. Links that leave the local server open in the default browser; a download (an
 exported episode) asks where to save it through the file chooser portal.
 """
@@ -84,19 +84,21 @@ def _gi():
 
 def _window(url: str, stopped: threading.Event) -> None:   # pragma: no cover - needs a display; the Flatpak CI imports it
     Adw, Gio, GLib, Gtk, WebKit = _gi()
+    GLib.set_prgname(APP_ID)   # the X11 WM_CLASS, which the desktop file's StartupWMClass matches
     app = Adw.Application(application_id=APP_ID)
 
     def activate(app) -> None:
         if win := app.get_active_window():   # a second launch raises the open window
             win.present()
             return
-        _build(app, url, Adw, Gio, GLib, Gtk, WebKit).present()
+        _build(app, url, stopped, Adw, Gio, GLib, Gtk, WebKit).present()
 
     app.connect("activate", activate)
 
-    def watch() -> bool:   # Quit on the page stops the server: close the window with it
+    def watch() -> bool:   # the page's quit stops the server: close the window with it, which saves its size
         if stopped.is_set():
-            app.quit()
+            for win in app.get_windows():
+                win.close()
             return GLib.SOURCE_REMOVE
         return GLib.SOURCE_CONTINUE
 
@@ -104,7 +106,7 @@ def _window(url: str, stopped: threading.Event) -> None:   # pragma: no cover - 
     app.run([])
 
 
-def _build(app, url, Adw, Gio, GLib, Gtk, WebKit):   # pragma: no cover - needs a display
+def _build(app, url, stopped, Adw, Gio, GLib, Gtk, WebKit):   # pragma: no cover - needs a display
     state = load_state()
     win = Adw.ApplicationWindow(application=app, title="Podcastificator",
                                 default_width=state["width"], default_height=state["height"])
@@ -144,7 +146,7 @@ def _build(app, url, Adw, Gio, GLib, Gtk, WebKit):   # pragma: no cover - needs 
     view.connect("notify::uri", lambda v, _p: go_back.set_enabled(v.can_go_back()))
     action(win, "reload", view.reload, ["F5", "<Control>r"])
     action(app, "settings", lambda: view.load_uri(url + "#settings"), ["<Control>comma"])
-    action(app, "quit", app.quit, ["<Control>q"])
+    action(app, "quit", win.close, ["<Control>q"])
     action(win, "close", win.close, ["<Control>w"])
 
     def about() -> None:
@@ -189,14 +191,32 @@ def _build(app, url, Adw, Gio, GLib, Gtk, WebKit):   # pragma: no cover - needs 
     def started(_session, download) -> None:
         download.set_allow_overwrite(True)   # the file chooser already asked
         download.connect("decide-destination", destination)
-        download.connect("finished", lambda d: d.get_destination() and toasts.add_toast(
-            Adw.Toast(title=f"Saved {Path(d.get_destination()).name}")))
+        failed = []
+        download.connect("failed", lambda _d, error: failed.append(error))   # "finished" follows "failed" too
+
+        def finished(d) -> None:
+            if d.get_destination() and not failed:
+                toasts.add_toast(Adw.Toast(title=f"Saved {Path(d.get_destination()).name}", use_markup=False))
+
+        download.connect("finished", finished)
 
     view.get_network_session().connect("download-started", started)
 
     def closing(win) -> bool:
-        save_state(win.get_width(), win.get_height(), win.is_maximized())
-        return False
+        if stopped.is_set():   # the server is down: close, keeping the unmaximized size
+            width, height = win.get_default_size()
+            save_state(width, height, win.is_maximized())
+            return False
+
+        def asked(view, result) -> None:   # the page asks while a job runs; its quit stops the server and watch() closes
+            try:
+                view.evaluate_javascript_finish(result)
+            except GLib.Error:   # not our page (it failed to load): stop without asking
+                stopped.set()
+                win.close()
+
+        view.evaluate_javascript("void quit()", -1, None, None, None, asked)
+        return True
 
     win.connect("close-request", closing)
     view.load_uri(url)

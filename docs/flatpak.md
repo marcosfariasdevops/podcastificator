@@ -16,7 +16,7 @@ It is not on Flathub yet. That needs screenshots in the metainfo.
 - **Runtime:** org.gnome.Platform 51, the newest branch (Python 3.14, PyGObject, GTK 4, libadwaita and
   WebKitGTK 6.0, which the window uses). Move to each new GNOME branch when Flathub publishes it.
 - **Python packages:** `python-deps.json`, every package a pinned file with its sha256, since flatpak-builder
-  builds offline. `scripts/flatpak_deps.py` writes it: uv resolves `pyproject.toml`'s dependencies plus plain
+  builds offline. `scripts/flatpak_deps.py` writes it: uv resolves `pyproject.toml`'s dependencies
   for Python 3.14 on x86_64, and each pin takes its best wheel from PyPI. static-ffmpeg is a dev dependency, so it is left out.
   Rerun it when the dependencies change:
   `uv run --with packaging python scripts/flatpak_deps.py`.

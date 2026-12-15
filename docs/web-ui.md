@@ -72,6 +72,8 @@ on the page, stops the server and the `ollama serve` it started. The code is in 
   F5 reloads the page.
 - A link that leaves the local server opens in the default browser.
 - Exporting an episode asks where to save it (the file chooser portal in the Flatpak).
-- The window size is kept in `~/.config/podcastificator/window.json`.
+- The window size is kept in `window.json` in the app's config folder
+  (`~/.var/app/io.github.marcosfariasdevops.Podcastificator/config/podcastificator/` in the Flatpak).
+- Closing the window, Quit in the menu (Ctrl+Q) and Quit on the page all ask first while a job is running.
 
 `podcastificator web` serves the same pages to a browser; it is how a checkout runs the UI during development.
