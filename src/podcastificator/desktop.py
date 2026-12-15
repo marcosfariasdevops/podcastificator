@@ -7,6 +7,7 @@ import sys
 import threading
 from pathlib import Path
 
+from . import portal
 from .webui import APP, Workspace, server
 
 APP_ID = "io.github.marcosfariasdevops.Podcastificator"
@@ -30,6 +31,54 @@ def _name_the_window() -> None:
     GLib.set_prgname(APP_ID)
 
 
+APPEARANCE = "org.freedesktop.appearance"
+SETTINGS = "org.freedesktop.portal.Settings"
+
+
+def _follow_the_dark_style() -> None:
+    """WebKitGTK, pywebview's GTK backend (the Flatpak), answers prefers-color-scheme from GTK 3's prefer-dark setting,
+    and GTK 3 does not read the desktop's dark style, so the page came up light on a dark desktop (#81). Set the
+    setting from the Settings portal's color-scheme (1: prefer dark) and follow it while the window is open. Qt's web
+    engine reads the desktop's style itself, so without the GTK backend this does nothing."""
+    try:
+        import gi
+        gi.require_version("Gtk", "3.0")
+        gi.require_version("WebKit2", "4.1")
+        from gi.repository import Gio, GLib, Gtk
+    except (ImportError, ValueError):
+        return
+    settings = Gtk.Settings.get_default()
+    if settings is None:   # no display
+        return
+
+    def apply(scheme) -> None:
+        settings.props.gtk_application_prefer_dark_theme = scheme == 1
+
+    try:
+        bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        try:
+            reply = bus.call_sync(portal.BUS, portal.DESKTOP, SETTINGS, "ReadOne",
+                                  GLib.Variant("(ss)", (APPEARANCE, "color-scheme")), GLib.VariantType("(v)"),
+                                  Gio.DBusCallFlags.NONE, 2000, None)
+            scheme = reply.unpack()[0]
+        except GLib.Error:   # a portal before version 2 has only Read, which wraps the value once more
+            reply = bus.call_sync(portal.BUS, portal.DESKTOP, SETTINGS, "Read",
+                                  GLib.Variant("(ss)", (APPEARANCE, "color-scheme")), GLib.VariantType("(v)"),
+                                  Gio.DBusCallFlags.NONE, 2000, None)
+            scheme = reply.unpack()[0]
+    except GLib.Error:   # no portal, or one without the appearance settings: keep GTK's own
+        return
+    apply(scheme)
+
+    def changed(_bus, _sender, _path, _iface, _signal, params) -> None:
+        namespace, key, value = params.unpack()
+        if (namespace, key) == (APPEARANCE, "color-scheme"):
+            apply(value)
+
+    bus.signal_subscribe(portal.BUS, SETTINGS, "SettingChanged", portal.DESKTOP, None, Gio.DBusSignalFlags.NONE,
+                         changed)
+
+
 def run(root: Path, webview=None, fixed: str | None = None) -> None:
     """Serve the projects in root on a free port and show them in a window; closing the window stops the server."""
     webview = webview or _webview()
@@ -37,6 +86,7 @@ def run(root: Path, webview=None, fixed: str | None = None) -> None:
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     try:
         _name_the_window()
+        _follow_the_dark_style()
         webview.create_window("Podcastificator", f"http://127.0.0.1:{srv.server_address[1]}/",
                               width=1280, height=860, min_size=(720, 480))
         webview.start(icon=str(APP / "icon-512.png"))
