@@ -112,6 +112,9 @@ def test_a_users_existing_formats_are_not_touched():
     "we should do this again sometime", "I'll try to answer that", "things were going to start changing",
     "starting a business is hard", "we were testing the new vaccine", "recording studios are expensive",
     "let me start by thanking our sponsors", "I will record my thoughts later", "that is the end of the story",
+    "How did that work?", "So how did that work with your family?", "You moved to Berlin in 2019. How did that work out?",
+    "What did you do to get ready? Tell me about it.", "Is this recording going to be public?",
+    "After the divorce I'm going to start over in a new city", "By the end of the recording we were all exhausted",
 ])
 def test_ordinary_english_at_a_clip_edge_keeps_every_word(tmp_path, text):
     f = fmt(tmp_path, "language: en\n")
@@ -119,7 +122,8 @@ def test_ordinary_english_at_a_clip_edge_keeps_every_word(tmp_path, text):
 
 
 @pytest.mark.parametrize("text", ["lets start the first take now ok", "okay im going to record the audio hello", "let me start that over hello",
-                                  "recording the first take hello", "we are going to start the recording hello"])
+                                  "recording the first take hello", "we are going to start the recording hello",
+                                  "ready? so today we talk", "is this recording? ok so", "can you hear me? great hello", "okay are we recording? good"])
 def test_english_production_talk_still_goes(tmp_path, text):
     f = fmt(tmp_path, "language: en\n")
     assert autocut.suggest(words(text), list(f.edit.autocut_phrases), 8)

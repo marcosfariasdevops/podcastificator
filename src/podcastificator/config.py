@@ -58,9 +58,9 @@ LANGUAGES: dict[str, dict[str, list[str]]] = {
         "autocut_phrases": [
             r"(im|i am|ill|i will|lets|let us|let me|we are)( going to| gonna)? (start|begin|record)( (the|this|that|a|an))?( (first|second|next|last|final))? (part|take|clip|audio|recording|question|answer)",
             r"(starting|recording|testing) (the|this|a)( (first|second|next))? (audio|recording|take|clip)",
-            r"ready(?=\?)|(are we recording|is it recording|is this recording|did that work|can you hear me)",
-            r"(let me|lemme|im going to|im gonna) (start|record|redo|restart|repeat)( (that|this|it))? (again|over)",
-            r"(im|i am) (done|finished) with (this|that) (take|clip|audio|recording)|end of (the )?(audio|recording|take|clip)",
+            r"(?:^|(?<=\? ))ready(?=\?)|(are we recording|is it recording|is this recording|can you hear me)(?=\?)",
+            r"(let me|lemme|im going to|im gonna) (start|record|redo|restart|repeat) (that|this|it) (again|over)",
+            r"(im|i am) (done|finished) with (this|that) (take|clip|audio|recording)",
         ],
     },
 }
@@ -69,9 +69,9 @@ LANGUAGES: dict[str, dict[str, list[str]]] = {
 def language_defaults(language: str | None, key: str) -> list[str]:
     """What a format of this language gets for `key` ("fillers" or "autocut_phrases") when it does not set it. A
     regional code (pt-BR) counts as its language. For a language without a list, and for "auto" (Whisper detects it
-    per clip, so the format has no one language), the fillers are only the sounds every list shares (hmm, eh, ah, uh): a word of one list can be
-    a real word in another ("um" is Portuguese for "a"), and there are no phrases, since a wrong language's
-    phrases could cut real speech."""
+    per clip, so the format has no one language), the fillers are only the sounds every list shares (hmm, eh,
+    ah, uh): a word of one list can be a real word in another ("um" is Portuguese for "a"), and there are no
+    phrases, since a wrong language's phrases could cut real speech."""
     known = LANGUAGES.get(str(language or "").lower().split("-")[0].split("_")[0])
     if known:
         return list(known[key])

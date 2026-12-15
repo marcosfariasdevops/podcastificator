@@ -812,10 +812,10 @@ def _slug(text: str) -> str:
 
 
 def _prefill(f: Format, d: dict) -> dict:
-    """_settings(f) for the New project form: a language the format's file does not name (or leaves on auto), or a model it does not name, comes from
-    Settings → Transcription (d, from config.defaults()) instead of the built-in default."""
+    """_settings(f) for the New project form: a language the format's file does not name or leaves on auto, or a model it does not name, comes
+    from Settings → Transcription (d, from config.defaults()) instead of the built-in default."""
     s, raw = _settings(f), yaml.safe_load(f.path.read_text()) or {}
-    if raw.get("language", "auto") == "auto":   # a starter (language: auto) offers the Settings language
+    if raw.get("language", "auto") == "auto":   # on auto, the starters' language, the form offers the Settings one
         s["language"] = d["language"]
     if "model" not in (raw.get("transcription") or {}):
         s["transcription.model"] = d["transcription"]["model"]
