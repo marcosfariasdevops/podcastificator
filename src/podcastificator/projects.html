@@ -46,7 +46,7 @@
   .badge { display:inline-block; font-size:11px; font-weight:600; padding:2px 8px; border-radius:999px; border:1px solid currentColor; }
   .st-audio { color:var(--mute); } .st-prepare { color:var(--warn); } .st-edit { color:var(--s0); } .st-done { color:var(--ok); } .warn-note { color:var(--warn); margin:8px 0 0; } .st-error { color:var(--cut); }
 
-  .wb { display:grid; grid-template-rows:52px minmax(0,1fr); height:100vh; }
+  .wb { display:grid; grid-template-rows:52px minmax(0,1fr); grid-template-columns:minmax(0,1fr); height:100vh; }
   .top { grid-column:1 / -1; display:flex; align-items:center; gap:10px; padding:0 18px; border-bottom:1px solid var(--line); }
   .top h1 { font:600 15px/1 var(--ui); margin:0; } .top .sp { flex:1; }
   .main { overflow:auto; padding:28px 48px 100px; }
@@ -78,7 +78,6 @@
   [data-shell="window"] #quit, [data-shell="window"] .top a[href="#settings"] { display:none; }
   @media (max-width:600px) { .main { padding:20px 18px 80px; } .top { gap:6px; padding:0 12px; } }
   @media (max-width:440px) { .top h1 { display:none; } }   /* the breadcrumb's Projects link leads home */
-  .form { max-width:420px; }
   .step { display:grid; grid-template-columns:34px 1fr; gap:0 14px; margin-top:22px; }
   .step .n { width:28px; height:28px; border-radius:50%; border:1.5px solid var(--line); display:grid; place-items:center; font-weight:600; font-size:13px; color:var(--mute); }
   .step.done .n { background:var(--ok); border-color:var(--ok); color:var(--paper); }
@@ -98,6 +97,45 @@
   .warn { color:var(--warn); font-size:13px; margin:8px 0 0; padding-left:18px; }
   .exp { display:flex; gap:12px; align-items:baseline; padding:5px 0; border-bottom:1px solid var(--line); font-size:14px; }
   .exp a { color:var(--ink); font-weight:600; }
+
+  /* Settings: a sidebar of three pages and libadwaita's preference rows (title and hint left, control right). */
+  .prefs { display:grid; grid-template-columns:190px minmax(0,1fr); gap:32px; max-width:980px; }
+  .prefs-nav { display:flex; flex-direction:column; gap:2px; }
+  .prefs-nav a { padding:8px 12px; border-radius:8px; color:var(--mute); text-decoration:none; font-size:14px; }
+  .prefs-nav a:hover { color:var(--ink); }
+  .prefs-nav .on { background:var(--hover); color:var(--ink); font-weight:600; }
+  .prefs-page { max-width:640px; }
+  .prefs-page > h2 { margin:0 0 18px; }
+  .group { margin:0 0 26px; }
+  .group-h { display:flex; align-items:center; gap:10px; }
+  .group h3 { font:600 14px var(--ui); margin:0 0 4px; }
+  .group .desc { font-size:12.5px; color:var(--mute); margin:0 0 8px; }
+  .box { background:var(--sheet); border:1px solid var(--line); border-radius:12px; }
+  .box > * + * { border-top:1px solid var(--line); }
+  .prow { display:flex; align-items:center; gap:16px; padding:10px 14px; min-height:52px; }
+  .prow-t { flex:1; min-width:0; }
+  .prow-t > label, .prow-t > span { display:block; margin:0; font-size:14px; color:var(--ink); }
+  .prow-t > small { display:block; font-size:12px; color:var(--mute); overflow-wrap:anywhere; }
+  .prow-c { display:flex; align-items:center; gap:8px; flex-wrap:wrap; justify-content:flex-end; }
+  .prow-c select, .prow-c input:not([type=checkbox]):not([type=radio]) { width:auto; min-width:200px; max-width:280px; }
+  input.switch { appearance:none; width:40px; height:22px; border-radius:999px; background:var(--line); position:relative; cursor:pointer; flex:none; margin:0; padding:0; border:0; transition:background .15s; }
+  input.switch::before { content:""; position:absolute; left:2px; top:2px; width:18px; height:18px; border-radius:50%; background:var(--sheet); transition:left .15s; }
+  input.switch:checked { background:var(--s0); }
+  input.switch:checked::before { left:20px; }
+  input.switch:disabled { opacity:.4; cursor:default; }
+  .seg { display:inline-flex; border:1px solid var(--line); border-radius:999px; padding:2px; }
+  .seg input { position:absolute; opacity:0; pointer-events:none; }
+  .seg label { display:block; margin:0; font-size:13px; color:inherit; }
+  .seg span { display:block; padding:5px 12px; border-radius:999px; font-size:13px; cursor:pointer; }
+  .seg input:checked + span { background:var(--ink); color:var(--paper); }
+  .seg input:focus-visible + span { outline:2px solid var(--ink); outline-offset:2px; }
+  .prow-x summary { padding:12px 14px; cursor:pointer; font-size:14px; }
+  .x-body { padding:0 14px 12px; }
+  .x-body input, .x-body select { width:100%; }
+  .x-body p { margin:8px 0 0; }
+  #ol-list .prow + .prow { border-top:1px solid var(--line); }
+  @media (max-width:720px) { .prefs { grid-template-columns:minmax(0,1fr); gap:14px; } .prefs-nav { flex-direction:row; overflow-x:auto; gap:4px; } .prow { flex-wrap:wrap; } .prow-t { flex:1 1 180px; }
+    .prow-c select, .prow-c input:not([type=checkbox]):not([type=radio]) { min-width:0; width:100%; max-width:none; } }
 </style>
 </head>
 <body>
@@ -170,7 +208,7 @@ function poll(name) {
 
 function render() {
   const main = document.getElementById("main");
-  if (location.hash === "#settings") return settings();
+  if (location.hash.startsWith("#settings")) return settings();
   const f = folder(), p = !f && cur() ? P() : null;
   if (f) return main.innerHTML = browse(f);
   if (!cur()) return main.innerHTML = browse([]);
@@ -252,24 +290,37 @@ function openProject() {
   dlg.showModal();
 }
 
+// The pages share these rows, so Settings has one shape: a title and a hint on the left, the control on the right, in
+// the boxes libadwaita gives its preferences. Every string the caller passes is already escaped.
+const group = (title, body, { desc, extra } = {}) => `<section class="group"><div class="group-h"><h3>${title}</h3>${extra || ""}</div>${desc ? `<p class="desc">${desc}</p>` : ""}<div class="box">${body}</div></section>`;
+const prow = (title, sub, control, forId) => `<div class="prow"><div class="prow-t">${forId ? `<label for="${forId}">${title}</label>` : `<span>${title}</span>`}${sub ? `<small>${sub}</small>` : ""}</div><div class="prow-c">${control || ""}</div></div>`;
+// A feature switch has one per AI feature and so no id: the caller passes the attribute that names it.
+const sw = (attrs, on, off, extra) => `<input type="checkbox" role="switch" class="switch" ${attrs}${on ? " checked" : ""}${off ? " disabled" : ""}${extra ? " " + extra : ""}>`;
+const expander = (summary, body, open) => `<details class="prow-x"${open ? " open" : ""}><summary>${summary}</summary><div class="x-body">${body}</div></details>`;
+const SECS = [["general", "#settings"], ["transcription", "#settings/transcription"], ["ai", "#settings/ai"]];
+function prefs(sec, body) {
+  const nav = SECS.map(([k, href]) => `<a href="${href}"${k === sec ? ' class="on" aria-current="page"' : ""}>${esc(t("settings.section." + k))}</a>`).join("");
+  return `<div class="prefs"><nav class="prefs-nav" aria-label="${esc(t("settings.sections"))}">${nav}</nav><div class="prefs-page"><h2>${esc(t("settings.section." + sec))}</h2>${body}</div></div>`;
+}
+
 // AI provider: which model the AI features ask. The keys never come back from the server, only whether one is saved.
 function providerForm(a) {
   const c = a.cloud[a.provider], cloud = !!c;
   const keyHint = !cloud ? "" : esc(c.env ? t("settings.provider.key_env", { name: c.envName }) : c.saved ? t("settings.provider.key_saved") : t("settings.provider.key_set", { name: c.envName }));
-  return `<div class="step now"><span class="n">${esc(t("settings.step.ai"))}</span><div><h3>${esc(t("settings.provider.title"))}</h3>
-    <p class="mute">${esc(t("settings.provider.intro"))}</p>
-    <div class="form"><label for="ai-p">${esc(t("settings.provider.label"))}</label><select id="ai-p">${Object.entries(a.providers).map(([k, v]) =>
-      `<option value="${k}" ${k === a.provider ? "selected" : ""}>${esc(v)}</option>`).join("")}</select>
-    ${cloud ? `<p class="warn-note">${esc(t("settings.provider.cloud_warn", { name: a.providers[a.provider] }))}</p>
-      <label for="ai-key">${esc(t("settings.provider.api_key"))}</label><input id="ai-key" type="password" autocomplete="off" placeholder="${c.saved || c.env ? "••••••••" : ""}">
-      <p class="hint">${keyHint}</p>
-      <label for="ai-m">${esc(t("settings.provider.model"))}</label><input id="ai-m" list="ai-models" value="${esc(c.model)}"><datalist id="ai-models"></datalist>
-      <p class="hint" id="ai-mh"><button class="quiet" id="ai-list" type="button">${esc(t("settings.provider.list_models"))}</button></p>
-      ${a.provider === "openai" ? `<label for="ai-url">${esc(t("settings.provider.base_url"))}</label><input id="ai-url" value="${esc(a.baseUrl)}" placeholder="https://api.openai.com/v1">
-        <p class="hint">${esc(t("settings.provider.base_url_hint"))}</p>` : ""}` : ""}
-    <p><button class="primary" id="ai-save" type="button">${esc(t("settings.save"))}</button>
-    ${cloud ? (c.unavailable ? ` <span class="badge st-prepare">${esc(c.unavailable)}</span>` : ` <span class="badge st-done">${esc(t("settings.ready"))}</span>`) : ""}</p>
-    <p class="err" id="ai-err"></p></div></div></div>`;
+  let rows = prow(esc(t("settings.provider.label")), "", `<select id="ai-p">${Object.entries(a.providers).map(([k, v]) =>
+    `<option value="${k}" ${k === a.provider ? "selected" : ""}>${esc(v)}</option>`).join("")}</select>`, "ai-p");
+  if (cloud) {
+    rows += prow(esc(t("settings.provider.api_key")), keyHint, `<input id="ai-key" type="password" autocomplete="off" placeholder="${c.saved || c.env ? "••••••••" : ""}">`, "ai-key");
+    rows += prow(esc(t("settings.provider.model")), `<span id="ai-mh"><button class="quiet" id="ai-list" type="button">${esc(t("settings.provider.list_models"))}</button></span>`,
+      `<input id="ai-m" list="ai-models" value="${esc(c.model)}"><datalist id="ai-models"></datalist>`, "ai-m");
+    if (a.provider === "openai") rows += expander(esc(t("settings.provider.base_url")),
+      `<input id="ai-url" value="${esc(a.baseUrl)}" placeholder="https://api.openai.com/v1"><p class="hint">${esc(t("settings.provider.base_url_hint"))}</p>`);
+  }
+  // the local provider is saved as soon as it is picked, so only a cloud one, with its key and model, has a Save
+  if (cloud) rows += prow("", "", `<button class="primary" id="ai-save" type="button">${esc(t("settings.save"))}</button>
+    ${c.unavailable ? `<span class="badge st-prepare">${esc(c.unavailable)}</span>` : `<span class="badge st-done">${esc(t("settings.ready"))}</span>`}`);
+  return group(esc(t("settings.provider.title")), rows, { desc: esc(t("settings.provider.intro")) })
+    + (cloud ? `<p class="warn-note">${esc(t("settings.provider.cloud_warn", { name: a.providers[a.provider] }))}</p>` : "") + `<p class="err" id="ai-err"></p>`;
 }
 function wireProvider(a) {
   const $ = id => document.getElementById(id);
@@ -282,7 +333,7 @@ function wireProvider(a) {
       $("ai-mh").textContent = tn("settings.provider.models_found", r.models.length);
     } catch (e) { $("ai-err").textContent = e.message; }
   };
-  $("ai-save").onclick = () => saveProvider(a, providerBody(a));
+  if ($("ai-save")) $("ai-save").onclick = () => saveProvider(a, providerBody(a));
 }
 function providerBody(a) {
   const v = id => document.getElementById(id)?.value;
@@ -313,28 +364,23 @@ function applyTheme(v) {
 }
 function appearanceForm(g) {
   const cur = g.saved.appearance || "system";
-  return `<div class="step now"><span class="n">${esc(t("settings.step.look"))}</span><div><h3>${esc(t("settings.appearance.title"))}</h3>
-    <p class="mute">${esc(t("settings.appearance.intro"))}</p>
-    <div class="form"><label for="ap">${esc(t("settings.appearance.label"))}</label><select id="ap">${["system", "light", "dark"].map(k =>
-      `<option value="${k}" ${k === cur ? "selected" : ""}>${esc(t("settings.appearance." + k))}</option>`).join("")}</select>
-    <p class="err" id="ap-err"></p></div></div></div>`;
+  const seg = `<div class="seg" role="radiogroup" aria-label="${esc(t("settings.appearance.label"))}">${["system", "light", "dark"].map(k =>
+    `<label><input type="radio" name="ap" value="${k}" ${k === cur ? "checked" : ""}><span>${esc(t("settings.appearance." + k))}</span></label>`).join("")}</div>`;
+  return group(esc(t("settings.appearance.title")), prow(esc(t("settings.appearance.label")), "", seg), { desc: esc(t("settings.appearance.intro")) }) + `<p class="err" id="ap-err"></p>`;
 }
 function wireAppearance() {
-  const sel = document.getElementById("ap");
-  sel.onchange = async () => {
+  document.querySelectorAll('.seg input[name="ap"]').forEach(sel => sel.onchange = async () => {
     try { await api("/api/settings", { method: "PUT", body: JSON.stringify({ appearance: sel.value }) }); applyTheme(sel.value); }
     catch (e) { document.getElementById("ap-err").textContent = e.message; }
-  };
+  });
 }
 
 // Language: the interface language. It applies on the next page load, so a saved choice reloads the page.
 function languageForm(g) {
   const cur = g.saved.language_ui || "system";
-  return `<div class="step now"><span class="n">${esc(t("settings.step.lang"))}</span><div><h3>${esc(t("settings.language.title"))}</h3>
-    <p class="mute">${esc(t("settings.language.intro"))}</p>
-    <div class="form"><label for="lg">${esc(t("settings.language.label"))}</label><select id="lg">${["system", "en", "pt-BR"].map(k =>
-      `<option value="${k}" ${k === cur ? "selected" : ""}>${esc(t("settings.language." + k))}</option>`).join("")}</select>
-    <p class="err" id="lg-err"></p></div></div></div>`;
+  return group(esc(t("settings.language.title")), prow(esc(t("settings.language.label")), "", `<select id="lg">${["system", "en", "pt-BR"].map(k =>
+    `<option value="${k}" ${k === cur ? "selected" : ""}>${esc(t("settings.language." + k))}</option>`).join("")}</select>`, "lg"),
+    { desc: esc(t("settings.language.intro")) }) + `<p class="err" id="lg-err"></p>`;
 }
 function wireLanguage() {
   const sel = document.getElementById("lg");
@@ -348,17 +394,15 @@ function wireLanguage() {
 // which in the Flatpak also gives the app access to it); in a browser outside the Flatpak a path can be typed too.
 function libraryForm(g) {
   const fixed = g.episodesFixed, typed = !g.flatpak;
-  return `<div class="step now"><span class="n">${esc(t("settings.step.lib"))}</span><div><h3>${esc(t("settings.library.title"))}</h3>
-    <p class="mute">${esc(t("settings.library.intro"))}</p>
-    <div class="form"><label>${esc(t("settings.library.label"))}</label>
-    <p><b>${esc(g.episodesShown)}</b>${g.episodes !== g.episodesShown ? `<br><span class="hint">${esc(g.episodes)}</span>` : ""}</p>
-    ${fixed ? `<p class="hint">${esc(t("settings.set_by", { name: fixed }))}</p>` : `
-      ${g.picker ? `<p><button class="primary" id="lib-pick" type="button">${esc(t("settings.library.choose"))}</button></p>` : ""}
-      ${typed ? `<input id="lib-path" placeholder="${esc(g.episodesDefault)}" value="${g.saved.episodes ? esc(g.saved.episodes) : ""}">
-        <p class="hint">${esc(t("settings.library.hint", { path: g.episodesDefault }))}</p>
-        <p><button id="lib-save" type="button">${esc(t("settings.save"))}</button></p>` : ""}
-      ${g.saved.episodes ? `<p><button class="quiet" id="lib-default" type="button">${esc(t("settings.library.default", { path: g.episodesDefault }))}</button></p>` : ""}`}
-    <p class="err" id="lib-err"></p></div></div></div>`;
+  const sub = `<b>${esc(g.episodesShown)}</b>${g.episodes !== g.episodesShown ? `<br>${esc(g.episodes)}` : ""}`;
+  const rows = prow(esc(t("settings.library.label")), fixed ? `${sub}<br>${esc(t("settings.set_by", { name: fixed }))}` : sub,
+      !fixed && g.picker ? `<button class="primary" id="lib-pick" type="button">${esc(t("settings.library.choose"))}</button>` : "")
+    + (!fixed && typed ? expander(esc(t("settings.library.type_path")),
+      `<input id="lib-path" placeholder="${esc(g.episodesDefault)}" value="${g.saved.episodes ? esc(g.saved.episodes) : ""}">
+       <p class="hint">${esc(t("settings.library.hint", { path: g.episodesDefault }))}</p>
+       <p><button id="lib-save" type="button">${esc(t("settings.save"))}</button></p>`) : "")
+    + (!fixed && g.saved.episodes ? prow("", "", `<button class="quiet" id="lib-default" type="button">${esc(t("settings.library.default", { path: g.episodesDefault }))}</button>`) : "");
+  return group(esc(t("settings.library.title")), rows, { desc: esc(t("settings.library.intro")) }) + `<p class="err" id="lib-err"></p>`;
 }
 // Transcription: the model and language a project starts from, and the models downloaded.
 const MB = b => b >= 1e9 ? nf(b / 1e9) + " GB" : Math.round(b / 1e6) + " MB";
@@ -366,19 +410,15 @@ function transcriptionForm(g, w) {
   const tc = g.transcription, langs = ["auto", "pt", "en", "es", "fr", "de", "it"].map(c => [c, t("settings.whisper_lang." + c)]);
   if (!langs.some(l => l[0] === tc.language)) langs.push([tc.language, tc.language]);
   const speed = m => m.speed;   // the server words the note in the language in use
-  return `<div class="step now"><span class="n">${esc(t("settings.step.tr"))}</span><div><h3>${esc(t("settings.transcription.title"))}</h3>
-    <p class="mute">${esc(t("settings.transcription.intro"))}</p>
-    <div class="form"><label for="tr-model">${esc(t("settings.transcription.model"))}</label><select id="tr-model">${w.models.map(m =>
-      `<option value="${m.name}" ${m.name === tc.model ? "selected" : ""}>${m.name}: ~${MB(m.mb * 1e6)}, ${esc(speed(m))}</option>`).join("")}</select>
-    <label for="tr-lang">${esc(t("settings.transcription.language"))}</label><select id="tr-lang">${langs.map(([c, n]) =>
-      `<option value="${esc(c)}" ${c === tc.language ? "selected" : ""}>${esc(n)}${c === "auto" ? "" : " (" + esc(c) + ")"}</option>`).join("")}</select>
-    <p class="hint">${esc(t("settings.transcription.auto_hint"))}</p>
-    <h4>${esc(t("settings.transcription.downloaded"))}</h4>
-    ${w.models.some(m => m.bytes != null) ? w.models.filter(m => m.bytes != null).map(m =>
-      `<p><b>${m.name}</b>: ${MB(m.bytes)} <button class="quiet" data-rm="${m.name}" type="button">${esc(t("settings.remove"))}</button></p>`).join("")
-      : `<p class="hint">${esc(t("settings.transcription.none"))}</p>`}
-    <p class="hint">${esc(t("settings.transcription.cache", { path: w.cache }))}</p>
-    <p class="err" id="tr-err"></p></div></div></div>`;
+  const rows = prow(esc(t("settings.transcription.model")), "", `<select id="tr-model">${w.models.map(m =>
+      `<option value="${m.name}" ${m.name === tc.model ? "selected" : ""}>${m.name}: ~${MB(m.mb * 1e6)}, ${esc(speed(m))}</option>`).join("")}</select>`, "tr-model")
+    + prow(esc(t("settings.transcription.language")), esc(t("settings.transcription.auto_hint")), `<select id="tr-lang">${langs.map(([c, n]) =>
+      `<option value="${esc(c)}" ${c === tc.language ? "selected" : ""}>${esc(n)}${c === "auto" ? "" : " (" + esc(c) + ")"}</option>`).join("")}</select>`, "tr-lang");
+  const done = w.models.filter(m => m.bytes != null);
+  return group(esc(t("settings.transcription.defaults")), rows, { desc: esc(t("settings.transcription.intro")) }) + `<p class="err" id="tr-err"></p>`
+    + group(esc(t("settings.transcription.downloaded")), done.length ? done.map(m =>
+      prow(esc(m.name), MB(m.bytes), `<button class="quiet" data-rm="${esc(m.name)}" type="button">${esc(t("settings.remove"))}</button>`)).join("")
+      : prow(esc(t("settings.transcription.none")), "", ""), { desc: esc(t("settings.transcription.cache", { path: w.cache })) });
 }
 function wireTranscription() {
   const $ = id => document.getElementById(id), err = e => $("tr-err").textContent = e.message;
@@ -396,12 +436,9 @@ function wireTranscription() {
 function notifyForm(g) {
   const ask = !g.window && typeof Notification !== "undefined";
   const on = ask && Notification.permission === "granted" && localStorage.notify === "1";
-  return `<div class="step now"><span class="n">${esc(t("settings.step.ntf"))}</span><div><h3>${esc(t("settings.notify.title"))}</h3>
-    <p class="mute">${esc(t(g.window ? "settings.notify.intro_window" : "settings.notify.intro_web"))}</p>
-    ${g.window ? `<p><label><input type="checkbox" id="ntf-on" ${g.saved.notifications ? "checked" : ""}> ${esc(t("settings.notify.on"))}</label></p>` : ""}
-    ${ask ? `<p><label><input type="checkbox" id="ntf-web" ${on ? "checked" : ""}> ${esc(t("settings.notify.web"))}</label></p>
-      <p class="hint">${esc(t(Notification.permission === "denied" ? "settings.notify.denied" : "settings.notify.ask"))}</p>` : ""}
-    <p class="err" id="ntf-err"></p></div></div>`;
+  const rows = (g.window ? prow(esc(t("settings.notify.on")), "", sw('id="ntf-on"', g.saved.notifications)) : "")
+    + (ask ? prow(esc(t("settings.notify.web")), esc(t(Notification.permission === "denied" ? "settings.notify.denied" : "settings.notify.ask")), sw('id="ntf-web"', on)) : "");
+  return group(esc(t("settings.notify.title")), rows, { desc: esc(t(g.window ? "settings.notify.intro_window" : "settings.notify.intro_web")) }) + `<p class="err" id="ntf-err"></p>`;
 }
 function wireNotify() {
   const $ = id => document.getElementById(id);
@@ -444,26 +481,27 @@ function wireLibrary() {
 function ollamaForm(s) {
   const inst = s.instance === "own" || s.instance === "system" ? s.instance : "url";
   const url = inst === "url" ? s.instance : "";
-  return `<div class="form"><label for="ol-i">${esc(t("settings.ollama.instance"))}</label>
-    <select id="ol-i" ${s.instanceEnv || s.running ? "disabled" : ""}>
+  const extra = s.ready ? `<span class="badge st-done">${esc(t("settings.ready"))}</span>`
+    : `<span class="badge st-prepare">${esc(s.running ? t("settings.local.setting_up") : s.reason)}</span>`;
+  const rows = prow(esc(t("settings.ollama.instance")), s.instanceEnv ? esc(t("settings.set_by_url", { name: s.instanceEnv, url: s.url || "" })) : "",
+      `<select id="ol-i" ${s.instanceEnv || s.running ? "disabled" : ""}>
       <option value="own" ${inst === "own" ? "selected" : ""}>${esc(t("settings.ollama.own"))}</option>
       <option value="system" ${inst === "system" ? "selected" : ""}>${esc(t("settings.ollama.system"))}</option>
-      <option value="url" ${inst === "url" ? "selected" : ""}>${esc(t("settings.ollama.url"))}</option></select>
-    <input id="ol-url" placeholder="http://host:11434" value="${esc(url)}" ${inst === "url" && !s.instanceEnv ? "" : "hidden"}>
-    ${s.instanceEnv ? `<p class="hint">${esc(t("settings.set_by_url", { name: s.instanceEnv, url: s.url || "" }))}</p>` : ""}
-    <p><button id="ol-save" type="button" ${s.instanceEnv || s.running ? "disabled" : ""}>${esc(t("settings.ollama.save"))}</button>
-      <button class="quiet" id="ol-test" type="button" ${s.running ? "disabled" : ""}>${esc(t("settings.ollama.test"))}</button> <span class="hint" id="ol-res"></span></p>
-    <label for="ol-m">${esc(t("settings.provider.model"))}</label>
-    <input id="ol-m" list="ol-models" value="${esc(s.ollamaModel)}" ${s.modelEnv ? "disabled" : ""}>
-    <datalist id="ol-models"></datalist>
-    ${s.modelEnv ? `<p class="hint">${esc(t("settings.set_by", { name: s.modelEnv }))}</p>` : `<p><button id="ol-use" type="button">${esc(t("settings.ollama.use_model"))}</button></p>`}
-    ${s.note ? `<p class="hint" id="ol-note">${esc(s.note)}</p>` : ""}
-    <div id="ol-list" class="hint">${esc(t("settings.ollama.loading"))}</div>
-    <label for="ol-pull">${esc(t("settings.ollama.pull_label"))}</label>
-    <input id="ol-pull" placeholder="llama3.1:8b" autocomplete="off">
-    <p><button id="ol-pull-go" type="button" ${s.running || !s.aiOn ? "disabled" : ""}>${esc(t("settings.ollama.pull"))}</button>
-      <span class="hint">${esc(t("settings.ollama.pull_hint"))}</span></p>
-    <p class="err" id="ol-err"></p></div>`;
+      <option value="url" ${inst === "url" ? "selected" : ""}>${esc(t("settings.ollama.url"))}</option></select>`, "ol-i")
+    + prow("", "", `<input id="ol-url" placeholder="http://host:11434" value="${esc(url)}" ${inst === "url" && !s.instanceEnv ? "" : "hidden"}>
+      <button id="ol-save" type="button" ${s.instanceEnv || s.running ? "disabled" : ""}>${esc(t("settings.ollama.save"))}</button>
+      <button class="quiet" id="ol-test" type="button" ${s.running ? "disabled" : ""}>${esc(t("settings.ollama.test"))}</button>
+      <span class="hint" id="ol-res"></span>`)
+    + prow(esc(t("settings.provider.model")), s.note ? `<span id="ol-note">${esc(s.note)}</span>` : "",
+      `<input id="ol-m" list="ol-models" value="${esc(s.ollamaModel)}" ${s.modelEnv ? "disabled" : ""}><datalist id="ol-models"></datalist>
+      ${s.modelEnv ? `<span class="hint">${esc(t("settings.set_by", { name: s.modelEnv }))}</span>` : `<button id="ol-use" type="button">${esc(t("settings.ollama.use_model"))}</button>`}`, "ol-m")
+    + `<div id="ol-list">${prow(esc(t("settings.ollama.loading")), "", "")}</div>`
+    + expander(esc(t("settings.ollama.pull_label")), `<input id="ol-pull" placeholder="llama3.1:8b" autocomplete="off">
+      <p><button id="ol-pull-go" type="button" ${s.running || !s.aiOn ? "disabled" : ""}>${esc(t("settings.ollama.pull"))}</button>
+      <span class="hint">${esc(t("settings.ollama.pull_hint"))}</span></p>`)
+    + prow("", "", `<button class="primary" id="ai-on" ${s.running || !s.aiOn ? "disabled" : ""}>${esc(t(s.ready ? "settings.local.run_again" : "settings.local.setup"))}</button>`)
+    + expander(esc(t("settings.local.log")), `<pre class="log" id="ai-log" ${s.log.length ? "" : "hidden"}>${esc(s.log.join("\n"))}</pre>${s.error ? `<p class="err">${esc(s.error)}</p>` : ""}`, s.running);
+  return group(esc(t("settings.local.title")), rows, { desc: esc(t("settings.local.intro", { model: s.ollamaModel })), extra }) + `<p class="err" id="ol-err"></p>`;
 }
 function wireOllama(s) {
   const $ = id => document.getElementById(id);
@@ -502,27 +540,26 @@ function wireOllama(s) {
   };
   const list = r => {
     $("ol-models").innerHTML = r.models.map(m => `<option value="${esc(m.name)}">`).join("");
-    $("ol-list").innerHTML = r.models.length ? r.models.map(m => `<div>${esc(m.name)}, ${nf(m.size / 1e9)} GB
-      ${same(m.name, s.ollamaModel) ? esc(t("settings.ollama.in_use")) : `<button class="quiet" data-use="${esc(m.name)}" type="button" ${s.modelEnv ? "disabled" : ""}>${esc(t("settings.use"))}</button>`}
-      ${m.pulled && !same(m.name, s.ollamaModel) ? `<button class="quiet" data-rm="${esc(m.name)}" type="button" ${s.aiOn ? "" : `disabled title="${esc(t("settings.ollama.ai_off_first"))}"`}>${esc(t("settings.remove"))}</button>` : ""}</div>`).join("")
-      : esc(t("settings.ollama.no_models"));
+    $("ol-list").innerHTML = r.models.length ? r.models.map(m => prow(esc(m.name), nf(m.size / 1e9) + " GB",
+      `${same(m.name, s.ollamaModel) ? `<span class="mute">${esc(t("settings.ollama.in_use"))}</span>` : `<button class="quiet" data-use="${esc(m.name)}" type="button" ${s.modelEnv ? "disabled" : ""}>${esc(t("settings.use"))}</button>`}
+      ${m.pulled && !same(m.name, s.ollamaModel) ? `<button class="quiet" data-rm="${esc(m.name)}" type="button" ${s.aiOn ? "" : `disabled title="${esc(t("settings.ollama.ai_off_first"))}"`}>${esc(t("settings.remove"))}</button>` : ""}`)).join("")
+      : prow(esc(t("settings.ollama.no_models")), "", "");
     $("ol-list").querySelectorAll("[data-use]").forEach(b => b.onclick = () => put({ ollama_model: b.dataset.use }));
     $("ol-list").querySelectorAll("[data-rm]").forEach(b => b.onclick = async () => {
       try { list(await api("/api/local-ai/delete", { method: "POST", body: JSON.stringify({ model: b.dataset.rm }) })); }
       catch (e) { $("ol-err").textContent = e.message; }
     });
   };
-  api("/api/local-ai/models").then(list, e => { $("ol-list").textContent = e.message; });
+  api("/api/local-ai/models").then(list, e => { $("ol-list").innerHTML = prow(esc(e.message), "", ""); });
 }
 
 // The AI features: each switch hides its button in the episode page and its endpoint refuses it; the first turns the
 // whole AI off (and stops the app's own ollama serve). They apply to every provider.
 function aiFeaturesForm(g) {
   const off = g.saved.ai_features || {};
-  return `<div class="form"><p><label><input type="checkbox" id="aif-on" ${g.saved.ai_on ? "checked" : ""}> ${esc(t("settings.ai.use"))}</label></p>
-    <p class="hint">${esc(t("settings.ai.hint"))}</p>
-    ${Object.entries(g.aiFeatures).map(([k, label]) => `<p><label><input type="checkbox" data-aif="${esc(k)}" ${off[k] === false ? "" : "checked"} ${g.saved.ai_on ? "" : "disabled"}> ${esc(label)}</label></p>`).join("")}
-    <p class="err" id="aif-err"></p></div>`;
+  const rows = prow(esc(t("settings.ai.use")), "", sw('id="aif-on"', g.saved.ai_on))
+    + Object.entries(g.aiFeatures).map(([k, label]) => prow(esc(label), "", sw(`data-aif="${esc(k)}"`, off[k] !== false, !g.saved.ai_on))).join("");
+  return group(esc(t("settings.ai.title")), rows, { desc: esc(t("settings.ai.hint")) }) + `<p class="err" id="aif-err"></p>`;
 }
 function wireAiFeatures(g) {
   const $ = id => document.getElementById(id);
@@ -537,42 +574,51 @@ function wireAiFeatures(g) {
 }
 
 async function settings(setup) {
-  const main = document.getElementById("main");
+  const main = document.getElementById("main"), hash = location.hash;
+  const want = hash.split("/")[1] || "general";
+  const sec = SECS.some(x => x[0] === want) ? want : "general";
   let s, a, g, w;
-  try { [s, a, g, w] = await Promise.all([api("/api/local-ai", setup ? { method: "POST", body: "{}" } : undefined), api("/api/ai-provider"), api("/api/settings"), api("/api/whisper-models")]); }
-  catch (e) { return main.innerHTML = `<h2>${esc(t("home.settings"))}</h2><p class="err">${esc(e.message)}</p>`; }
-  if (location.hash !== "#settings") return;
-  main.innerHTML = `<h2>${esc(t("home.settings"))}</h2>${languageForm(g)}${appearanceForm(g)}${libraryForm(g)}${notifyForm(g)}${transcriptionForm(g, w)}${providerForm(a)}<div class="step ${a.provider === "ollama" ? "now" : "later"}"><span class="n">${esc(t("settings.step.ai"))}</span><div><h3>${esc(t("settings.local.title"))}</h3>
-    <p class="mute">${esc(t("settings.local.intro", { model: s.ollamaModel }))}</p>
-    ${aiFeaturesForm(g)}
-    ${ollamaForm(s)}
-    <p>${s.ready ? `<span class="badge st-done">${esc(t("settings.ready"))}</span>` : `<span class="badge st-prepare">${esc(s.running ? t("settings.local.setting_up") : s.reason)}</span>`}
-</p>
-    <p><button class="primary" id="ai-on" ${s.running || !s.aiOn ? "disabled" : ""}>${esc(t(s.ready ? "settings.local.run_again" : "settings.local.setup"))}</button></p>
-    <pre class="log" id="ai-log" ${s.log.length ? "" : "hidden"}>${esc(s.log.join("\n"))}</pre>${s.error ? `<p class="err">${esc(s.error)}</p>` : ""}</div></div>`;
-  wireProvider(a);
-  wireLibrary();
-  wireOllama(s);
-  wireAiFeatures(g);
+  try {
+    if (sec === "general") g = await api("/api/settings");
+    else if (sec === "transcription") [g, w] = await Promise.all([api("/api/settings"), api("/api/whisper-models")]);
+    else [s, a, g] = await Promise.all([api("/api/local-ai", setup ? { method: "POST", body: "{}" } : undefined), api("/api/ai-provider"), api("/api/settings")]);
+  } catch (e) {
+    if (location.hash === hash) main.innerHTML = prefs(sec, `<p class="err">${esc(e.message)}</p>`);
+    return;
+  }
+  if (location.hash !== hash) return;   // a navigation during the awaits has already drawn its own page
+  if (sec === "transcription") {
+    main.innerHTML = prefs(sec, transcriptionForm(g, w));
+    wireTranscription();
+    return;
+  }
+  if (sec === "ai") {
+    main.innerHTML = prefs(sec, aiFeaturesForm(g) + providerForm(a) + (a.provider === "ollama" ? ollamaForm(s) : ""));
+    wireAiFeatures(g);
+    wireProvider(a);
+    if (a.provider !== "ollama") return;   // the local page is only for the local provider
+    wireOllama(s);
+    document.getElementById("ai-on").onclick = () => settings(true);
+    // while a setup or pull runs, only the log is refreshed (a full render would wipe what is being typed); the page is
+    // drawn again when the job ends
+    const poll = async () => {
+      if (location.hash !== hash) return;
+      try {
+        const st = await api("/api/local-ai");
+        if (!st.running) return settings();
+        const log = document.getElementById("ai-log");
+        if (log) { log.hidden = !st.log.length; log.textContent = st.log.join("\n"); }
+      } catch (e) { /* the next tick tries again */ }
+      polling = setTimeout(poll, 1000);
+    };
+    if (s.running) { clearTimeout(polling); polling = setTimeout(poll, 1000); }
+    return;
+  }
+  main.innerHTML = prefs(sec, languageForm(g) + appearanceForm(g) + notifyForm(g) + libraryForm(g));
   wireLanguage();
   wireAppearance();
   wireNotify();
-  wireTranscription();
-  document.getElementById("ai-on").onclick = () => settings(true);
-  // while a setup or pull runs, only the log is refreshed (a full render would wipe what is being typed); the page is
-  // drawn again when the job ends
-  const poll = async () => {
-    if (location.hash !== "#settings") return;
-    try {
-      const st = await api("/api/local-ai");
-      if (!st.running) return settings();
-      const log = document.getElementById("ai-log");
-      log.hidden = !st.log.length;
-      log.textContent = st.log.join("\n");
-    } catch (e) { /* the next tick tries again */ }
-    polling = setTimeout(poll, 1000);
-  };
-  if (s.running) { clearTimeout(polling); polling = setTimeout(poll, 1000); }
+  wireLibrary();
 }
 
 function view(p) {
