@@ -28,6 +28,7 @@ def test_save_merges_and_none_restores_the_default(tmp_path):
     ({"episodes": "relative/path"}, "not an absolute path"),
     ({"episodes": 3}, "a folder path"),
     ({"local_ai": "maybe"}, "not yes, no or null"),
+    ({"appearance": "sepia"}, "not one of system, light, dark"),
     (["episodes"], "a JSON object"),
 ])
 def test_a_bad_change_fails_with_a_message_and_writes_nothing(change, msg):
@@ -54,3 +55,11 @@ def test_document_portal_paths_are_told_apart():
     assert portal.is_document("/run/user/1000/doc/ab12cd/Shows")
     assert not portal.is_document("/home/me/Music/Podcastificator")
     assert portal.host_path("/home/me/Music") == "/home/me/Music"
+
+
+def test_appearance_is_system_until_light_or_dark_is_chosen():
+    assert settings.appearance() == "system"
+    settings.save({"appearance": "dark"})
+    assert settings.appearance() == "dark"
+    settings.save({"appearance": "system"})   # the default is not stored
+    assert settings.appearance() == "system" and "appearance" not in json.loads(settings.FILE.read_text())

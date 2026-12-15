@@ -38,14 +38,20 @@ DEFAULTS: dict = {
 
 
 def defaults() -> dict:
-    """DEFAULTS with the app-wide transcription settings (Settings → Transcription) over them: the language and
-    the Whisper model a format that does not name its own uses."""
+    """DEFAULTS with the app-wide transcription settings (Settings → Transcription) over them: what the New project
+    form starts from. A format already made is not affected: load_format reads DEFAULTS, so changing the setting
+    never makes an existing episode outdated."""
     from . import settings   # settings.json lives beside the formats; imported here to keep config's import light
     saved, d = settings.load(), copy.deepcopy(DEFAULTS)
-    if saved["language"]:
-        d["language"] = saved["language"]
-    if saved["whisper_model"]:
-        d["transcription"]["model"] = saved["whisper_model"]
+    for key, check in (("language", settings.CHECKS["language"]), ("whisper_model", settings.CHECKS["whisper_model"])):
+        try:
+            v = check(saved[key])   # a hand-edited file may hold what save() would refuse
+        except ValueError:
+            continue
+        if v and key == "language":
+            d["language"] = v
+        elif v:
+            d["transcription"]["model"] = v
     return d
 
 
@@ -327,6 +333,6 @@ def load_format(name_or_path: str | Path) -> Format:
         known = ", ".join(f.stem for f in formats_dir().glob("*.yaml"))
         raise FileNotFoundError(f"format {name_or_path!r} not found (known: {known})")
     try:
-        return _build(p.resolve(), _merge(defaults(), yaml.safe_load(p.read_text()), ""))
+        return _build(p.resolve(), _merge(DEFAULTS, yaml.safe_load(p.read_text()), ""))
     except FormatError as e:
         raise FormatError(f"format {p.name}: {e}") from None

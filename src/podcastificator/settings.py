@@ -26,6 +26,7 @@ OLD_MARKER = CONFIG / "local-ai"   # before settings.json: "yes" or "no"
 
 DEFAULTS: dict = {
     "episodes": None,     # the episodes folder; None: default_episodes()
+    "appearance": None,   # "system" (None), "light" or "dark": the colour scheme of the window and the pages
     "local_ai": None,     # the first run's answer to "use the local AI?": "yes", "no", or None (not asked yet)
     "whisper_model": None,  # the Whisper model a format that names none uses; None: small
     "language": None,       # the spoken language (Whisper code) a format that names none uses, or "auto"; None: pt
@@ -61,12 +62,27 @@ def _language(v) -> str | None:
     """A Whisper language code (pt, en, haw...), "auto" to detect it, or None for the default."""
     if v is None:
         return None
-    if not isinstance(v, str) or not re.fullmatch(r"auto|[a-z]{2,3}", v.strip().lower()):
+    if not isinstance(v, str) or v.strip().lower() not in whispermodels.LANGUAGES | {whispermodels.AUTO}:
         raise ValueError(f"language: {v!r} is not a language code (pt, en, es...), auto or null")
     return v.strip().lower()
 
 
-CHECKS = {"episodes": _folder, "local_ai": _answer, "whisper_model": _model, "language": _language}
+APPEARANCES = ("system", "light", "dark")
+
+
+def _appearance(v) -> str | None:
+    if v not in (None, *APPEARANCES):
+        raise ValueError(f"appearance: {v!r} is not one of {', '.join(APPEARANCES)}")
+    return None if v == "system" else v   # system is the default, so it is not stored
+
+
+CHECKS = {"episodes": _folder, "local_ai": _answer, "appearance": _appearance,
+          "whisper_model": _model, "language": _language}
+
+
+def appearance() -> str:
+    """The colour scheme chosen: "system" (the default), "light" or "dark"."""
+    return load()["appearance"] or "system"
 
 
 def _read() -> dict:

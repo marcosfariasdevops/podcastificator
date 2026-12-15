@@ -46,6 +46,7 @@ from .prepared import StaleClip
 
 PAGE = Path(__file__).with_name("webui.html")
 HOME = Path(__file__).with_name("projects.html")
+THEME_COLORS = {"light": "#eef1ea", "dark": "#151a1b"}   # the pages' --paper in each scheme
 # The app icon, served under /app/ as the pages' favicon; the Flatpak installs the same file.
 APP = Path(__file__).with_name("app")
 APP_TYPES = {".svg": "image/svg+xml"}
@@ -62,7 +63,7 @@ self.addEventListener("activate", (e) => e.waitUntil(caches.keys()
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")   # a project folder or format name: no path, no dotfile
 UPLOADS = ".upload"
 # Format settings the home page's New project form sets, as "section.key": type. The rest come from the base format.
-FORMAT_FIELDS = {"language": str, "vocabulary": str, "max_duration": float, "edit.gap": float, "edit.max_pause": float,
+FORMAT_FIELDS = {"language": str, "vocabulary": str, "max_duration": float, "transcription.model": str, "edit.gap": float, "edit.max_pause": float,
                  "edit.pad": float, "edit.max_speedup": float, "output.format": str, "output.bitrate": str,
                  "output.loudness": float}
 OUT_TYPES = {".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".wav": "audio/wav", ".md": "text/plain; charset=utf-8"}
@@ -631,7 +632,7 @@ class Workspace:
         dirs = [d for d in self.root.iterdir() if (d / "episode.yaml").is_file()] if self.root.is_dir() else []
         dirs.sort(key=lambda d: (d / "episode.yaml").stat().st_mtime, reverse=True)
         fmts = [load_format(f) for f in sorted(config.formats_dir().glob("*.yaml"))]
-        return {"formats": [{"name": f.path.stem, "label": f.name, "settings": _settings(f)} for f in fmts],
+        return {"formats": [{"name": f.path.stem, "label": f.name, "settings": _prefill(f)} for f in fmts],
                 "defaults": _settings(config._build(config.formats_dir() / "defaults.yaml", config.defaults())),
                 "projects": [self.summary(d.name) for d in dirs]}
 
@@ -712,7 +713,7 @@ class Workspace:
         except Exception:
             dst.unlink()
             raise
-        return {"name": stem, "label": fmt.name, "settings": _settings(fmt)}
+        return {"name": stem, "label": fmt.name, "settings": _prefill(fmt)}
 
     def upload(self, name: str, filename: str, body, length: int) -> dict:
         """Keep one uploaded file in the project's .upload/ until add_uploads places the batch."""
@@ -794,9 +795,20 @@ def _slug(text: str) -> str:
     return s.strip("-")[:60].strip("-")
 
 
+def _prefill(f: Format) -> dict:
+    """_settings(f) for the New project form: a language or model the format's file does not name comes from
+    Settings → Transcription instead of the built-in default."""
+    s, raw, d = _settings(f), yaml.safe_load(f.path.read_text()) or {}, config.defaults()
+    if "language" not in raw:
+        s["language"] = d["language"]
+    if "model" not in (raw.get("transcription") or {}):
+        s["transcription.model"] = d["transcription"]["model"]
+    return s
+
+
 def _settings(f: Format) -> dict:
     """The FORMAT_FIELDS of a format, to prefill the New project form."""
-    return {"language": f.language, "vocabulary": f.vocabulary, "max_duration": f.max_duration,
+    return {"language": f.language, "transcription.model": f.transcription.model, "vocabulary": f.vocabulary, "max_duration": f.max_duration,
             "edit.gap": f.edit.gap, "edit.max_pause": f.edit.max_pause, "edit.pad": f.edit.pad,
             "edit.max_speedup": f.edit.max_speedup, "output.format": f.output.format,
             "output.bitrate": f.output.bitrate, "output.loudness": f.output.loudness}
@@ -905,7 +917,7 @@ def _handler(editor: Editor | None = None, ws: Workspace | None = None):
             if ws is not None:
                 try:
                     if path == "/":
-                        return self._send(200, HOME.read_bytes(), "text/html; charset=utf-8")
+                        return self._send(200, themed(HOME.read_bytes()), "text/html; charset=utf-8", [("Cache-Control", "no-store")])
                     if path == "/api/projects":
                         return self._json(ws.projects())
                     if path == "/api/local-ai":
@@ -939,7 +951,7 @@ def _handler(editor: Editor | None = None, ws: Workspace | None = None):
                 except StaleClip:
                     return self._send(303, b"", "text/plain", [("Location", f"/#{quote(name)}")])
             if path == "/":
-                return self._send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
+                return self._send(200, themed(PAGE.read_bytes()), "text/html; charset=utf-8", [("Cache-Control", "no-store")])
             if path == "/api/state":
                 return self._json(editor.state())
             if path == "/api/renders":
@@ -1097,11 +1109,25 @@ def _under(path: Path, root: Path) -> bool:
     return path == root or root in path.parents
 
 
+def themed(page: bytes, appearance: str | None = None) -> bytes:
+    """page with the chosen colour scheme in it before the first paint: data-theme on <html> for light or dark, and
+    the theme-color meta of the scheme in use (both, by media query, for System, which the CSS follows itself)."""
+    appearance = appearance or settings.appearance()
+    if appearance in THEME_COLORS:
+        attr, metas = f' data-theme="{appearance}"', f'<meta name="theme-color" content="{THEME_COLORS[appearance]}">'
+    else:
+        attr = ""
+        metas = "".join(f'<meta name="theme-color" content="{c}" media="(prefers-color-scheme: {n})">'
+                        for n, c in THEME_COLORS.items())
+    return (page.replace(b'<html lang="pt-BR">', f'<html lang="pt-BR"{attr}>'.encode(), 1)
+            .replace(b'<meta charset="utf-8">', b'<meta charset="utf-8">\n' + metas.encode(), 1))
+
+
 def settings_status(ws: Workspace) -> dict:
     """The Settings page's app-wide settings: the saved ones, and the episodes folder in use."""
     return {"saved": settings.load(), "episodes": str(ws.root), "episodesShown": portal.host_path(str(ws.root)),
             "episodesDefault": str(settings.default_episodes()), "episodesFixed": ws.fixed,
-            "transcription": {"model": config.defaults()["transcription"]["model"], "language": config.defaults()["language"]},
+            "transcription": {"model": (d := config.defaults())["transcription"]["model"], "language": d["language"]},
             "picker": portal.available(), "flatpak": bool(os.environ.get("FLATPAK_ID"))}
 
 
@@ -1119,7 +1145,10 @@ def remove_model(ws: Workspace, body: dict) -> dict:
     while a job runs, which might be using it."""
     if running(None, ws):
         raise ValueError("a job is running: remove the model when it is done")
-    freed = whispermodels.remove(str(body.get("name") or ""))
+    try:
+        freed = whispermodels.remove(str(body.get("name") or ""))
+    except OSError as e:
+        raise ValueError(f"could not remove the model: {e}") from None
     return {"freed": freed, **whispermodels.status()}
 
 

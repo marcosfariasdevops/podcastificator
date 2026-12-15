@@ -10,9 +10,9 @@ formats, commands and files.
 
 - The AI features (clip order, order check, retakes, cuts to fit, episode text, names) can use the Claude (Anthropic) or OpenAI API instead of the local Ollama model: **Settings → AI provider** picks the provider, the model (listed from the API) and the key, kept in `~/.config/podcastificator/ai.yaml` (mode 600), or `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` from the environment. Ollama stays the default.
 - App-wide settings are kept in one file, `~/.config/podcastificator/settings.json`, read and written by the Settings page (`GET`/`PUT /api/settings`), which is now split into sections. The local AI answer moves there from the old `local-ai` file.
+- **Settings → Appearance** chooses System (the default), Light or Dark. It applies without a restart: the app window switches its libadwaita style (header bar and page together), and a browser gets `data-theme` and the matching `theme-color` in the page before its first paint, so there is no flash. System follows the desktop's switch while the app is open.
 - **Settings → Library** chooses the episodes folder: through the desktop's folder chooser (the portal, which in the Flatpak keeps the app's access to that folder across restarts), or a typed path in a browser. `PODCASTIFICATOR_EPISODES` sets it from the environment.
-
-- **Settings → Transcription** sets the default Whisper model (tiny, base, small, medium, large-v3, with size and CPU speed) and the default language, including **Detect automatically** (`auto`, Whisper detects it per clip). A format's own `language` and `transcription.model` still win; the New project form starts from the defaults. The section lists the models already downloaded with their size on disk and a **Remove** button: the next prepare downloads a removed model again.
+- **Settings → Transcription** sets the default Whisper model (tiny, base, small, medium, large-v3, with size and CPU speed) and the default language, including **Detect automatically** (`auto`, Whisper detects it per clip). The New project form starts from the defaults (a format you start from that names its own language or model keeps it); formats already made are not changed, so no episode turns outdated. The section lists the models already downloaded with their size on disk and a **Remove** button: the next prepare downloads a removed model again.
 
 ### Fixed
 

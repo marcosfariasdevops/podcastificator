@@ -194,10 +194,10 @@ def test_settings_api_moves_the_episodes_folder(web, monkeypatch):
     assert code == 400 and "the command line" in err["error"] and not (tmp / "other").exists()
 
 
-def test_the_transcription_settings_api_saves_the_defaults_and_removes_a_model(web, monkeypatch):
-    from podcastificator import whispermodels
+def test_the_transcription_settings_api_saves_the_defaults_and_removes_a_model(web):
+    from podcastificator import config, whispermodels
+    from podcastificator.config import load_format
     call, ws, tmp = web
-    monkeypatch.setenv("HF_HUB_CACHE", str(tmp / "hub"))
     model = whispermodels.folder("medium") / "snapshots" / "a"
     model.mkdir(parents=True)
     (model / "model.bin").write_bytes(b"x" * 5000)
@@ -214,13 +214,27 @@ def test_the_transcription_settings_api_saves_the_defaults_and_removes_a_model(w
     code, g = put({"whisper_model": "base", "language": "auto"})
     assert code == 200 and g["transcription"] == {"model": "base", "language": "auto"}
     assert put({"whisper_model": "nope"})[0] == 400
-    # the New project form starts from the defaults
-    assert call("/api/projects")[1]["defaults"]["language"] == "auto"
+    # the New project form starts from the defaults, except where the base format names its own
+    D = call("/api/projects")[1]
+    assert (D["defaults"]["language"], D["defaults"]["transcription.model"]) == ("auto", "base")
+    bdc = next(f for f in D["formats"] if f["name"] == "bom-dia-cuite")["settings"]
+    assert (bdc["language"], bdc["transcription.model"]) == ("pt", "base")   # it names the language, not the model
+    code, made = call("/api/formats", {"name": "Novo", "base": "", "language": "auto", "transcription.model": "base"})
+    assert code == 200 and made["settings"]["language"] == "auto" and made["settings"]["transcription.model"] == "base"
+    assert "model: base" in (config.formats_dir() / "novo.yaml").read_text()
+    # an episode already made keeps its transcription whatever the setting says
+    put({"whisper_model": "large-v3", "language": "en"})
+    assert load_format("bom-dia-cuite").transcription.model == "small"
     code, w = call("/api/whisper-models")
     assert code == 200 and {m["name"]: m["bytes"] for m in w["models"]}["medium"] == 5000
     code, r = call("/api/whisper-models/remove", {"name": "medium"})
     assert code == 200 and r["freed"] == 5000 and not whispermodels.folder("medium").exists()
     assert call("/api/whisper-models/remove", {"name": "x"})[0] == 400
+    call("/api/projects", {"title": "Busy", "format": "bom-dia-cuite", "date": "2026-11-06"})
+    lock = ws._lock(next(iter(ws.projects()["projects"]))["name"])
+    with lock:   # a job is running: it might be using the model
+        code, err = call("/api/whisper-models/remove", {"name": "base"})
+    assert code == 400 and "a job is running" in (err if isinstance(err, str) else err.decode() if isinstance(err, bytes) else err["error"])
 
 
 def ws_base(call):

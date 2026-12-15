@@ -56,6 +56,14 @@ def run(root: Path, fixed: str | None = None, window=None) -> None:
         srv.server_close()
 
 
+SCHEMES = {"system": "DEFAULT", "light": "FORCE_LIGHT", "dark": "FORCE_DARK"}   # Adw.ColorScheme members
+
+
+def color_scheme(appearance: str | None) -> str:
+    """The name of the Adw.ColorScheme member for the Appearance setting; anything unknown follows the system."""
+    return SCHEMES.get(appearance or "system", "DEFAULT")
+
+
 def is_local(uri: str, base: str) -> bool:
     """A page of our own server (or WebKit's about:blank), which the window shows; anything else goes to the browser."""
     return uri.startswith(base) or uri == "about:blank"
@@ -116,6 +124,17 @@ def _window(url: str, stopped: threading.Event) -> None:   # pragma: no cover - 
         return GLib.SOURCE_CONTINUE
 
     GLib.timeout_add(500, watch)
+
+    seen = []
+
+    def appearance() -> bool:   # Settings > Appearance: the header bar and the page change together, no restart
+        if (now := settings.appearance()) != (seen[-1] if seen else None):
+            seen.append(now)
+            Adw.StyleManager.get_default().set_color_scheme(getattr(Adw.ColorScheme, color_scheme(now)))
+        return GLib.SOURCE_CONTINUE
+
+    appearance()   # before the window shows, so it opens in the chosen scheme
+    GLib.timeout_add(1000, appearance)
     app.run([])
 
 

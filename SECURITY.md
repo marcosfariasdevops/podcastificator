@@ -10,7 +10,7 @@ Say what an attacker can do, on which commit, and how to reproduce it. The fix a
 
 These are in scope:
 - the web UI (`podcastificator web` and `podcastificator edit`): it listens on 127.0.0.1 only and refuses requests that name another host (DNS rebinding) or come from another origin. A way for a web page, or a process of another user, to read or change episodes, formats or `edit.md` through it;
-- paths: a project name, a file name, an upload or an `edit.md` that makes podcastificator read, write or delete outside the episode's folder and `formats/`;
+- paths: a project name, a file name, an upload or an `edit.md` that makes podcastificator read, write or delete outside the episode's folder and `formats/` (the one other thing the web UI deletes is a Whisper model's folder in the Hugging Face cache, by a name from `whispermodels.MODELS`: `POST /api/whisper-models/remove`);
 - settings and the folder picker (`settings.py`, `portal.py`): the episodes folder set through `PUT /api/settings` or the portal's chooser. A way for a web page or another process to point it at a folder the user did not choose, or, in the Flatpak, to reach a folder beyond `Music/Podcastificator` and the ones picked through the portal;
 - AI provider keys (`aiprovider.py`): an API key in `ai.yaml` or the environment that is readable by other users, written to a log, or sent anywhere but the chosen provider, and transcripts sent to a cloud provider the user did not pick;
 - show formats and `episode.yaml`: a file that makes podcastificator run a program, or makes ffmpeg read or write files beyond the episode's audio;

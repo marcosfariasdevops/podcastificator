@@ -1,13 +1,9 @@
 """Settings → Transcription: the default Whisper model and language, language detection, and the models on disk."""
+import json
 import pytest
 
 from podcastificator import config, settings, transcribe, whispermodels
 from podcastificator.transcribe import Whisper
-
-
-@pytest.fixture(autouse=True)
-def own_cache(tmp_path, monkeypatch):
-    monkeypatch.setenv("HF_HUB_CACHE", str(tmp_path / "hub"))
 
 
 def fake_model(name, size=1000):
@@ -17,13 +13,21 @@ def fake_model(name, size=1000):
     return snap
 
 
-def test_a_format_without_its_own_values_uses_the_defaults_from_settings(tmp_path):
+def test_a_formats_file_is_read_over_the_built_in_defaults_not_the_settings(tmp_path):
     f = tmp_path / "f.yaml"
     f.write_text("name: F\n")
-    assert (config.load_format(f).language, config.load_format(f).transcription.model) == ("pt", "small")
-    settings.save({"language": "auto", "whisper_model": "medium"})
+    settings.save({"language": "auto", "whisper_model": "medium"})   # existing episodes must not turn outdated
     fmt = config.load_format(f)
-    assert (fmt.language, fmt.transcription.model) == ("auto", "medium")
+    assert (fmt.language, fmt.transcription.model) == ("pt", "small")
+    d = config.defaults()
+    assert (d["language"], d["transcription"]["model"]) == ("auto", "medium")
+
+
+def test_a_hand_edited_bad_setting_is_ignored_by_the_defaults():
+    settings.FILE.parent.mkdir(parents=True)
+    settings.FILE.write_text(json.dumps({"language": "<b>", "whisper_model": "huge"}))
+    d = config.defaults()
+    assert (d["language"], d["transcription"]["model"]) == ("pt", "small")
 
 
 def test_a_formats_own_model_and_language_win(tmp_path):
@@ -38,6 +42,7 @@ def test_a_formats_own_model_and_language_win(tmp_path):
     ({"whisper_model": "huge"}, "not one of tiny, base"),
     ({"language": "português"}, "not a language code"),
     ({"language": 3}, "not a language code"),
+    ({"language": "zz"}, "not a language code"),
 ])
 def test_a_bad_transcription_setting_is_refused(change, msg):
     with pytest.raises(ValueError, match=msg):
@@ -90,3 +95,18 @@ def test_removing_a_model_forgets_the_one_loaded_in_memory(monkeypatch):
     monkeypatch.setattr(transcribe, "_model", type("M", (), {"cache_clear": lambda self: cleared.append(1)})())
     whispermodels.remove("base")
     assert cleared == [1]
+
+
+def test_a_model_that_cannot_be_deleted_is_not_reported_freed(monkeypatch):
+    fake_model("tiny", 10)
+    monkeypatch.setattr(whispermodels.shutil, "rmtree", lambda d: (_ for _ in ()).throw(PermissionError("read-only")))
+    with pytest.raises(OSError):
+        whispermodels.remove("tiny")
+
+
+def test_a_file_that_vanishes_while_measuring_is_skipped(monkeypatch):
+    snap = fake_model("base", 100)
+    (snap / "gone").write_bytes(b"y")
+    real = type(snap).stat
+    monkeypatch.setattr(type(snap), "stat", lambda self, **kw: (_ for _ in ()).throw(FileNotFoundError()) if self.name == "gone" else real(self, **kw))
+    assert whispermodels.downloaded("base") == 100

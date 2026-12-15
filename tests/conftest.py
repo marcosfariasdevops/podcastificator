@@ -24,6 +24,12 @@ def own_settings(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def own_model_cache(tmp_path, monkeypatch):
+    """Tests list and remove Whisper models in a fresh cache, never the developer's real one."""
+    monkeypatch.setenv("HF_HUB_CACHE", str(tmp_path / "hf-hub"))
+
+
+@pytest.fixture(autouse=True)
 def own_ai_settings(tmp_path, monkeypatch):
     """Tests read and write the AI provider settings in a fresh file, never ~/.config, and see no API key or
     provider from the environment: the default provider is the local one."""
