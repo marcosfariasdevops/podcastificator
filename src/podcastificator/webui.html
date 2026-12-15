@@ -467,7 +467,7 @@ function timeline(p, d) {
 }
 function aiOff() {
   const reason = esc(S.aiUnavailable);   // t() fills in markup: the values are escaped or built here
-  return `<p class="ai-off">${location.pathname.startsWith('/p/') ? t('editor.ai.off_link', { reason, open:`<a href="/#settings">${th('editor.ai.open_settings')}</a>` })
+  return `<p class="ai-off">${location.pathname.startsWith('/p/') ? t('editor.ai.off_link', { reason, open:`<a href="/#settings/ai">${th('editor.ai.open_settings')}</a>` })
     : t('editor.ai.off_cli', { reason, cmd:'<code>podcastificator web</code>' })}</p>`;
 }
 const aiOn = kind => S.aiFeatures?.[kind] !== false;   // a feature switched off in Settings has no button and no note
