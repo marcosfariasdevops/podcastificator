@@ -59,7 +59,8 @@ tier_of() {
         packaging/*) echo "3 deep the Flatpak manifest: the sandbox and its permissions" ;;
         pyproject.toml | uv.lock) echo "3 deep the dependencies and the build setup" ;;
         SECURITY.md) echo "3 deep the security policy" ;;
-        .claude/settings.json | .claude/hooks/*) echo "3 deep the agent guards" ;;
+        # why: the reviewers write the verdict that lets a pull request auto-merge
+        .claude/settings.json | .claude/hooks/* | .claude/agents/reviewer*) echo "3 deep the agent guards and reviewers" ;;
         # why: path checks (config.safe_join), the web server's host and origin guards, the folder portal, the settings file, the AI keys
         # and the Ollama install are what SECURITY.md lists as in scope
         src/podcastificator/config.py | src/podcastificator/webui.py | src/podcastificator/portal.py | src/podcastificator/settings.py) echo "3 deep a security guard (paths, web server, folder portal or settings)" ;;

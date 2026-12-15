@@ -62,6 +62,7 @@ is "the lock file" "$(change uv.lock)" deep
 is "SECURITY.md" "$(change SECURITY.md)" deep
 is "the Claude Code settings" "$(change .claude/settings.json)" deep
 is "a Claude Code hook" "$(change .claude/hooks/guard.sh)" deep
+is "a reviewer agent" "$(change .claude/agents/reviewer-light.md)" deep
 is "the path guard" "$(change src/podcastificator/config.py)" deep
 is "the web server" "$(change src/podcastificator/webui.py)" deep
 is "the folder portal" "$(change src/podcastificator/portal.py)" deep
