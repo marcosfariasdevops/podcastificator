@@ -1,5 +1,6 @@
 import socket
 import sys
+import types
 import urllib.request
 
 import pytest
@@ -33,6 +34,86 @@ def test_run_serves_the_projects_while_the_window_is_open_then_stops(tmp_path):
     port = int(wv.url.rsplit(":", 1)[1].strip("/"))
     with pytest.raises(OSError), socket.create_connection(("127.0.0.1", port), timeout=1):
         pass
+
+
+def test_the_dark_style_is_followed_before_the_window_opens(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(desktop, "_follow_the_dark_style", lambda: calls.append("dark style"))
+    wv = FakeWebview()
+    wv.create_window = lambda *a, **kw: calls.append("window")
+    wv.start = lambda **kw: None
+    desktop.run(tmp_path, webview=wv)
+    assert calls == ["dark style", "window"]
+
+
+def test_without_the_gtk_backend_the_dark_style_is_left_to_the_web_engine(monkeypatch):
+    monkeypatch.setitem(sys.modules, "gi", None)
+    assert desktop._follow_the_dark_style() is None
+
+
+class FakeGi(types.ModuleType):
+    """PyGObject with GTK's settings and a Settings portal whose color-scheme is scheme; emit() sends SettingChanged."""
+
+    def __init__(self, scheme, read_one=True):
+        super().__init__("gi")
+        self.require_version = lambda ns, v: None
+        self.settings = types.SimpleNamespace(props=types.SimpleNamespace(gtk_application_prefer_dark_theme=False))
+        self.subscribed = []
+        fake = self
+
+        class Error(Exception):
+            pass
+
+        class Bus:
+            def call_sync(self, bus, path, iface, method, params, *rest):
+                if method == "ReadOne" and not read_one:
+                    raise Error("no ReadOne")
+                return types.SimpleNamespace(unpack=lambda: (scheme,))
+
+            def signal_subscribe(self, bus, iface, signal, path, arg0, flags, callback):
+                fake.subscribed.append((iface, signal, callback))
+
+        self.repository = types.SimpleNamespace(
+            Gtk=types.SimpleNamespace(Settings=types.SimpleNamespace(get_default=lambda: self.settings)),
+            GLib=types.SimpleNamespace(Error=Error, Variant=lambda *a: a, VariantType=lambda *a: a),
+            Gio=types.SimpleNamespace(bus_get_sync=lambda *a: Bus(), BusType=types.SimpleNamespace(SESSION=0),
+                                      DBusCallFlags=types.SimpleNamespace(NONE=0),
+                                      DBusSignalFlags=types.SimpleNamespace(NONE=0)))
+
+    @property
+    def dark(self):
+        return self.settings.props.gtk_application_prefer_dark_theme
+
+    def emit(self, namespace, key, value):
+        for _iface, _signal, callback in self.subscribed:
+            callback(None, None, None, None, None, types.SimpleNamespace(unpack=lambda: (namespace, key, value)))
+
+
+def _with_gi(monkeypatch, gi):
+    monkeypatch.setitem(sys.modules, "gi", gi)
+    monkeypatch.setitem(sys.modules, "gi.repository", gi.repository)
+
+
+@pytest.mark.parametrize("read_one", [True, False])
+def test_a_dark_desktop_makes_gtk_prefer_dark_and_a_change_follows(monkeypatch, read_one):
+    gi = FakeGi(scheme=1, read_one=read_one)
+    _with_gi(monkeypatch, gi)
+    desktop._follow_the_dark_style()
+    assert gi.dark
+    assert [s[:2] for s in gi.subscribed] == [("org.freedesktop.portal.Settings", "SettingChanged")]
+    gi.emit("org.freedesktop.appearance", "accent-color", 1)
+    assert gi.dark
+    gi.emit("org.freedesktop.appearance", "color-scheme", 2)   # prefer light
+    assert not gi.dark
+    gi.emit("org.freedesktop.appearance", "color-scheme", 1)
+    assert gi.dark
+
+
+def test_a_desktop_with_no_preference_stays_light(monkeypatch):
+    gi = FakeGi(scheme=0)
+    _with_gi(monkeypatch, gi)
+    desktop._follow_the_dark_style()
+    assert not gi.dark
 
 
 def test_without_pywebview_the_error_says_how_to_install_it(tmp_path, monkeypatch):
