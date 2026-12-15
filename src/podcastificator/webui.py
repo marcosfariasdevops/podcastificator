@@ -610,7 +610,7 @@ class Workspace:
     shares the project's lock, so a job started from either page waits for the other."""
 
     def __init__(self, root: Path, transcriber=None, fixed: str | None = None):
-        """fixed: what set root when Settings may not change it (the command line, an environment variable)."""
+        """fixed: what set root when Settings may not change it: settings.COMMAND_LINE or an environment variable."""
         self.root, self.transcriber, self.fixed = root, transcriber, fixed
         self._editors: dict[str, Editor] = {}
         self._jobs: dict[str, Job] = {}
@@ -619,6 +619,8 @@ class Workspace:
     def move(self, root: Path) -> None:
         """Show the projects in another folder (created if missing); the old folder is left as it is.
         Raises ValueError when root is fixed or cannot be used, Busy while a job runs."""
+        if self.fixed == settings.COMMAND_LINE:
+            raise i18n.Invalid("err.folder_fixed_cli")
         if self.fixed:
             raise i18n.Invalid("err.folder_fixed", fixed=self.fixed)
         if busy := [n for n, lock in self._locks.items() if lock.locked()]:
@@ -1189,7 +1191,8 @@ def _under(path: Path, root: Path) -> bool:
 def themed(page: bytes, appearance: str | None = None, lang: str | None = None) -> bytes:
     """page with the chosen colour scheme and language in it before the first paint: data-theme on <html> for light or
     dark, and the theme-color meta of the scheme in use (both, by media query, for System, which the CSS follows
-    itself); then the catalogue of the language in use (i18n.inject)."""
+    itself); then the catalogue of the language in use (i18n.inject), and a data-shell="window" marker when the app
+    window has attached to the notices bus."""
     appearance = appearance or settings.appearance()
     if appearance in THEME_COLORS:
         attr, metas = f' data-theme="{appearance}"', f'<meta name="theme-color" content="{THEME_COLORS[appearance]}">'
@@ -1197,6 +1200,8 @@ def themed(page: bytes, appearance: str | None = None, lang: str | None = None) 
         attr = ""
         metas = "".join(f'<meta name="theme-color" content="{c}" media="(prefers-color-scheme: {n})">'
                         for n, c in THEME_COLORS.items())
+    if notices.BUS.attached:
+        attr += ' data-shell="window"'
     page = (page.replace(b'<html lang="pt-BR">', f'<html lang="pt-BR"{attr}>'.encode(), 1)
             .replace(b'<meta charset="utf-8">', b'<meta charset="utf-8">\n' + metas.encode(), 1))
     return i18n.inject(page, lang)
@@ -1206,6 +1211,8 @@ def settings_status(ws: Workspace) -> dict:
     """The Settings page's app-wide settings: the saved ones, and the episodes folder in use."""
     return {"saved": settings.load(), "episodes": str(ws.root), "episodesShown": portal.host_path(str(ws.root)),
             "episodesDefault": str(settings.default_episodes()), "episodesFixed": ws.fixed,
+            "episodesFixedText": None if not ws.fixed else i18n.t("settings.set_by_cli") if ws.fixed == settings.COMMAND_LINE
+            else i18n.t("settings.set_by", name=ws.fixed),
             "aiFeatures": {k: i18n.t(f"ai_feature.{k}") for k in settings.AI_FEATURES},
             "transcription": {"model": (d := config.defaults())["transcription"]["model"], "language": d["language"]},
             "window": notices.BUS.attached, "picker": portal.available(), "flatpak": bool(os.environ.get("FLATPAK_ID"))}

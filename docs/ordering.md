@@ -10,8 +10,31 @@
 3. Alternation of Host and Guest around the clued files.
 4. In `prepare`, content ordering. It always runs a heuristic (greeting first, goodbye last, an answer after a
    question). The AI model is used when it can answer, and only for a fresh `edit.md` when the order was
-   uncertain: the local one (Ollama; **Settings → Local AI** picks the instance and the model, default `llama3.2:3b`, and `PODCASTIFICATOR_LLM` overrides it) when its server runs, or the
-   Claude or OpenAI API when chosen in **Settings → AI provider**. **Check order with AI** in the editor asks it again.
+   uncertain: the local one (Ollama; **Settings → AI → Local AI** picks the instance and the model, default `llama3.2:3b`, and `PODCASTIFICATOR_LLM` overrides it) when its server runs, or the
+   Claude or OpenAI API when chosen in **Settings → AI → AI provider**. **Check order with AI** in the editor asks it again.
+
+How a file gets its place, from `new` to `prepare`:
+
+```mermaid
+flowchart TD
+    f["a file added to the episode"] --> dup{"byte-identical to<br/>one already given?"}
+    dup -- yes --> skip["skipped, with a warning"]
+    dup -- no --> num{"NNN in its name?"}
+    num -- yes --> keep["keeps its number"]
+    num -- no --> clue{"WhatsApp counter or<br/>creation_time tag?"}
+    clue -- yes --> clued["placed by the clue"]
+    clue -- no --> alt["placed by Host and Guest<br/>alternation, a guess"]
+    keep --> spk["speaker from the name,<br/>else speaker_rules"]
+    clued --> spk
+    alt --> spk
+    spk --> unc{"prepare: was any place<br/>a guess?"}
+    unc -- yes --> fresh{"edit.md written now?"}
+    fresh -- yes --> content["content order:<br/>heuristic, then the AI if it answers"]
+    fresh -- no --> left["edit.md left as it is"]
+    unc -- no --> check["AI order check, when on:<br/>a warning if it disagrees"]
+    content --> edit["sections of edit.md"]
+    check --> edit
+```
 
 Every guess prints a warning, for example `005_Guest.mp3 ← guest-a.mp3 (placed by alternation, check it)`.
 `new --dry-run` previews and writes nothing. The result is recorded under `auto_order:` in `episode.yaml`.

@@ -46,4 +46,4 @@ def test_the_episodes_root_falls_back_when_the_chosen_folder_is_gone(tmp_path, m
     settings.save({"episodes": str(blocker / "shows")})   # cannot be created
     root, fixed = cli.episodes_root(None)
     assert root == tmp_path / "music" / "Podcastificator" and root.is_dir() and fixed is None
-    assert cli.episodes_root(tmp_path / "x") == (tmp_path / "x", "the command line")
+    assert cli.episodes_root(tmp_path / "x") == (tmp_path / "x", settings.COMMAND_LINE)

@@ -21,6 +21,8 @@ there, and a file already in `raw/` is skipped. **Prepare** runs `prepare`. **Op
 
 ## Transcription settings
 
+**Settings** has three pages in a sidebar (tabs on a narrow window): **General** (`#settings`: language, appearance, notifications, library), **Transcription** (`#settings/transcription`) and **AI** (`#settings/ai`: the feature switches, the provider and, for the local provider only, Local AI). Each setting is a row, its title on the left and its control on the right, in boxed groups like libadwaita's preferences; both pages declare `color-scheme`, so native controls and dropdown lists follow the light or dark style.
+
 **Settings → Transcription** (kept in `settings.json` as `whisper_model` and `language`) sets the Whisper model (tiny, base, small, medium or large-v3, each with its download size and speed on a CPU) and the spoken language, or **Detect automatically**, that the New project form starts from. It does not touch a format already made, so no existing episode turns outdated or is transcribed again; edit `language` or `transcription.model` in the format's YAML to change one. Below them the section lists the models already downloaded with their size on disk; **Remove** deletes one from the Hugging Face cache (not while a job runs), and the next **Prepare** downloads it again.
 
 ## Editing in the browser
@@ -29,10 +31,26 @@ there, and a file already in `raw/` is skipped. **Prepare** runs `prepare`. **Op
 uv run podcastificator edit episodes/bdc-2026-11-06       # opens http://localhost:8765/
 ```
 
-**Settings → Local AI** chooses the Ollama instance (the app's own, started on a free port; the system's, `127.0.0.1:11434`; or another URL, with a **Save and test** button that saves the choice and shows the version) and the model: the instance's models are listed with their size, any model can be pulled by name (progress in the log) and a model the app pulled can be removed (the **Remove** button is greyed while the AI is off in **Use the AI features**, since removing starts Ollama). A note says when the model is small or large for the features. The choice applies to the next AI job with no restart; `PODCASTIFICATOR_OLLAMA` and `PODCASTIFICATOR_LLM` still override it and are shown as such. The AI buttons ask the provider chosen under **Settings → AI provider**: the local Ollama model, or the Claude or
+**Settings → AI → Local AI** chooses the Ollama instance (the app's own, started on a free port; the system's, `127.0.0.1:11434`; or another URL, with a **Save and test** button that saves the choice and shows the version) and the model: the instance's models are listed with their size, any model can be pulled by name (progress in the log) and a model the app pulled can be removed (the **Remove** button is greyed while the AI is off in **Use the AI features**, since removing starts Ollama). A note says when the model is small or large for the features. The choice applies to the next AI job with no restart; `PODCASTIFICATOR_OLLAMA` and `PODCASTIFICATOR_LLM` still override it and are shown as such. The AI buttons ask the provider chosen under **Settings → AI → AI provider**: the local Ollama model, or the Claude or
 OpenAI API (see the README).
 
-**Settings → Local AI** also has a switch per AI feature (order check, retakes, cuts to fit, episode text, proper names), all on by default, and a **Use the AI features** switch for the whole AI. The switches are about the feature, so they hold for every provider (local, Claude, OpenAI). A feature that is off has no button in the episode page and its endpoint (`/api/order`, `/api/retakes`, `/api/fit-cuts`, `/api/episode-text`, `/api/names`) answers 403 with the reason; `prepare` skips the order check, with no "AI not available" note, and still orders by the heuristic. Turning the whole AI off also stops the app's own `ollama serve` and keeps it from starting (the system's Ollama or a URL is left alone, as are the cloud providers' keys); it is refused while a job runs. While the AI is off the Local AI setup and the model pull are refused (their buttons are greyed) rather than starting Ollama, and Sorting offers no "Content (local model)" order. They are the `ai_on` and `ai_features` keys of `settings.json`.
+**Settings → AI** has a switch per AI feature (order check, retakes, cuts to fit, episode text, proper names), all on by default, and a **Use the AI features** switch for the whole AI. The switches are about the feature, so they hold for every provider (local, Claude, OpenAI). A feature that is off has no button in the episode page and its endpoint (`/api/order`, `/api/retakes`, `/api/fit-cuts`, `/api/episode-text`, `/api/names`) answers 403 with the reason; `prepare` skips the order check, with no "AI not available" note, and still orders by the heuristic. Turning the whole AI off also stops the app's own `ollama serve` and keeps it from starting (the system's Ollama or a URL is left alone, as are the cloud providers' keys); it is refused while a job runs. While the AI is off the Local AI setup and the model pull are refused (their buttons are greyed) rather than starting Ollama, and Sorting offers no "Content (local model)" order. They are the `ai_on` and `ai_features` keys of `settings.json`.
+
+Which model an AI button asks, and when it answers no:
+
+```mermaid
+flowchart TD
+    btn["an AI button or prepare's order check"] --> on{"Use the AI features on,<br/>and this feature's switch?"}
+    on -- no --> off["403 with the reason,<br/>no button in the page"]
+    on -- yes --> prov{"provider:<br/>PODCASTIFICATOR_AI, else ai.yaml,<br/>else ollama"}
+    prov -- ollama --> inst["Ollama instance from Settings → AI → Local AI<br/>PODCASTIFICATOR_OLLAMA wins"]
+    inst --> up{"server answers and<br/>has the model?"}
+    up -- no --> grey["button greyed with the reason"]
+    up -- yes --> local["local model answers,<br/>nothing leaves the computer"]
+    prov -- "anthropic or openai" --> key{"API key and model?<br/>environment key wins"}
+    key -- no --> grey
+    key -- yes --> cloud["cloud API answers,<br/>the transcripts are sent to it"]
+```
 
 **Find retakes** (Edit step) asks the AI for false starts and production talk inside clips, shown underlined
 and listed with **Cut** / **Cut all**; nothing is cut until you accept, and the button is greyed with the reason when
@@ -62,6 +80,32 @@ the episode's vocabulary (saved to `episode.yaml`) and redoes out-of-date clips,
 `edit.md` (the old one kept as `edit.md.bak`). Each asks you to save first. `edit` still needs a `prepare` first
 when a clip is out of date; `podcastificator web` creates episodes and prepares them from the browser.
 
+How a step started from the page runs: one job per project, which the page follows until it ends.
+
+```mermaid
+sequenceDiagram
+    participant P as Page
+    participant S as Local server, webui.py
+    participant J as Job thread
+    participant E as Episode, episode.py
+    P->>S: POST /api/render, or prepare, check, fix, an AI step
+    alt another job or a split holds the project
+        S-->>P: error err.busy
+    else the project is free
+        S->>J: start the job, holding the project lock
+        S-->>P: job started
+        J->>E: render, prepare, check
+        loop until the job is done
+            P->>S: GET /api/job
+            S-->>P: progress, log and logCodes
+        end
+        E-->>J: notes, score, file
+        J-->>S: result, lock released
+        P->>S: GET /api/job
+        S-->>P: done, with notes and score
+    end
+```
+
 The **Sorting** selector offers "Off (as received)" plus one entry per method; methods that could not run are greyed
 with the reason. Choosing one reorders the page only: Save writes it, Ctrl+Z undoes. Each clip has a badge for how it
 got its place, in the warning colour for guesses.
@@ -72,17 +116,36 @@ got its place, in the warning colour for guesses.
 6.0. It serves the same pages on a free port of 127.0.0.1, only while the window is open: closing it, or **Quit**
 on the page, stops the server and the `ollama serve` it started. The code is in `desktop.py`.
 
+What the window starts and stops:
+
+```mermaid
+sequenceDiagram
+    participant U as You
+    participant W as Window, desktop.py
+    participant S as Local server, webui.py
+    participant O as ollama serve
+    U->>W: open Podcastificator
+    W->>S: start on a free port of 127.0.0.1
+    W->>S: load the projects page in WebKitGTK
+    S->>O: start the app's own, when an AI job, the setup or a pull needs it
+    U->>W: close, Ctrl+Q, or Quit on the page
+    W->>W: the page asks first about unsaved edits or a running job
+    W->>S: POST /api/quit, 409 while a job runs unless forced
+    S->>O: stop the ollama serve it started
+    S-->>W: server stopped, the window closes and saves its size
+```
+
 - It follows the desktop's light or dark style and accent colour, and the page gets the style as
   `prefers-color-scheme`.
-- **Settings → Language** picks System, English or Português (Brasil). Every string of the pages is a key in `src/podcastificator/i18n/en.json` and `pt-BR.json`: static text is written `{{key}}` in the HTML and filled in by the server (escaped) before the first paint, which also sets `lang` on `<html>` and injects the catalogue; scripts call `t(key, {vars})` and `tn(key, n, {vars})` (plurals are `key.one` / `key.other`) and format dates with `LANG` and numbers with `nf(x, digits)` (`Intl.NumberFormat`), so pt-BR shows a decimal comma; the pt-BR engine notes do too (the values named in `i18n.NUMBERS`; clip ids such as `004.1` and times such as `0:22.3` keep their dot). System means `LANGUAGE`/`LANG` of the process in the app window and the browser's `Accept-Language` in a plain browser. Errors the server shows are `i18n.Invalid`, `Failed` or `Missing` with a key: the API answers `{"error": <translated>, "code": <key>, "values": {...}}`. A job's log and errors are worded in the language of the request that started it. The engine's messages (check notes, plan notes, `edit.md` notes, clip warnings, prepare and render log lines, sorting reasons) are `i18n.Note`: a str whose text is the English and which also carries a catalogue key and values (`note.*`, `warn.*`, `log.*`, `sort.*`). What a cache, `score.json` or the auto-order record kept as plain English is found again by its text (`i18n.recognize`). The API answers each list `notes`, `warnings` and `log` worded in the language in use with a sibling `notesCodes`, `warningsCodes`, `logCodes` of keys (null for a text with none), which is what the editor filters on. The menu and tooltips of the app window are built once, so a language change reaches them the next time it opens; the page reloads at once. The window's own strings (menu, About, toasts, the quit question) are `_("...")` in `desktop.py`, translated by `po/pt_BR.po`, which `po.py` parses at run time, so the Flatpak needs no `msgfmt` step; the desktop file has `Comment[pt_BR]` and the metainfo `xml:lang="pt_BR"` text. To add a language: a catalogue, a `.po`, an entry in `i18n.LANGS`, and the desktop and metainfo text.
-- **Settings → Appearance** picks System, Light or Dark. The server writes the choice into each page (`data-theme` on `<html>` and the `theme-color` meta) so a browser shows it from the first paint; System leaves it to `prefers-color-scheme`. The window follows the setting within a second through `Adw.StyleManager`.
-- The header bar has Back (Alt+←) and the main menu: **Settings** (Ctrl+,), **About** and **Quit** (Ctrl+Q).
+- **Settings → General → Language** picks System, English or Português (Brasil). Every string of the pages is a key in `src/podcastificator/i18n/en.json` and `pt-BR.json`: static text is written `{{key}}` in the HTML and filled in by the server (escaped) before the first paint, which also sets `lang` on `<html>` and injects the catalogue; scripts call `t(key, {vars})` and `tn(key, n, {vars})` (plurals are `key.one` / `key.other`) and format dates with `LANG` and numbers with `nf(x, digits)` (`Intl.NumberFormat`), so pt-BR shows a decimal comma; the pt-BR engine notes do too (the values named in `i18n.NUMBERS`; clip ids such as `004.1` and times such as `0:22.3` keep their dot). System means `LANGUAGE`/`LANG` of the process in the app window and the browser's `Accept-Language` in a plain browser. Errors the server shows are `i18n.Invalid`, `Failed` or `Missing` with a key: the API answers `{"error": <translated>, "code": <key>, "values": {...}}`. A job's log and errors are worded in the language of the request that started it. The engine's messages (check notes, plan notes, `edit.md` notes, clip warnings, prepare and render log lines, sorting reasons) are `i18n.Note`: a str whose text is the English and which also carries a catalogue key and values (`note.*`, `warn.*`, `log.*`, `sort.*`). What a cache, `score.json` or the auto-order record kept as plain English is found again by its text (`i18n.recognize`). The API answers each list `notes`, `warnings` and `log` worded in the language in use with a sibling `notesCodes`, `warningsCodes`, `logCodes` of keys (null for a text with none), which is what the editor filters on. The menu and tooltips of the app window are built once, so a language change reaches them the next time it opens; the page reloads at once. The window's own strings (menu, About, toasts, the quit question) are `_("...")` in `desktop.py`, translated by `po/pt_BR.po`, which `po.py` parses at run time, so the Flatpak needs no `msgfmt` step; the desktop file has `Comment[pt_BR]` and the metainfo `xml:lang="pt_BR"` text. To add a language: a catalogue, a `.po`, an entry in `i18n.LANGS`, and the desktop and metainfo text.
+- **Settings → General → Appearance** picks System, Light or Dark. The server writes the choice into each page (`data-theme` on `<html>` and the `theme-color` meta) so a browser shows it from the first paint; System leaves it to `prefers-color-scheme`. The window follows the setting within a second through `Adw.StyleManager`.
+- The header bar has Back (Alt+←) and the main menu: **Settings** (Ctrl+,), **About** and **Quit** (Ctrl+Q). The projects page hides its own Settings and Quit buttons there: the server marks a page it serves to the window with `data-shell="window"` on `<html>`.
   F5 reloads the page.
 - A link that leaves the local server opens in the default browser.
 - Exporting an episode asks where to save it (the file chooser portal in the Flatpak).
 - A prepare, export or AI job that ends while the window is not the active one shows one desktop notification
   (the Notification portal in the Flatpak) with its result: done with the score and file, or the error. Clicking it
-  raises the window on that episode. **Settings → Notifications** turns this off. In a browser, the same page can
+  raises the window on that episode. **Settings → General → Notifications** turns this off. In a browser, the same page can
   use the Notification API: tick **Show them in this browser** there and allow it; the page notifies while its tab
   is hidden, for a prepare or an export only (the AI jobs run in the editor, which does not notify).
 - The window size is kept in `window.json` in the app's config folder
