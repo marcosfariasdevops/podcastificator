@@ -57,6 +57,13 @@ def test_document_portal_paths_are_told_apart():
     assert portal.host_path("/home/me/Music") == "/home/me/Music"
 
 
+def test_a_hand_edited_appearance_of_another_type_is_system():
+    settings.FILE.parent.mkdir(parents=True, exist_ok=True)
+    for bad in (5, ["dark"], "sepia", True):
+        settings.FILE.write_text(json.dumps({"appearance": bad}))
+        assert settings.appearance() == "system"
+
+
 def test_appearance_is_system_until_light_or_dark_is_chosen():
     assert settings.appearance() == "system"
     settings.save({"appearance": "dark"})
