@@ -138,7 +138,7 @@ class Reason(str):
     aiprovider.reason_text when a Note that holds it is worded."""
 
 
-NUMBERS = {"secs", "min", "max", "lu", "snr", "value", "limit", "tol", "speedup", "saved", "over", "list", "lufs"}
+NUMBERS = {"secs", "min", "max", "lu", "snr", "value", "limit", "tol", "speedup", "saved", "over", "list", "lufs", "target"}
 _DECIMAL = re.compile(r"(?<![\w.:])(\d+)\.(\d+)(?=$|[\s,;)×])|(?<=×)(\d+)\.(\d+)")
 
 
@@ -198,7 +198,7 @@ def _patterns() -> list[tuple[str, list[tuple[str, str]]]]:
         if not key.startswith(NOTE_PREFIXES) or len(re.sub(r"\{\w+\}", "", text).strip()) < 3:
             continue
         tokens = [("ph", p[1:-1]) if re.fullmatch(r"\{\w+\}", p) else ("lit", p) for p in re.split(r"(\{\w+\})", text) if p]
-        out.append((len(text) - 2 * len(re.findall(r"\{\w+\}", text)), key, tokens))
+        out.append((len(re.sub(r"\{\w+\}", "", text)), key, tokens))
     return [(key, tokens) for _, key, tokens in sorted(out, key=lambda x: -x[0])]
 
 

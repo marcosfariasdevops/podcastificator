@@ -41,7 +41,7 @@ def test_every_engine_key_is_found_again_from_its_english_text(key):
     """What a cache, score.json or the auto-order record kept as plain text is worded like a fresh note."""
     note = sample(key)
     found = i18n.recognize(str(note))
-    assert isinstance(found, i18n.Note) and str(found) == str(note)
+    assert isinstance(found, i18n.Note) and found.key == key and str(found) == str(note)
     assert found.message("en") == str(note)
     assert found.message("pt-BR")   # and it has a Portuguese text
 
@@ -132,7 +132,7 @@ def test_a_file_name_is_never_worded():
     assert type(i18n.recognize("content.ogg")) is str
     out = i18n.localize({"warnings": ["skipped content.ogg: same file as received.opus", "ignored content: x"]}, "pt-BR")
     assert out["warnings"][0] == "content.ogg ignorado: é o mesmo arquivo que received.opus"
-    assert out["warnings"][1] == "ignored content: x" or "content" in out["warnings"][1]
+    assert out["warnings"][1] == "ignored content: x"
     assert i18n.localize({"warnings": [str(i18n.Note("warn.ignored", name="content"))]}, "pt-BR")["warnings"] == \
         ["content ignorado: o nome não corresponde ao clip_pattern"]
 
@@ -155,7 +155,7 @@ def test_the_places_of_the_fillers_are_worded_live_and_from_storage():
 def test_the_reason_the_model_was_not_used_is_worded():
     note = i18n.Note("warn.llm_unused", reason=i18n.Reason("llm: ollama not running (ollama serve)"))
     assert note == "content (local model) not used: llm: ollama not running (ollama serve)"
-    assert "o Ollama não está rodando" in note.message("pt-BR") or "ollama" in note.message("pt-BR").lower()
+    assert note.message("pt-BR") == "conteúdo (modelo local) não usado: llm: ollama não está em execução (ollama serve)"
     assert i18n.recognize(str(note)).message("pt-BR") == note.message("pt-BR")
 
 
@@ -173,3 +173,8 @@ def test_the_prepare_log_columns_line_up_in_each_language():
         assert len({line.index("N") for line in lines}) == 1, lang
         snr = i18n.t("log.raw_snr", lang, snr=1, clipped=2, chain="c")
         assert len(snr) - len(snr.lstrip()) == lines[0].index("N")
+
+
+def test_a_note_with_a_fractional_target_has_the_comma_in_every_number():
+    n = i18n.Note("note.loudness", value="-15.2", target="-16.5", tol="1.5")
+    assert n.message("pt-BR") == "loudness do episódio -15,2 LUFS, meta -16,5 (±1,5)"
