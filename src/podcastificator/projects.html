@@ -93,7 +93,7 @@
 </head>
 <body>
 <div class="wb">
-  <header class="top"><h1><a href="#" style="color:inherit;text-decoration:none">Podcastificator</a></h1><span class="sp"></span><a class="btn" href="#settings">Settings</a><button id="addp">New project</button><button class="primary" id="add">New episode</button><button id="quit" title="Stop Ollama and podcastificator">Quit</button></header>
+  <header class="top"><h1><a href="#" style="color:inherit;text-decoration:none">Podcastificator</a></h1><span class="sp"></span><a class="btn" href="#settings">{{home.settings}}</a><button id="addp">{{home.new_project}}</button><button class="primary" id="add">{{home.new_episode}}</button><button id="quit" title="{{home.quit.title}}">{{home.quit}}</button></header>
   <main class="main" id="main"></main>
 </div>
 <dialog id="dlg" aria-labelledby="new-h"></dialog>
@@ -104,19 +104,19 @@ const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "
 const enc = encodeURIComponent;
 const cur = () => decodeURIComponent(location.hash.slice(1));
 const P = () => D.projects.find(p => p.name === cur());
-const STAGE = { audio: "Needs audio", prepare: "Needs prepare", edit: "Editing", done: "Exported" };
-const badge = p => p.error ? `<span class="badge st-error">Unreadable</span>`
-  : `<span class="badge st-${p.stage}">${p.busy ? (p.job && !p.job.done ? p.job.kind + "…" : "busy…") : STAGE[p.stage]}</span>`;
-const when = t => new Date(t * 1000).toLocaleString();
+const jobWord = k => ("home.job." + k) in I18N ? t("home.job." + k) : k + "…";
+const badge = p => p.error ? `<span class="badge st-error">${esc(t("home.unreadable"))}</span>`
+  : `<span class="badge st-${p.stage}">${esc(p.busy ? (p.job && !p.job.done ? jobWord(p.job.kind) : t("home.busy")) : t("home.stage." + p.stage))}</span>`;
+const when = s => new Date(s * 1000).toLocaleString(LANG);
 
 // Folders: format › year › month, from each project's date (YYYY-MM-DD). #f/<format>/<year>/<month 1-12>
 const day = p => new Date((p.date || "1970-01-01") + "T12:00");
-const MON = m => new Date(2000, m - 1, 1).toLocaleString("pt-BR", { month: "long" });
+const MON = m => new Date(2000, m - 1, 1).toLocaleString(LANG, { month: "long" });
 const folderOf = p => [p.format || p.name, p.date ? p.date.slice(0, 4) : "?", p.date ? String(+p.date.slice(5, 7)) : "?"];
 const folder = () => location.hash.startsWith("#f/") ? location.hash.slice(3).split("/").map(decodeURIComponent) : null;
 const fhref = parts => "#f/" + parts.map(enc).join("/");
 const label = (i, x) => i === 2 ? MON(+x) : x;
-const crumbs = (parts, last) => `<nav class="crumbs" aria-label="Folders"><a href="#">Projects</a>${parts.map((x, i) =>
+const crumbs = (parts, last) => `<nav class="crumbs" aria-label="${esc(t("home.folders"))}"><a href="#">${esc(t("home.projects"))}</a>${parts.map((x, i) =>
   `<i>›</i><a class="${i === 2 ? "cap" : ""}" href="${fhref(parts.slice(0, i + 1))}">${esc(label(i, x))}</a>`).join("")}${last ? `<i>›</i><span>${esc(last)}</span>` : ""}</nav>`;
 // Older titles carry the format and the date ("Bom dia Cuité Dignidade 16/11/2026"); the folders already show both.
 const short = p => { let t = (p.title || p.name).replace(/\s*\(?\d{1,2}\/\d{1,2}\/\d{4}\)?\s*$/, "");
@@ -128,10 +128,10 @@ async function quit() {   // stops Ollama and podcastificator; asks first while 
   const go = force => fetch('/api/quit', { method:'POST', body:JSON.stringify({ force }) });
   let r = await go(false);
   if (r.status === 409) {
-    if (!confirm(`Still running: ${(await r.json()).running.join(', ')}. Quitting stops it. Quit anyway?`)) return;
+    if (!confirm(t("home.quit.confirm", { running: (await r.json()).running.join(', ') }))) return;
     r = await go(true);
   }
-  if (r.ok) document.body.innerHTML = '<p style="padding:2em">Podcastificator stopped. You can close this tab.</p>';
+  if (r.ok) document.body.innerHTML = `<p style="padding:2em">${esc(t("home.quit.stopped"))}</p>`;
 }
 async function api(path, opts) {
   const r = await fetch(path, opts);
@@ -165,7 +165,7 @@ function render() {
   const f = folder(), p = !f && cur() ? P() : null;
   if (f) return main.innerHTML = browse(f);
   if (!cur()) return main.innerHTML = browse([]);
-  if (!p) return main.innerHTML = `<p class="mute">No episode ${esc(cur())}.</p>`;
+  if (!p) return main.innerHTML = `<p class="mute">${esc(t("home.no_episode", { name: cur() }))}</p>`;
   if (p.error) return main.innerHTML = `${crumbs([], p.name)}<h2>${esc(p.name)}</h2><p class="err">${esc(p.error)}</p>`;
   main.innerHTML = crumbs(folderOf(p), short(p)) + view(p);
   wire(p);
@@ -175,19 +175,19 @@ function browse(path) {   // one folder level: formats, years, months, then the 
   const [fmt, year, month] = path, ok = D.projects.filter(p => !p.error);
   const inside = ok.filter(p => folderOf(p).slice(0, path.length).every((x, i) => x === path[i])).sort((a, b) => day(b) - day(a));
   const head = (title, n) => `${path.length ? crumbs(path.slice(0, -1)) : ""}<h2><span class="${path.length === 3 ? "cap" : ""}">${esc(title)}</span>
-    <small>${n} episode${n === 1 ? "" : "s"}</small></h2>`;
-  if (path.length === 1 && !inside.length) return head(fmt, 0) + `<p class="mute">No episodes yet.</p><button class="primary" onclick="openNew()">New episode</button>`;
+    <small>${esc(tn("home.episodes", n))}</small></h2>`;
+  if (path.length === 1 && !inside.length) return head(fmt, 0) + `<p class="mute">${esc(t("home.no_episodes"))}</p><button class="primary" onclick="openNew()">${esc(t("home.new_episode"))}</button>`;
   if (month) return head(`${MON(+month)} ${year}`, inside.length) + `<div class="rows">${inside.map(p => `<a class="row" href="#${enc(p.name)}">
-      <span class="day">${day(p).getDate()}<small>${day(p).toLocaleString("pt-BR", { weekday: "short" })}</small></span>
+      <span class="day">${day(p).getDate()}<small>${day(p).toLocaleString(LANG, { weekday: "short" })}</small></span>
       <span><b>${esc(short(p))}</b><span class="mute">${esc(p.name)}</span></span>${badge(p)}</a>`).join("")}</div>`;
   const groups = new Map();   // newest first, so years and months list newest first; formats are sorted by name
   for (const p of inside) { const k = folderOf(p)[path.length]; groups.set(k, [...(groups.get(k) || []), p]); }
   if (!path.length) D.formats.forEach(f => groups.has(f.label) || groups.set(f.label, []));   // a project with no episodes yet
   const keys = [...groups.keys()]; if (!path.length) keys.sort((a, b) => a.localeCompare(b));
   const bad = path.length ? [] : D.projects.filter(p => p.error);
-  return head(path.length ? label(path.length - 1, path.at(-1)) : "Projects", inside.length) + `<div class="tiles">${keys.map(k => { const ps = groups.get(k);
+  return head(path.length ? label(path.length - 1, path.at(-1)) : t("home.projects"), inside.length) + `<div class="tiles">${keys.map(k => { const ps = groups.get(k);
     return `<a class="tile" href="${fhref([...path, k])}"><div class="ic"></div><b class="${path.length === 2 ? "cap" : ""}">${esc(label(path.length, k))}</b>
-      <span class="mute">${ps.length ? `${ps.length} episode${ps.length === 1 ? "" : "s"} · latest ${day(ps[0]).toLocaleDateString("pt-BR")}` : "No episodes yet"}</span></a>`; }).join("")}
+      <span class="mute">${esc(ps.length ? tn("home.tile.latest", ps.length, { date: day(ps[0]).toLocaleDateString(LANG) }) : t("home.no_episodes"))}</span></a>`; }).join("")}
     ${bad.map(p => `<a class="tile" href="#${enc(p.name)}"><b>${esc(p.name)}</b>${badge(p)}</a>`).join("")}</div>`;
 }
 
@@ -197,39 +197,40 @@ function openNew() {   // inside a folder, the format and month are filled in fr
   const fname = D.formats.find(x => x.label === fmt)?.name;
   error = "";
   const dlg = document.getElementById("dlg");
-  dlg.innerHTML = `<h2 id="new-h">New episode</h2><form id="create">
-    <label for="t">Title</label><input id="t" name="title" placeholder="Dignidade menstrual" required autofocus>
-    <label for="f">Format</label><select id="f" name="format">${D.formats.map(x =>
+  dlg.innerHTML = `<h2 id="new-h">${esc(t("home.new_episode"))}</h2><form id="create">
+    <label for="t">${esc(t("home.field.title"))}</label><input id="t" name="title" placeholder="Dignidade menstrual" required autofocus>
+    <label for="f">${esc(t("home.field.format"))}</label><select id="f" name="format">${D.formats.map(x =>
       `<option value="${esc(x.name)}" ${x.name === fname ? "selected" : ""}>${esc(x.label)}</option>`).join("")}</select>
-    <label for="d">Date</label><input id="d" name="date" type="date" value="${iso(d)}" required>
-    <p class="hint">Filed under the format, then the year and month of this date.</p>
-    <p><button class="primary">Create</button> <button type="button" onclick="this.closest('dialog').close()">Cancel</button></p>
+    <label for="d">${esc(t("home.field.date"))}</label><input id="d" name="date" type="date" value="${iso(d)}" required>
+    <p class="hint">${esc(t("home.new.hint"))}</p>
+    <p><button class="primary">${esc(t("home.create"))}</button> <button type="button" onclick="this.closest('dialog').close()">${esc(t("home.cancel"))}</button></p>
     <p class="err" id="create-err"></p></form>`;
   dlg.showModal();
 }
 
 // New project = a new show format in formats/: the main settings here, the rest (filter chains, speaker rules,
 // cut phrases) copied from the format it is based on.
-const FIELDS = [["max_duration", "Max duration (min)", "number", "Empty: no limit"], ["language", "Language", "text", "Whisper code (pt, en, es…) or auto to detect it"],
-  ["edit.gap", "Gap between clips (s)", "number"], ["edit.max_pause", "Longest pause kept (s)", "number"],
-  ["edit.pad", "Room around cuts (s)", "number"], ["edit.max_speedup", "Max speed-up to fit (×)", "number", "1 = off, up to 2"],
-  ["output.bitrate", "Bitrate", "text"], ["output.loudness", "Loudness (LUFS)", "number"]];
+// Each field is [name, label key, type, hint key]; the labels and hints are read through t() when the dialog opens.
+const FIELDS = [["max_duration", "home.field.max_duration", "number", "home.hint.max_duration"], ["language", "home.field.language", "text", "home.hint.language"],
+  ["edit.gap", "home.field.gap", "number"], ["edit.max_pause", "home.field.max_pause", "number"],
+  ["edit.pad", "home.field.pad", "number"], ["edit.max_speedup", "home.field.max_speedup", "number", "home.hint.max_speedup"],
+  ["output.bitrate", "home.field.bitrate", "text"], ["output.loudness", "home.field.loudness", "number"]];
 function openProject() {
   const dlg = document.getElementById("dlg"), base = D.formats[0];
-  const input = ([k, lbl, type, hint]) => `<div><label for="${k}">${lbl}</label><input id="${k}" name="${k}" type="${type}" step="any"
-    ${k === "max_duration" ? 'min="1"' : ""} ${k === "max_duration" ? "" : "required"}>${hint ? `<p class="hint">${hint}</p>` : ""}</div>`;
-  dlg.innerHTML = `<h2 id="new-h">New project</h2><form id="newproj">
-    <label for="pn">Name</label><input id="pn" name="name" placeholder="Entrevistas da semana" required autofocus>
-    <label for="base">Start from</label><select id="base" name="base">${D.formats.map(f =>
-      `<option value="${esc(f.name)}">${esc(f.label)}</option>`).join("")}<option value="">Defaults</option></select>
-    <p class="hint">Copies its audio cleanup, speaker rules and cut phrases; change the settings below.</p>
-    <label for="vocabulary">Vocabulary</label><input id="vocabulary" name="vocabulary" placeholder="Names and places Whisper should spell right">
+  const input = ([k, lbl, type, hint]) => `<div><label for="${k}">${esc(t(lbl))}</label><input id="${k}" name="${k}" type="${type}" step="any"
+    ${k === "max_duration" ? 'min="1"' : ""} ${k === "max_duration" ? "" : "required"}>${hint ? `<p class="hint">${esc(t(hint))}</p>` : ""}</div>`;
+  dlg.innerHTML = `<h2 id="new-h">${esc(t("home.new_project"))}</h2><form id="newproj">
+    <label for="pn">${esc(t("home.field.name"))}</label><input id="pn" name="name" placeholder="Entrevistas da semana" required autofocus>
+    <label for="base">${esc(t("home.field.start_from"))}</label><select id="base" name="base">${D.formats.map(f =>
+      `<option value="${esc(f.name)}">${esc(f.label)}</option>`).join("")}<option value="">${esc(t("home.defaults"))}</option></select>
+    <p class="hint">${esc(t("home.new_project.base_hint"))}</p>
+    <label for="vocabulary">${esc(t("home.field.vocabulary"))}</label><input id="vocabulary" name="vocabulary" placeholder="${esc(t("home.field.vocabulary_ph"))}">
     <div class="two">${input(FIELDS[0])}${input(FIELDS[1])}</div>
-    <label for="transcription.model">Whisper model</label><select id="transcription.model" name="transcription.model">${["tiny", "base", "small", "medium", "large-v3"].map(x => `<option>${x}</option>`).join("")}</select>
-    <fieldset><legend>Editing</legend><div class="two">${FIELDS.slice(2, 6).map(input).join("")}</div></fieldset>
-    <fieldset><legend>Output</legend><div class="two"><div><label for="output.format">File type</label><select id="output.format" name="output.format">
+    <label for="transcription.model">${esc(t("home.field.whisper_model"))}</label><select id="transcription.model" name="transcription.model">${["tiny", "base", "small", "medium", "large-v3"].map(x => `<option>${x}</option>`).join("")}</select>
+    <fieldset><legend>${esc(t("home.legend.editing"))}</legend><div class="two">${FIELDS.slice(2, 6).map(input).join("")}</div></fieldset>
+    <fieldset><legend>${esc(t("home.legend.output"))}</legend><div class="two"><div><label for="output.format">${esc(t("home.field.file_type"))}</label><select id="output.format" name="output.format">
       ${["mp3", "m4a", "wav"].map(x => `<option>${x}</option>`).join("")}</select></div>${FIELDS.slice(6).map(input).join("")}</div></fieldset>
-    <p><button class="primary">Create</button> <button type="button" onclick="this.closest('dialog').close()">Cancel</button></p>
+    <p><button class="primary">${esc(t("home.create"))}</button> <button type="button" onclick="this.closest('dialog').close()">${esc(t("home.cancel"))}</button></p>
     <p class="err" id="create-err"></p></form>`;
   const fill = name => {   // the base's values; no base: what the defaults would give
     const st = D.formats.find(f => f.name === name)?.settings || D.defaults;
@@ -244,20 +245,20 @@ function openProject() {
 // AI provider: which model the AI features ask. The keys never come back from the server, only whether one is saved.
 function providerForm(a) {
   const c = a.cloud[a.provider], cloud = !!c;
-  const keyHint = !cloud ? "" : c.env ? `From ${esc(c.envName)} in the environment.` : c.saved ? "A key is saved. Leave empty to keep it." : `Or set ${esc(c.envName)} in the environment.`;
-  return `<div class="step now"><span class="n">AI</span><div><h3>AI provider</h3>
-    <p class="mute">Which model the AI features ask: the order check, retakes, cuts to fit, episode text and names.</p>
-    <div class="form"><label for="ai-p">Provider</label><select id="ai-p">${Object.entries(a.providers).map(([k, v]) =>
+  const keyHint = !cloud ? "" : esc(c.env ? t("settings.provider.key_env", { name: c.envName }) : c.saved ? t("settings.provider.key_saved") : t("settings.provider.key_set", { name: c.envName }));
+  return `<div class="step now"><span class="n">${esc(t("settings.step.ai"))}</span><div><h3>${esc(t("settings.provider.title"))}</h3>
+    <p class="mute">${esc(t("settings.provider.intro"))}</p>
+    <div class="form"><label for="ai-p">${esc(t("settings.provider.label"))}</label><select id="ai-p">${Object.entries(a.providers).map(([k, v]) =>
       `<option value="${k}" ${k === a.provider ? "selected" : ""}>${esc(v)}</option>`).join("")}</select>
-    ${cloud ? `<p class="warn-note">The transcripts the AI features read are sent to ${esc(a.providers[a.provider])}.</p>
-      <label for="ai-key">API key</label><input id="ai-key" type="password" autocomplete="off" placeholder="${c.saved || c.env ? "••••••••" : ""}">
+    ${cloud ? `<p class="warn-note">${esc(t("settings.provider.cloud_warn", { name: a.providers[a.provider] }))}</p>
+      <label for="ai-key">${esc(t("settings.provider.api_key"))}</label><input id="ai-key" type="password" autocomplete="off" placeholder="${c.saved || c.env ? "••••••••" : ""}">
       <p class="hint">${keyHint}</p>
-      <label for="ai-m">Model</label><input id="ai-m" list="ai-models" value="${esc(c.model)}"><datalist id="ai-models"></datalist>
-      <p class="hint" id="ai-mh"><button class="quiet" id="ai-list" type="button">List the models this key can use</button></p>
-      ${a.provider === "openai" ? `<label for="ai-url">Base URL</label><input id="ai-url" value="${esc(a.baseUrl)}" placeholder="https://api.openai.com/v1">
-        <p class="hint">Only for an OpenAI-compatible server; leave empty for OpenAI.</p>` : ""}` : ""}
-    <p><button class="primary" id="ai-save" type="button">Save</button>
-    ${cloud ? (c.unavailable ? ` <span class="badge st-prepare">${esc(c.unavailable)}</span>` : ` <span class="badge st-done">Ready</span>`) : ""}</p>
+      <label for="ai-m">${esc(t("settings.provider.model"))}</label><input id="ai-m" list="ai-models" value="${esc(c.model)}"><datalist id="ai-models"></datalist>
+      <p class="hint" id="ai-mh"><button class="quiet" id="ai-list" type="button">${esc(t("settings.provider.list_models"))}</button></p>
+      ${a.provider === "openai" ? `<label for="ai-url">${esc(t("settings.provider.base_url"))}</label><input id="ai-url" value="${esc(a.baseUrl)}" placeholder="https://api.openai.com/v1">
+        <p class="hint">${esc(t("settings.provider.base_url_hint"))}</p>` : ""}` : ""}
+    <p><button class="primary" id="ai-save" type="button">${esc(t("settings.save"))}</button>
+    ${cloud ? (c.unavailable ? ` <span class="badge st-prepare">${esc(c.unavailable)}</span>` : ` <span class="badge st-done">${esc(t("settings.ready"))}</span>`) : ""}</p>
     <p class="err" id="ai-err"></p></div></div></div>`;
 }
 function wireProvider(a) {
@@ -268,7 +269,7 @@ function wireProvider(a) {
       await saveProvider(a, providerBody(a), true);
       const r = await api(`/api/ai-provider/models?provider=${enc(a.provider)}`);
       $("ai-models").innerHTML = r.models.map(m => `<option value="${esc(m)}">`).join("");
-      $("ai-mh").textContent = `${r.models.length} models: pick one in the Model field.`;
+      $("ai-mh").textContent = tn("settings.provider.models_found", r.models.length);
     } catch (e) { $("ai-err").textContent = e.message; }
   };
   $("ai-save").onclick = () => saveProvider(a, providerBody(a));
@@ -302,10 +303,10 @@ function applyTheme(v) {
 }
 function appearanceForm(g) {
   const cur = g.saved.appearance || "system";
-  return `<div class="step now"><span class="n">Look</span><div><h3>Appearance</h3>
-    <p class="mute">System follows the desktop's light or dark style, also when it changes while the app is open.</p>
-    <div class="form"><label for="ap">Colour scheme</label><select id="ap">${[["system", "System"], ["light", "Light"], ["dark", "Dark"]].map(([k, v]) =>
-      `<option value="${k}" ${k === cur ? "selected" : ""}>${v}</option>`).join("")}</select>
+  return `<div class="step now"><span class="n">${esc(t("settings.step.look"))}</span><div><h3>${esc(t("settings.appearance.title"))}</h3>
+    <p class="mute">${esc(t("settings.appearance.intro"))}</p>
+    <div class="form"><label for="ap">${esc(t("settings.appearance.label"))}</label><select id="ap">${["system", "light", "dark"].map(k =>
+      `<option value="${k}" ${k === cur ? "selected" : ""}>${esc(t("settings.appearance." + k))}</option>`).join("")}</select>
     <p class="err" id="ap-err"></p></div></div></div>`;
 }
 function wireAppearance() {
@@ -316,40 +317,57 @@ function wireAppearance() {
   };
 }
 
+// Language: the interface language. It applies on the next page load, so a saved choice reloads the page.
+function languageForm(g) {
+  const cur = g.saved.language_ui || "system";
+  return `<div class="step now"><span class="n">${esc(t("settings.step.lang"))}</span><div><h3>${esc(t("settings.language.title"))}</h3>
+    <p class="mute">${esc(t("settings.language.intro"))}</p>
+    <div class="form"><label for="lg">${esc(t("settings.language.label"))}</label><select id="lg">${["system", "en", "pt-BR"].map(k =>
+      `<option value="${k}" ${k === cur ? "selected" : ""}>${esc(t("settings.language." + k))}</option>`).join("")}</select>
+    <p class="err" id="lg-err"></p></div></div></div>`;
+}
+function wireLanguage() {
+  const sel = document.getElementById("lg");
+  sel.onchange = async () => {
+    try { await api("/api/settings", { method: "PUT", body: JSON.stringify({ language_ui: sel.value }) }); location.reload(); }
+    catch (e) { document.getElementById("lg-err").textContent = e.message; }
+  };
+}
+
 // Library: where the episodes live. In the app window the folder comes from the desktop's chooser (the portal,
 // which in the Flatpak also gives the app access to it); in a browser outside the Flatpak a path can be typed too.
 function libraryForm(g) {
   const fixed = g.episodesFixed, typed = !g.flatpak;
-  return `<div class="step now"><span class="n">Lib</span><div><h3>Library</h3>
-    <p class="mute">The folder that holds your episodes. Changing it shows the projects in the new folder; the old one is left as it is.</p>
-    <div class="form"><label>Episodes folder</label>
+  return `<div class="step now"><span class="n">${esc(t("settings.step.lib"))}</span><div><h3>${esc(t("settings.library.title"))}</h3>
+    <p class="mute">${esc(t("settings.library.intro"))}</p>
+    <div class="form"><label>${esc(t("settings.library.label"))}</label>
     <p><b>${esc(g.episodesShown)}</b>${g.episodes !== g.episodesShown ? `<br><span class="hint">${esc(g.episodes)}</span>` : ""}</p>
-    ${fixed ? `<p class="hint">Set by ${esc(fixed)}.</p>` : `
-      ${g.picker ? `<p><button class="primary" id="lib-pick" type="button">Choose folder…</button></p>` : ""}
+    ${fixed ? `<p class="hint">${esc(t("settings.set_by", { name: fixed }))}</p>` : `
+      ${g.picker ? `<p><button class="primary" id="lib-pick" type="button">${esc(t("settings.library.choose"))}</button></p>` : ""}
       ${typed ? `<input id="lib-path" placeholder="${esc(g.episodesDefault)}" value="${g.saved.episodes ? esc(g.saved.episodes) : ""}">
-        <p class="hint">A folder path; leave empty for the default, ${esc(g.episodesDefault)}.</p>
-        <p><button id="lib-save" type="button">Save</button></p>` : ""}
-      ${g.saved.episodes ? `<p><button class="quiet" id="lib-default" type="button">Use the default, ${esc(g.episodesDefault)}</button></p>` : ""}`}
+        <p class="hint">${esc(t("settings.library.hint", { path: g.episodesDefault }))}</p>
+        <p><button id="lib-save" type="button">${esc(t("settings.save"))}</button></p>` : ""}
+      ${g.saved.episodes ? `<p><button class="quiet" id="lib-default" type="button">${esc(t("settings.library.default", { path: g.episodesDefault }))}</button></p>` : ""}`}
     <p class="err" id="lib-err"></p></div></div></div>`;
 }
 // Transcription: the model and language a project starts from, and the models downloaded.
 const MB = b => b >= 1e9 ? (b / 1e9).toFixed(1) + " GB" : Math.round(b / 1e6) + " MB";
 function transcriptionForm(g, w) {
-  const t = g.transcription, langs = [["auto", "Detect automatically"], ["pt", "Portuguese"], ["en", "English"], ["es", "Spanish"],
-    ["fr", "French"], ["de", "German"], ["it", "Italian"]];
-  if (!langs.some(l => l[0] === t.language)) langs.push([t.language, t.language]);
-  return `<div class="step now"><span class="n">Tr</span><div><h3>Transcription</h3>
-    <p class="mute">The Whisper model and language the New project form starts from. Projects that already exist keep theirs; changing these does not make them outdated or transcribe them again. A format that names its own model or a language other than auto wins over these when you start a project from it; one on auto takes the Settings language.</p>
-    <div class="form"><label for="tr-model">Default model</label><select id="tr-model">${w.models.map(m =>
-      `<option value="${m.name}" ${m.name === t.model ? "selected" : ""}>${m.name}: ~${MB(m.mb * 1e6)}, ${esc(m.speed)}</option>`).join("")}</select>
-    <label for="tr-lang">Default language</label><select id="tr-lang">${langs.map(([c, n]) =>
-      `<option value="${esc(c)}" ${c === t.language ? "selected" : ""}>${esc(n)}${c === "auto" ? "" : " (" + esc(c) + ")"}</option>`).join("")}</select>
-    <p class="hint">Detecting the language costs a little time on every clip and can be wrong on a short one.</p>
-    <h4>Downloaded models</h4>
+  const tc = g.transcription, langs = ["auto", "pt", "en", "es", "fr", "de", "it"].map(c => [c, t("settings.whisper_lang." + c)]);
+  if (!langs.some(l => l[0] === tc.language)) langs.push([tc.language, tc.language]);
+  const speed = m => ("settings.speed." + m.name) in I18N ? t("settings.speed." + m.name) : m.speed;   // the server's note is English
+  return `<div class="step now"><span class="n">${esc(t("settings.step.tr"))}</span><div><h3>${esc(t("settings.transcription.title"))}</h3>
+    <p class="mute">${esc(t("settings.transcription.intro"))}</p>
+    <div class="form"><label for="tr-model">${esc(t("settings.transcription.model"))}</label><select id="tr-model">${w.models.map(m =>
+      `<option value="${m.name}" ${m.name === tc.model ? "selected" : ""}>${m.name}: ~${MB(m.mb * 1e6)}, ${esc(speed(m))}</option>`).join("")}</select>
+    <label for="tr-lang">${esc(t("settings.transcription.language"))}</label><select id="tr-lang">${langs.map(([c, n]) =>
+      `<option value="${esc(c)}" ${c === tc.language ? "selected" : ""}>${esc(n)}${c === "auto" ? "" : " (" + esc(c) + ")"}</option>`).join("")}</select>
+    <p class="hint">${esc(t("settings.transcription.auto_hint"))}</p>
+    <h4>${esc(t("settings.transcription.downloaded"))}</h4>
     ${w.models.some(m => m.bytes != null) ? w.models.filter(m => m.bytes != null).map(m =>
-      `<p><b>${m.name}</b>: ${MB(m.bytes)} <button class="quiet" data-rm="${m.name}" type="button">Remove</button></p>`).join("")
-      : `<p class="hint">None yet: a model is downloaded the first time a project is prepared.</p>`}
-    <p class="hint">In ${esc(w.cache)}. A removed model is downloaded again by the next prepare.</p>
+      `<p><b>${m.name}</b>: ${MB(m.bytes)} <button class="quiet" data-rm="${m.name}" type="button">${esc(t("settings.remove"))}</button></p>`).join("")
+      : `<p class="hint">${esc(t("settings.transcription.none"))}</p>`}
+    <p class="hint">${esc(t("settings.transcription.cache", { path: w.cache }))}</p>
     <p class="err" id="tr-err"></p></div></div></div>`;
 }
 function wireTranscription() {
@@ -358,7 +376,7 @@ function wireTranscription() {
   $("tr-model").onchange = e => put({ whisper_model: e.target.value });
   $("tr-lang").onchange = e => put({ language: e.target.value });
   document.querySelectorAll("[data-rm]").forEach(b => b.onclick = async () => {
-    if (!confirm(`Remove the ${b.dataset.rm} model? The next prepare downloads it again.`)) return;
+    if (!confirm(t("settings.transcription.remove_confirm", { name: b.dataset.rm }))) return;
     try { await api("/api/whisper-models/remove", { method: "POST", body: JSON.stringify({ name: b.dataset.rm }) }); settings(); }
     catch (e) { err(e); }
   });
@@ -368,11 +386,11 @@ function wireTranscription() {
 function notifyForm(g) {
   const ask = !g.window && typeof Notification !== "undefined";
   const on = ask && Notification.permission === "granted" && localStorage.notify === "1";
-  return `<div class="step now"><span class="n">Ntf</span><div><h3>Notifications</h3>
-    <p class="mute">${g.window ? "A desktop notification tells you when a prepare, export or AI job ends while this window is in the background. Clicking it opens the episode." : "A notification tells you when a prepare or export job ends while this tab is in the background."}</p>
-    ${g.window ? `<p><label><input type="checkbox" id="ntf-on" ${g.saved.notifications ? "checked" : ""}> Notify when a job ends</label></p>` : ""}
-    ${ask ? `<p><label><input type="checkbox" id="ntf-web" ${on ? "checked" : ""}> Show them in this browser</label></p>
-      <p class="hint">${Notification.permission === "denied" ? "The browser blocks notifications for this page; allow them in its site settings." : "The browser asks to allow notifications when you tick this."}</p>` : ""}
+  return `<div class="step now"><span class="n">${esc(t("settings.step.ntf"))}</span><div><h3>${esc(t("settings.notify.title"))}</h3>
+    <p class="mute">${esc(t(g.window ? "settings.notify.intro_window" : "settings.notify.intro_web"))}</p>
+    ${g.window ? `<p><label><input type="checkbox" id="ntf-on" ${g.saved.notifications ? "checked" : ""}> ${esc(t("settings.notify.on"))}</label></p>` : ""}
+    ${ask ? `<p><label><input type="checkbox" id="ntf-web" ${on ? "checked" : ""}> ${esc(t("settings.notify.web"))}</label></p>
+      <p class="hint">${esc(t(Notification.permission === "denied" ? "settings.notify.denied" : "settings.notify.ask"))}</p>` : ""}
     <p class="err" id="ntf-err"></p></div></div>`;
 }
 function wireNotify() {
@@ -393,7 +411,8 @@ function notifyEnded(was, p) {
   const j = p.job;
   if (!j?.done || (was && was.id === j.id && was.done) || !document.hidden) return;
   if (typeof Notification === "undefined" || Notification.permission !== "granted" || localStorage.notify !== "1") return;
-  const n = new Notification(`${j.kind[0].toUpperCase()}${j.kind.slice(1)} ${j.error ? "failed" : "done"}`,
+  const nk = "home.notify." + j.kind + (j.error ? ".failed" : ".done");   // prepare and export have their own wording
+  const n = new Notification(nk in I18N ? t(nk) : t(j.error ? "home.notify.failed" : "home.notify.done", { kind: j.kind[0].toUpperCase() + j.kind.slice(1) }),
     { body: `${p.title}${j.error ? ": " + j.error : ""}`, tag: `job-${p.name}` });
   n.onclick = () => { focus(); location.hash = enc(p.name); n.close(); };
 }
@@ -415,25 +434,25 @@ function wireLibrary() {
 function ollamaForm(s) {
   const inst = s.instance === "own" || s.instance === "system" ? s.instance : "url";
   const url = inst === "url" ? s.instance : "";
-  return `<div class="form"><label for="ol-i">Ollama instance</label>
+  return `<div class="form"><label for="ol-i">${esc(t("settings.ollama.instance"))}</label>
     <select id="ol-i" ${s.instanceEnv || s.running ? "disabled" : ""}>
-      <option value="own" ${inst === "own" ? "selected" : ""}>The app's own (started for you)</option>
-      <option value="system" ${inst === "system" ? "selected" : ""}>The system's Ollama (127.0.0.1:11434)</option>
-      <option value="url" ${inst === "url" ? "selected" : ""}>Another URL</option></select>
+      <option value="own" ${inst === "own" ? "selected" : ""}>${esc(t("settings.ollama.own"))}</option>
+      <option value="system" ${inst === "system" ? "selected" : ""}>${esc(t("settings.ollama.system"))}</option>
+      <option value="url" ${inst === "url" ? "selected" : ""}>${esc(t("settings.ollama.url"))}</option></select>
     <input id="ol-url" placeholder="http://host:11434" value="${esc(url)}" ${inst === "url" && !s.instanceEnv ? "" : "hidden"}>
-    ${s.instanceEnv ? `<p class="hint">Set by ${esc(s.instanceEnv)}: ${esc(s.url || "")}.</p>` : ""}
-    <p><button id="ol-save" type="button" ${s.instanceEnv || s.running ? "disabled" : ""}>Save instance</button>
-      <button class="quiet" id="ol-test" type="button" ${s.running ? "disabled" : ""}>Save and test</button> <span class="hint" id="ol-res"></span></p>
-    <label for="ol-m">Model</label>
+    ${s.instanceEnv ? `<p class="hint">${esc(t("settings.set_by_url", { name: s.instanceEnv, url: s.url || "" }))}</p>` : ""}
+    <p><button id="ol-save" type="button" ${s.instanceEnv || s.running ? "disabled" : ""}>${esc(t("settings.ollama.save"))}</button>
+      <button class="quiet" id="ol-test" type="button" ${s.running ? "disabled" : ""}>${esc(t("settings.ollama.test"))}</button> <span class="hint" id="ol-res"></span></p>
+    <label for="ol-m">${esc(t("settings.provider.model"))}</label>
     <input id="ol-m" list="ol-models" value="${esc(s.ollamaModel)}" ${s.modelEnv ? "disabled" : ""}>
     <datalist id="ol-models"></datalist>
-    ${s.modelEnv ? `<p class="hint">Set by ${esc(s.modelEnv)}.</p>` : `<p><button id="ol-use" type="button">Use this model</button></p>`}
+    ${s.modelEnv ? `<p class="hint">${esc(t("settings.set_by", { name: s.modelEnv }))}</p>` : `<p><button id="ol-use" type="button">${esc(t("settings.ollama.use_model"))}</button></p>`}
     ${s.note ? `<p class="hint" id="ol-note">${esc(s.note)}</p>` : ""}
-    <div id="ol-list" class="hint">Loading the models…</div>
-    <label for="ol-pull">Pull a model</label>
+    <div id="ol-list" class="hint">${esc(t("settings.ollama.loading"))}</div>
+    <label for="ol-pull">${esc(t("settings.ollama.pull_label"))}</label>
     <input id="ol-pull" placeholder="llama3.1:8b" autocomplete="off">
-    <p><button id="ol-pull-go" type="button" ${s.running || !s.aiOn ? "disabled" : ""}>Pull</button>
-      <span class="hint">Progress shows in the log below.</span></p>
+    <p><button id="ol-pull-go" type="button" ${s.running || !s.aiOn ? "disabled" : ""}>${esc(t("settings.ollama.pull"))}</button>
+      <span class="hint">${esc(t("settings.ollama.pull_hint"))}</span></p>
     <p class="err" id="ol-err"></p></div>`;
 }
 function wireOllama(s) {
@@ -447,19 +466,19 @@ function wireOllama(s) {
   const choice = () => $("ol-i").value === "url" ? $("ol-url").value.trim() : $("ol-i").value;
   $("ol-i").onchange = () => { $("ol-url").hidden = $("ol-i").value !== "url"; };
   $("ol-save").onclick = () => {
-    if (!choice()) return $("ol-err").textContent = "Type the URL of the Ollama instance first.";
+    if (!choice()) return $("ol-err").textContent = t("settings.ollama.need_url");
     put({ ollama: choice() });
   };
   $("ol-test").onclick = async () => {   // saves the choice, then tests what is saved, then shows the page for it
-    $("ol-res").textContent = "Testing…";
+    $("ol-res").textContent = t("settings.ollama.testing");
     let text;
     try {
       if (!s.instanceEnv) {
-        if (!choice()) throw new Error("Type the URL of the Ollama instance first.");
+        if (!choice()) throw new Error(t("settings.ollama.need_url"));
         await api("/api/settings", { method: "PUT", body: JSON.stringify({ ollama: choice() }) });
       }
       const r = await api("/api/local-ai/test");
-      text = r.ok ? `Reachable: Ollama ${r.version} at ${r.url}` : r.error;
+      text = r.ok ? t("settings.ollama.reachable", { version: r.version, url: r.url }) : r.error;
     } catch (e) { text = e.message; }
     await settings();
     document.getElementById("ol-res").textContent = text;
@@ -474,9 +493,9 @@ function wireOllama(s) {
   const list = r => {
     $("ol-models").innerHTML = r.models.map(m => `<option value="${esc(m.name)}">`).join("");
     $("ol-list").innerHTML = r.models.length ? r.models.map(m => `<div>${esc(m.name)}, ${(m.size / 1e9).toFixed(1)} GB
-      ${same(m.name, s.ollamaModel) ? "(in use)" : `<button class="quiet" data-use="${esc(m.name)}" type="button" ${s.modelEnv ? "disabled" : ""}>Use</button>`}
-      ${m.pulled && !same(m.name, s.ollamaModel) ? `<button class="quiet" data-rm="${esc(m.name)}" type="button">Remove</button>` : ""}</div>`).join("")
-      : "This instance has no models yet.";
+      ${same(m.name, s.ollamaModel) ? esc(t("settings.ollama.in_use")) : `<button class="quiet" data-use="${esc(m.name)}" type="button" ${s.modelEnv ? "disabled" : ""}>${esc(t("settings.use"))}</button>`}
+      ${m.pulled && !same(m.name, s.ollamaModel) ? `<button class="quiet" data-rm="${esc(m.name)}" type="button">${esc(t("settings.remove"))}</button>` : ""}</div>`).join("")
+      : esc(t("settings.ollama.no_models"));
     $("ol-list").querySelectorAll("[data-use]").forEach(b => b.onclick = () => put({ ollama_model: b.dataset.use }));
     $("ol-list").querySelectorAll("[data-rm]").forEach(b => b.onclick = async () => {
       try { list(await api("/api/local-ai/delete", { method: "POST", body: JSON.stringify({ model: b.dataset.rm }) })); }
@@ -490,9 +509,9 @@ function wireOllama(s) {
 // whole AI off (and stops the app's own ollama serve). They apply to every provider.
 function aiFeaturesForm(g) {
   const off = g.saved.ai_features || {};
-  return `<div class="form"><p><label><input type="checkbox" id="aif-on" ${g.saved.ai_on ? "checked" : ""}> Use the AI features</label></p>
-    <p class="hint">Off hides every AI button and skips the order check in prepare, whichever provider is chosen; it also stops the app's own Ollama. Turning it on starts it again with the next AI job.</p>
-    ${Object.entries(g.aiFeatures).map(([k, label]) => `<p><label><input type="checkbox" data-aif="${esc(k)}" ${off[k] === false ? "" : "checked"} ${g.saved.ai_on ? "" : "disabled"}> ${esc(label)}</label></p>`).join("")}
+  return `<div class="form"><p><label><input type="checkbox" id="aif-on" ${g.saved.ai_on ? "checked" : ""}> ${esc(t("settings.ai.use"))}</label></p>
+    <p class="hint">${esc(t("settings.ai.hint"))}</p>
+    ${Object.entries(g.aiFeatures).map(([k, label]) => `<p><label><input type="checkbox" data-aif="${esc(k)}" ${off[k] === false ? "" : "checked"} ${g.saved.ai_on ? "" : "disabled"}> ${esc(("settings.feature." + k) in I18N ? t("settings.feature." + k) : label)}</label></p>`).join("")}
     <p class="err" id="aif-err"></p></div>`;
 }
 function wireAiFeatures(g) {
@@ -511,20 +530,21 @@ async function settings(setup) {
   const main = document.getElementById("main");
   let s, a, g, w;
   try { [s, a, g, w] = await Promise.all([api("/api/local-ai", setup ? { method: "POST", body: "{}" } : undefined), api("/api/ai-provider"), api("/api/settings"), api("/api/whisper-models")]); }
-  catch (e) { return main.innerHTML = `<h2>Settings</h2><p class="err">${esc(e.message)}</p>`; }
+  catch (e) { return main.innerHTML = `<h2>${esc(t("home.settings"))}</h2><p class="err">${esc(e.message)}</p>`; }
   if (location.hash !== "#settings") return;
-  main.innerHTML = `<h2>Settings</h2>${appearanceForm(g)}${libraryForm(g)}${notifyForm(g)}${transcriptionForm(g, w)}${providerForm(a)}<div class="step ${a.provider === "ollama" ? "now" : "later"}"><span class="n">AI</span><div><h3>Local AI</h3>
-    <p class="mute">Used when the provider is Local: ${esc(s.ollamaModel)} through Ollama. With the app's own or the system's Ollama, transcripts never leave this computer.</p>
+  main.innerHTML = `<h2>${esc(t("home.settings"))}</h2>${languageForm(g)}${appearanceForm(g)}${libraryForm(g)}${notifyForm(g)}${transcriptionForm(g, w)}${providerForm(a)}<div class="step ${a.provider === "ollama" ? "now" : "later"}"><span class="n">${esc(t("settings.step.ai"))}</span><div><h3>${esc(t("settings.local.title"))}</h3>
+    <p class="mute">${esc(t("settings.local.intro", { model: s.ollamaModel }))}</p>
     ${aiFeaturesForm(g)}
     ${ollamaForm(s)}
-    <p>${s.ready ? `<span class="badge st-done">Ready</span>` : `<span class="badge st-prepare">${esc(s.running ? "Setting up…" : s.reason)}</span>`}
+    <p>${s.ready ? `<span class="badge st-done">${esc(t("settings.ready"))}</span>` : `<span class="badge st-prepare">${esc(s.running ? t("settings.local.setting_up") : s.reason)}</span>`}
 </p>
-    <p><button class="primary" id="ai-on" ${s.running || !s.aiOn ? "disabled" : ""}>${s.ready ? "Run setup again" : "Set up local AI"}</button></p>
+    <p><button class="primary" id="ai-on" ${s.running || !s.aiOn ? "disabled" : ""}>${esc(t(s.ready ? "settings.local.run_again" : "settings.local.setup"))}</button></p>
     <pre class="log" id="ai-log" ${s.log.length ? "" : "hidden"}>${esc(s.log.join("\n"))}</pre>${s.error ? `<p class="err">${esc(s.error)}</p>` : ""}</div></div>`;
   wireProvider(a);
   wireLibrary();
   wireOllama(s);
   wireAiFeatures(g);
+  wireLanguage();
   wireAppearance();
   wireNotify();
   wireTranscription();
@@ -534,11 +554,11 @@ async function settings(setup) {
   const poll = async () => {
     if (location.hash !== "#settings") return;
     try {
-      const t = await api("/api/local-ai");
-      if (!t.running) return settings();
+      const st = await api("/api/local-ai");
+      if (!st.running) return settings();
       const log = document.getElementById("ai-log");
-      log.hidden = !t.log.length;
-      log.textContent = t.log.join("\n");
+      log.hidden = !st.log.length;
+      log.textContent = st.log.join("\n");
     } catch (e) { /* the next tick tries again */ }
     polling = setTimeout(poll, 1000);
   };
@@ -553,20 +573,20 @@ function view(p) {
     `${job.log.length ? `<pre class="log">${esc(job.log.join("\n"))}</pre>` : ""}${job.error ? `<p class="err">${esc(job.error)}</p>` : ""}
      ${job.done && !job.error && job.result?.warnings?.length ? `<ul class="warn">${job.result.warnings.map(w => `<li>${esc(w)}</li>`).join("")}</ul>` : ""}
      ${job.done && !job.error && job.result?.notes?.length ? `<ul class="warn">${job.result.notes.map(w => `<li>${esc(w)}</li>`).join("")}</ul>` : ""}`;
-  return `<h2>${esc(short(p))}</h2><div class="mute">${day(p).toLocaleDateString("pt-BR", { dateStyle: "long" })} · ${esc(p.name)} · ${esc(p.format)} · ${p.clips.length} clips</div>
-    ${step(0, "Add audio", `<div class="drop" id="drop" tabindex="0" role="button">${uploading ? esc(uploading)
-        : "Drop audio files here or click to choose. They are numbered in play order as they come in."}</div>
+  return `<h2>${esc(short(p))}</h2><div class="mute">${day(p).toLocaleDateString(LANG, { dateStyle: "long" })} · ${esc(p.name)} · ${esc(p.format)} · ${esc(tn("home.clips", p.clips.length))}</div>
+    ${step(0, esc(t("home.step.add_audio")), `<div class="drop" id="drop" tabindex="0" role="button">${uploading ? esc(uploading)
+        : esc(t("home.step.drop"))}</div>
       ${p.clips.length ? `<ul class="files">${p.clips.map(c => `<li><b>${esc(c.id)}</b>${esc(c.speaker)}<span>${esc(c.file)}</span></li>`).join("")}</ul>` : ""}
       ${(ws => ws.length ? `<ul class="warn">${ws.map(w => `<li>${esc(w)}</li>`).join("")}</ul>` : "")([...new Set([...warnings, ...(p.warnings || [])])])}${error ? `<p class="err">${esc(error)}</p>` : ""}`)}
-    ${step(1, "Prepare", `<p class="mute">Clean up the audio, transcribe it and suggest cuts. Only new or changed clips are redone.</p>
-      <button class="primary" data-run="prepare" ${!p.clips.length || running ? "disabled" : ""}>${at > 1 ? "Prepare again" : "Prepare"}</button>
-      ${p.outdated ? `<p class="warn-note">The format changed since some clips were prepared. You can edit them as they are, or prepare again to redo them.</p>` : ""}${jobOut("prepare")}`)}
-    ${step(2, "Edit", `<p class="mute">Strike words, drop and reorder clips, split a long one.</p>
-      <a class="btn ${at < 2 ? "off" : ""}" href="/p/${enc(p.name)}/">Open editor</a>`)}
-    ${step(3, "Export", `<p class="mute">Render edit.md as saved, then check and score it.</p>
-      <button class="primary" data-run="export" ${at < 2 || running ? "disabled" : ""}>${p.renders.length ? "Export again" : "Export"}</button>${jobOut("export")}
+    ${step(1, esc(t("home.prepare")), `<p class="mute">${esc(t("home.prepare.hint"))}</p>
+      <button class="primary" data-run="prepare" ${!p.clips.length || running ? "disabled" : ""}>${esc(t(at > 1 ? "home.prepare_again" : "home.prepare"))}</button>
+      ${p.outdated ? `<p class="warn-note">${esc(t("home.prepare.outdated"))}</p>` : ""}${jobOut("prepare")}`)}
+    ${step(2, esc(t("home.edit")), `<p class="mute">${esc(t("home.edit.hint"))}</p>
+      <a class="btn ${at < 2 ? "off" : ""}" href="/p/${enc(p.name)}/">${esc(t("home.edit.open"))}</a>`)}
+    ${step(3, esc(t("home.export")), `<p class="mute">${esc(t("home.export.hint"))}</p>
+      <button class="primary" data-run="export" ${at < 2 || running ? "disabled" : ""}>${esc(t(p.renders.length ? "home.export_again" : "home.export"))}</button>${jobOut("export")}
       <div style="margin-top:10px">${p.renders.map(r => `<div class="exp"><a href="/p/${enc(p.name)}/out/${enc(r.name)}" download>${esc(r.name)}</a>
-        <span class="mute">${when(r.mtime)}${r.score != null ? ` · score ${r.score}` : ""}</span></div>`).join("")}</div>`)}`;
+        <span class="mute">${when(r.mtime)}${r.score != null ? esc(" · " + t("home.score", { score: r.score })) : ""}</span></div>`).join("")}</div>`)}`;
 }
 
 async function addFiles(p, files) {
@@ -575,10 +595,10 @@ async function addFiles(p, files) {
   error = ""; warnings = [];
   try {
     for (const [i, f] of files.entries()) {
-      uploading = `Uploading ${f.name} (${i + 1} of ${files.length})…`; render();
+      uploading = t("home.step.uploading", { name: f.name, i: i + 1, total: files.length }); render();
       await api(`/api/projects/${enc(p.name)}/upload`, { method: "POST", body: f, headers: { "X-Filename": enc(f.name) } });
     }
-    uploading = "Numbering the clips…"; render();
+    uploading = t("home.step.numbering"); render();
     const r = await api(`/api/projects/${enc(p.name)}/audio`, { method: "POST", body: "{}" });
     warnings = r.warnings; setProject(r.project);
   } catch (e) { error = e.message; }
