@@ -46,10 +46,9 @@ from .prepared import StaleClip
 
 PAGE = Path(__file__).with_name("webui.html")
 HOME = Path(__file__).with_name("projects.html")
-# The installable-app files (manifest, icons, the page shown while the server is down), served under /app/.
+# The app icon, served under /app/ as the pages' favicon; the Flatpak installs the same file.
 APP = Path(__file__).with_name("app")
-APP_TYPES = {".webmanifest": "application/manifest+json", ".svg": "image/svg+xml", ".png": "image/png",
-             ".html": "text/html; charset=utf-8", ".js": "text/javascript"}
+APP_TYPES = {".svg": "image/svg+xml"}
 APP_FILES = {f.name: f for f in APP.iterdir() if f.suffix in APP_TYPES}
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")   # a project folder or format name: no path, no dotfile
 UPLOADS = ".upload"
@@ -889,8 +888,6 @@ def _handler(editor: Editor | None = None, ws: Workspace | None = None):
             if self._foreign():
                 return
             path, editor = self.path.split("?")[0], self._editor
-            if path == "/sw.js":   # at the root, so the service worker's scope is the whole app
-                return self._send(200, (APP / "sw.js").read_bytes(), APP_TYPES[".js"], [("Cache-Control", "no-cache")])
             if path.startswith("/app/"):
                 f = APP_FILES.get(path[len("/app/"):])
                 return self._send(200, f.read_bytes(), APP_TYPES[f.suffix]) if f else self._send(404, b"not found", "text/plain")
