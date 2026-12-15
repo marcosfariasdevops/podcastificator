@@ -24,7 +24,7 @@ AUTO = "auto"   # the language setting that lets Whisper detect it
 # The language codes Whisper knows.
 LANGUAGES = frozenset("""en zh de es ru ko fr ja pt tr pl ca nl ar sv it id hi fi vi he uk el ms cs ro da hu ta no th ur hr
 bg lt la mi ml cy sk te fa lv bn sr az sl kn et mk br eu is hy ne mn bs kk sq sw gl mr pa si km sn yo so af oc ka be tg sd gu
-am yi lo uz fo ht ps tk nn mt sa lb my bo tl mg as tt haw ln ha ba jw su""".split())
+yue am yi lo uz fo ht ps tk nn mt sa lb my bo tl mg as tt haw ln ha ba jw su""".split())
 
 
 def cache_dir() -> Path:
@@ -74,7 +74,8 @@ def remove(name: str) -> int:
     """Delete the downloaded model; returns the bytes freed (0 when it was not there)."""
     d = folder(name)
     freed = _size(d) if d.is_dir() else 0
-    shutil.rmtree(d, ignore_errors=True) if not d.exists() else shutil.rmtree(d)   # an OSError says what stayed
+    if d.exists():
+        shutil.rmtree(d)   # an OSError says what stayed
     from . import transcribe
     transcribe._model.cache_clear()   # a model loaded in memory would otherwise keep serving
     return freed

@@ -642,9 +642,9 @@ class Workspace:
     def projects(self) -> dict:
         dirs = [d for d in self.root.iterdir() if (d / "episode.yaml").is_file()] if self.root.is_dir() else []
         dirs.sort(key=lambda d: (d / "episode.yaml").stat().st_mtime, reverse=True)
-        fmts = [load_format(f) for f in sorted(config.formats_dir().glob("*.yaml"))]
-        return {"formats": [{"name": f.path.stem, "label": f.name, "settings": _prefill(f)} for f in fmts],
-                "defaults": _settings(config._build(config.formats_dir() / "defaults.yaml", config.defaults())),
+        fmts, app = [load_format(f) for f in sorted(config.formats_dir().glob("*.yaml"))], config.defaults()
+        return {"formats": [{"name": f.path.stem, "label": f.name, "settings": _prefill(f, app)} for f in fmts],
+                "defaults": _settings(config._build(config.formats_dir() / "defaults.yaml", app)),
                 "projects": [self.summary(d.name) for d in dirs]}
 
     def summary(self, name: str) -> dict:
@@ -714,6 +714,10 @@ class Workspace:
             v = str(body[key]).strip()
             if not v and key not in ("vocabulary", "max_duration"):
                 raise ValueError(f"{key} cannot be empty")
+            if key == "transcription.model":   # faster-whisper would load a folder or a hub repository by name
+                v = settings.CHECKS["whisper_model"](v)
+            elif key == "language":
+                v = settings.CHECKS["language"](v)
             v = None if key == "max_duration" and not v else typ(v)   # a bad number raises ValueError
             v = int(v) if isinstance(v, float) and v.is_integer() else v
             *sect, k = key.split(".")
@@ -724,7 +728,7 @@ class Workspace:
         except Exception:
             dst.unlink()
             raise
-        return {"name": stem, "label": fmt.name, "settings": _prefill(fmt)}
+        return {"name": stem, "label": fmt.name, "settings": _prefill(fmt, config.defaults())}
 
     def upload(self, name: str, filename: str, body, length: int) -> dict:
         """Keep one uploaded file in the project's .upload/ until add_uploads places the batch."""
@@ -807,10 +811,10 @@ def _slug(text: str) -> str:
     return s.strip("-")[:60].strip("-")
 
 
-def _prefill(f: Format) -> dict:
+def _prefill(f: Format, d: dict) -> dict:
     """_settings(f) for the New project form: a language or model the format's file does not name comes from
-    Settings → Transcription instead of the built-in default."""
-    s, raw, d = _settings(f), yaml.safe_load(f.path.read_text()) or {}, config.defaults()
+    Settings → Transcription (d, from config.defaults()) instead of the built-in default."""
+    s, raw = _settings(f), yaml.safe_load(f.path.read_text()) or {}
     if "language" not in raw:
         s["language"] = d["language"]
     if "model" not in (raw.get("transcription") or {}):

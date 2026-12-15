@@ -222,6 +222,9 @@ def test_the_transcription_settings_api_saves_the_defaults_and_removes_a_model(w
     code, made = call("/api/formats", {"name": "Novo", "base": "", "language": "auto", "transcription.model": "base"})
     assert code == 200 and made["settings"]["language"] == "auto" and made["settings"]["transcription.model"] == "base"
     assert "model: base" in (config.formats_dir() / "novo.yaml").read_text()
+    for bad in ({"transcription.model": "/etc"}, {"transcription.model": "someone/repo"}, {"language": "zz"}):
+        assert call("/api/formats", {"name": "Bad", "base": "", **bad})[0] == 400
+    assert not (config.formats_dir() / "bad.yaml").exists()
     # an episode already made keeps its transcription whatever the setting says
     put({"whisper_model": "large-v3", "language": "en"})
     assert load_format("bom-dia-cuite").transcription.model == "small"

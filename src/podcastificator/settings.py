@@ -29,8 +29,8 @@ DEFAULTS: dict = {
     "appearance": None,   # "system" (None), "light" or "dark": the colour scheme of the window and the pages
     "notifications": True,   # notify (in the app window) when a job ends while the window is in the background
     "local_ai": None,     # the first run's answer to "use the local AI?": "yes", "no", or None (not asked yet)
-    "whisper_model": None,  # the Whisper model a format that names none uses; None: small
-    "language": None,       # the spoken language (Whisper code) a format that names none uses, or "auto"; None: pt
+    "whisper_model": None,  # the Whisper model the New project form starts from; None: small
+    "language": None,       # the spoken language (Whisper code) the New project form starts from, or "auto"; None: pt
 }
 ENV = {"episodes": "PODCASTIFICATOR_EPISODES"}
 FOLDER_NAME = "Podcastificator"
