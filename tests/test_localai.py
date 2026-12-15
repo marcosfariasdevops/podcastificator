@@ -98,9 +98,15 @@ def test_in_the_flatpak_install_fetches_and_models_stay_in_the_sandbox(monkeypat
     monkeypatch.setattr(localai.shutil, "which", lambda name: None)
     monkeypatch.setattr(localai, "models_dir", lambda: None)
     monkeypatch.setattr(localai.contentorder, "OLLAMA", "http://127.0.0.1:1")
-    monkeypatch.setattr(localai.contentorder, "llm_unavailable", lambda: "model not pulled")
+    monkeypatch.setattr(localai.contentorder, "ollama_unavailable", lambda: "model not pulled")   # Ollama answers
     fetched, ran = [], []
-    monkeypatch.setattr(localai, "fetch", lambda log: fetched.append(1))
+
+    def fake_fetch(log):
+        fetched.append(1)
+        (tmp_path / "ollama/bin").mkdir(parents=True)
+        (tmp_path / "ollama/bin/ollama").write_text("")
+
+    monkeypatch.setattr(localai, "fetch", fake_fetch)
     localai.install(lambda m: None, run=lambda cmd, **kw: ran.append((cmd, kw["env"]["OLLAMA_MODELS"])))
     assert fetched == [1]
-    assert ran == [(["ollama", "pull", localai.contentorder.MODEL], str(tmp_path / "ollama/models"))]
+    assert ran == [([str(tmp_path / "ollama/bin/ollama"), "pull", localai.contentorder.MODEL], str(tmp_path / "ollama/models"))]
