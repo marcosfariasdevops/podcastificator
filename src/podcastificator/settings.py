@@ -93,7 +93,7 @@ def tag(name: str) -> str:
 
 
 def _pulled(v) -> dict | None:
-    """{instance: [name:tag, ...]}: the models this app pulled into each instance ("own", "system" or the URL)."""
+    """{instance: [name:tag, ...]}: the models this app pulled into each instance ("own:<models folder>", "system" or the URL)."""
     if v is None or v == {}:
         return None
     if not isinstance(v, dict) or not all(isinstance(k, str) and k and isinstance(n, list)

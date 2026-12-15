@@ -189,6 +189,31 @@ def test_the_own_instance_is_keyed_by_its_models_folder_not_its_port(monkeypatch
     assert localai.instance_key() == "system"
 
 
+def test_the_own_instance_not_started_says_not_running_instead_of_crashing(monkeypatch):
+    monkeypatch.setattr(localai, "binary", lambda: None)             # not installed either: nothing can start it
+    assert contentorder.ollama_url() is None
+    with pytest.raises(RuntimeError, match="ollama not running"):
+        localai.pull_model("phi4:14b", lambda m: None)
+    with pytest.raises(RuntimeError, match="ollama not running"):
+        localai.remove_model("phi4:14b")
+    assert localai.instance_key().startswith("own:")                 # no crash with OLLAMA unset
+    localai.start_pull("phi4:14b")
+    while localai.JOB["running"]:
+        time.sleep(0.01)
+    assert "ollama not running" in localai.JOB["error"]
+
+
+def test_a_started_own_instance_is_keyed_by_the_folder_it_was_started_on(monkeypatch, tmp_path):
+    class Running:
+        def poll(self):
+            return None
+
+    monkeypatch.setattr(localai, "PROC", Running())
+    monkeypatch.setattr(localai, "OWN_FOLDER", str(tmp_path / "started"))
+    monkeypatch.setattr(localai, "_env", lambda: {"OLLAMA_MODELS": str(tmp_path / "now")})   # what a new start would use
+    assert localai.instance_key() == f"own:{tmp_path / 'started'}"
+
+
 def test_the_pulled_record_cannot_be_set_through_the_settings_api():
     from podcastificator import webui
     with pytest.raises(ValueError, match="kept by the app"):
@@ -217,6 +242,8 @@ def test_setup_on_another_instance_installs_and_runs_nothing_and_only_pulls(olla
             time.sleep(0.01)
         settings.save({"ollama": None})
         assert any("sudo" in m for m in localai.start()["log"])         # the app's own: it may install, so it warns
+        while localai.JOB["running"]:                                   # its thread must end before monkeypatch undoes install
+            time.sleep(0.01)
     finally:
         fake.close()
 

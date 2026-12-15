@@ -81,7 +81,9 @@ def models_dir() -> Path | None:
 
 def _env() -> dict:
     """Points `ollama` at our instance (contentorder.OLLAMA), on the models already downloaded when there are some."""
-    env = {**os.environ, "OLLAMA_HOST": contentorder.OLLAMA.split("://")[-1]}
+    env = {**os.environ}
+    if contentorder.OLLAMA:   # not started yet: only the models folder is wanted (own_folder)
+        env["OLLAMA_HOST"] = contentorder.OLLAMA.split("://")[-1]
     if d := models_dir():
         env["OLLAMA_MODELS"] = str(d)
         if not os.access(d, os.W_OK):
@@ -333,9 +335,10 @@ def pull_model(name: str, log=print) -> None:
     there before is remembered as pulled by the app. RuntimeError on a refusal or a broken stream."""
     if not MODEL_NAME.fullmatch(name):
         raise ValueError(f"{name!r} is not a model name such as llama3.2:3b")
-    url, key = contentorder.ollama_url(), instance_key()   # both now: the choice may change while a pull runs
+    url = contentorder.ollama_url()
     if url is None:
         raise RuntimeError(NOT_RUNNING)
+    key = instance_key()   # with the url, now: the choice may change while a pull runs
     before = {settings.tag(m["name"]) for m in models()}
     log(f"Pulling {name} from {url}...")
     req = urllib.request.Request(url + "/api/pull", json.dumps({"model": name, "stream": True}).encode(),
@@ -367,14 +370,15 @@ def pull_model(name: str, log=print) -> None:
 def remove_model(name: str) -> None:
     """Remove a model this app pulled into the instance in use (never one the user had before, nor one pulled into
     another instance). ValueError for any other, or the one in use."""
-    name, key = settings.tag(name), instance_key()
+    name = settings.tag(name)
+    url = contentorder.ollama_url()
+    if url is None:
+        raise RuntimeError(NOT_RUNNING)
+    key = instance_key()
     if name not in pulled(key):
         raise ValueError(f"{name} was not pulled by podcastificator into this instance; remove it with ollama rm")
     if name == settings.tag(contentorder.model()):
         raise ValueError(f"{name} is the model in use; choose another first")
-    url = contentorder.ollama_url()
-    if url is None:
-        raise RuntimeError(NOT_RUNNING)
     try:
         _json(url, "/api/delete", {"model": name}, method="DELETE")
     except urllib.error.HTTPError as e:
