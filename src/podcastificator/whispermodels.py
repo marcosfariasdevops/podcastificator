@@ -35,9 +35,10 @@ def cache_dir() -> Path:
 
 def folder(name: str) -> Path:
     """Where model `name` is cached. ValueError for a name that is not one of MODELS."""
-    if name not in MODELS:
-        raise ValueError(f"no Whisper model {name!r}: one of {', '.join(MODELS)}")
-    return cache_dir() / ("models--" + (REPO + name).replace("/", "--"))
+    for known in MODELS:   # the path is built from our own list's string, never from the request's
+        if known == name:
+            return cache_dir() / ("models--" + (REPO + known).replace("/", "--"))
+    raise ValueError(f"no Whisper model {name!r}: one of {', '.join(MODELS)}")
 
 
 def _size(path: Path) -> int:
