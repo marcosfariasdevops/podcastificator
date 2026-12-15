@@ -62,6 +62,13 @@ def test_english_questions_that_open_a_clip_are_cut(tmp_path, text):
     assert cut and min(cut) <= 1 and max(cut) < len(ws) - 1   # the question goes, the content stays
 
 
+def test_ready_after_a_question_that_only_ends_in_ready_is_still_cut(tmp_path):
+    f = fmt(tmp_path, "language: en\n")
+    assert autocut.suggest(words("did it start already? ready? then lets go"), list(f.edit.autocut_phrases), 8)
+    f = fmt(tmp_path, "language: pt\n")
+    assert autocut.suggest(words("vamos ver se ta empronto? pronto? entao vamos"), list(f.edit.autocut_phrases), 8)
+
+
 def test_ready_after_another_question_is_cut(tmp_path):
     f = fmt(tmp_path, "language: en\n")
     assert autocut.suggest(words("hi how are you? ready? then lets go"), list(f.edit.autocut_phrases), 8) == {4}
@@ -114,7 +121,7 @@ def test_a_users_existing_formats_are_not_touched():
 
 
 ORDINARY_ENGLISH = [
-    "Ready? Honestly, I was never ready.", "Ready? I was born ready.", "How did you know you were ready?", "Were you ready?",
+    "Was I ready? Ready? Nobody is ever ready.", "Ready? Honestly, I was never ready.", "Ready? I was born ready.", "How did you know you were ready?", "Were you ready?",
     "we should do this again sometime",
     "I'll try to answer that",
     "things were going to start changing",
@@ -138,9 +145,9 @@ ORDINARY_ENGLISH = [
     "We were recording the audio for the film",
     "Im going to start the second part of my life",
     "Im going to record the audio for my grandmother",
-    "okay did that work? good",
 ]
 LEFT_TO_THE_FORMAT_ENGLISH = [
+    "okay did that work? good",
     "lets start the first take now ok",
     "I'm going to start the first audio now",
     "let me start that over",
@@ -162,7 +169,7 @@ LEFT_TO_THE_FORMAT_PORTUGUESE = [
     "pronto? vamos lá então",
 ]
 ORDINARY_PORTUGUESE_QUESTIONS = [
-    "Pronto? Eu nunca fiquei pronto.", "Pronto? Nunca.",
+    "Se eu tava pronto? Pronto? Nunca.", "Pronto? Eu nunca fiquei pronto.", "Pronto? Nunca.",
     "Você se sentiu pronto?",
     "Quando você soube que estava pronto?",
     "E aí, deu certo?",
@@ -175,7 +182,7 @@ ORDINARY_PORTUGUESE_QUESTIONS = [
     "pronto vamos começar",
 ]
 ORDINARY_PORTUGUESE = [
-    "Pronto? Eu nunca fiquei pronto.", "Pronto? Nunca.", "Então, tá gravando? Que legal, e como tá sendo?"
+    "Se eu tava pronto? Pronto? Nunca.", "Pronto? Eu nunca fiquei pronto.", "Pronto? Nunca.", "Então, tá gravando? Que legal, e como tá sendo?",
     "Você se sentiu pronto?",
     "Quando você soube que estava pronto?",
     "E aí, deu certo?",

@@ -20,6 +20,7 @@ formats, commands and files.
 
 ### Fixed
 
+- Review follow-ups: a hand-edited appearance of the wrong type falls back to System; closing the window also asks about an open split dialog; a project name with `!'()*` is matched in the window's URLs; the New project form lists a base format's Whisper model outside the usual five; two callers no longer start two `ollama serve`; removing a model reports a disk or socket error instead of failing; the first-run question is not asked while the AI is off; Remove is greyed while the AI is off; "ready?" or "pronto?" echoing a question that ended in the same word is no longer cut.
 - A clip that holds the same recording as another is reported even when the two files differ in a few bytes (a voice message sent twice comes back re-muxed): duplicates are found by their decoded audio, not only their bytes. The project page lists what is wrong in `raw/` (a clip there twice, missing numbers) before Prepare, not only after.
 
 ### Changed
