@@ -46,6 +46,7 @@ from .prepared import StaleClip
 
 PAGE = Path(__file__).with_name("webui.html")
 HOME = Path(__file__).with_name("projects.html")
+THEME_COLORS = {"light": "#eef1ea", "dark": "#151a1b"}   # the pages' --paper in each scheme
 # The app icon, served under /app/ as the pages' favicon; the Flatpak installs the same file.
 APP = Path(__file__).with_name("app")
 APP_TYPES = {".svg": "image/svg+xml"}
@@ -905,7 +906,7 @@ def _handler(editor: Editor | None = None, ws: Workspace | None = None):
             if ws is not None:
                 try:
                     if path == "/":
-                        return self._send(200, HOME.read_bytes(), "text/html; charset=utf-8")
+                        return self._send(200, themed(HOME.read_bytes()), "text/html; charset=utf-8", [("Cache-Control", "no-store")])
                     if path == "/api/projects":
                         return self._json(ws.projects())
                     if path == "/api/local-ai":
@@ -937,7 +938,7 @@ def _handler(editor: Editor | None = None, ws: Workspace | None = None):
                 except StaleClip:
                     return self._send(303, b"", "text/plain", [("Location", f"/#{quote(name)}")])
             if path == "/":
-                return self._send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
+                return self._send(200, themed(PAGE.read_bytes()), "text/html; charset=utf-8", [("Cache-Control", "no-store")])
             if path == "/api/state":
                 return self._json(editor.state())
             if path == "/api/renders":
@@ -1091,6 +1092,20 @@ def running(editor: Editor | None, ws: Workspace | None) -> list[str]:
 
 def _under(path: Path, root: Path) -> bool:
     return path == root or root in path.parents
+
+
+def themed(page: bytes, appearance: str | None = None) -> bytes:
+    """page with the chosen colour scheme in it before the first paint: data-theme on <html> for light or dark, and
+    the theme-color meta of the scheme in use (both, by media query, for System, which the CSS follows itself)."""
+    appearance = appearance or settings.appearance()
+    if appearance in THEME_COLORS:
+        attr, metas = f' data-theme="{appearance}"', f'<meta name="theme-color" content="{THEME_COLORS[appearance]}">'
+    else:
+        attr = ""
+        metas = "".join(f'<meta name="theme-color" content="{c}" media="(prefers-color-scheme: {n})">'
+                        for n, c in THEME_COLORS.items())
+    return (page.replace(b'<html lang="pt-BR">', f'<html lang="pt-BR"{attr}>'.encode(), 1)
+            .replace(b'<meta charset="utf-8">', b'<meta charset="utf-8">\n' + metas.encode(), 1))
 
 
 def settings_status(ws: Workspace) -> dict:
