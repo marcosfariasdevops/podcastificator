@@ -1,0 +1,48 @@
+# Starter format: a host and guests, recorded as separate clips (WhatsApp voice messages, phone memos).
+# Copy it to make your show; every key not set falls back to defaults in config.py. Language, fillers and
+# production-talk phrases follow `language` (pt and en have lists), which the New project form fills from Settings → Transcription.
+name: Interview
+vocabulary: ""             # names and terms Whisper should spell right; guests go in episode.yaml
+max_duration: null         # seconds; render warns when the edit runs over
+
+# Raw file names: 001_Host.m4a, 003.1_Host.m4a, 004_Guest.mp3 ...
+clip_pattern: '^(?P<order>\d+(?:\.\d+)*)_(?P<speaker>[^.]+)$'
+
+speakers:
+  Host:  {chain: voice}
+  Guest: {chain: voice}
+
+# Speaker of a raw file whose name has no NNN_Speaker: first matching rule wins (iPhone voice memos are aac/Core Media).
+speaker_rules:
+  - {codec: aac, handler: Core Media, speaker: Host}
+  - {default: Guest}
+
+# ffmpeg filter chains applied to each clip before transcription/render.
+# A step written {filter: ..., when: ...} applies only when the raw clip measures so: `snr` (dB, speech over
+# pauses) or `clipped` (clipping events); a bare `when: clipped` means clipped > 0.
+chains:
+  voice:
+    - highpass=f=80
+    - {filter: adeclip, when: clipped >= 5}   # real clipping; Opus decode overshoot gives 1-2 events per clip
+    - {filter: "afftdn=nf=-25:tn=1", when: snr < 35}   # noisy raw only: 2026-11-16 guest phone clips 26-28 dB, host 44-52
+    - agate=threshold=0.003:ratio=4:range=0.05:attack=5:release=250  # mute hiss under -50 dBFS so loudnorm can't lift it ~40 dB at clip starts
+    - acompressor=threshold=-21dB:ratio=3:attack=5:release=120:makeup=2
+    - loudnorm=I=-18:TP=-2:LRA=7   # level every clip the same so host/guest match
+
+edit:
+  gap: 0.35                # silence inserted between clips (s)
+  max_pause: 0.9           # pauses inside a clip longer than this get shortened to it
+  pad: 0.06                # breathing room kept around every cut (s)
+  edge_window: 8           # production talk is only looked for in the first/last N seconds of a clip
+  # Fillers and the production talk to cut come from `language` (config.LANGUAGES); list `check.fillers` or
+  # `edit.autocut_phrases` here to use your own.
+
+output:
+  format: mp3
+  bitrate: 128k
+  sample_rate: 44100
+  channels: 1
+  loudness: -16            # LUFS, podcast standard
+  # intro / outro music are optional paths relative to this file
+  intro: null
+  outro: null

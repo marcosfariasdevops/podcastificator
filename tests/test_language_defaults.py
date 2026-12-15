@@ -1,0 +1,104 @@
+"""Fillers and production-talk phrases per language, and the starter formats."""
+import pytest
+
+from podcastificator import autocut, check, config, settings
+from podcastificator.config import BUNDLED_FORMATS, load_format
+from podcastificator.transcribe import Word
+
+
+def words(text, start=0.0):
+    out, t = [], start
+    for w in text.split():
+        out.append(Word(t, t + 0.3, " " + w, 0))
+        t += 0.35
+    return out
+
+
+def fmt(tmp_path, text):
+    p = tmp_path / "show.yaml"
+    p.write_text(text)
+    return load_format(p)
+
+
+def test_a_format_without_fillers_or_phrases_gets_its_languages(tmp_path):
+    en, pt = fmt(tmp_path, "language: en\n"), fmt(tmp_path, "language: pt\n")
+    assert "um" in en.check.fillers and "hã" not in en.check.fillers and en.edit.autocut_phrases
+    assert "hã" in pt.check.fillers and "um" not in pt.check.fillers and pt.edit.autocut_phrases
+    assert fmt(tmp_path, "{}\n").check.fillers == pt.check.fillers   # the built-in language is pt
+
+
+def test_a_regional_code_counts_as_its_language(tmp_path):
+    assert fmt(tmp_path, "language: en-US\n").check.fillers == fmt(tmp_path, "language: en\n").check.fillers
+
+
+@pytest.mark.parametrize("language", ["auto", "es"])
+def test_auto_and_unlisted_languages_count_every_languages_fillers_and_cut_no_phrases(tmp_path, language):
+    f = fmt(tmp_path, f"language: {language}\n")
+    assert {"um", "hã"} <= set(f.check.fillers) and f.edit.autocut_phrases == ()
+
+
+def test_what_a_format_sets_wins_even_when_empty(tmp_path):
+    f = fmt(tmp_path, "language: en\ncheck: {fillers: [blah]}\nedit: {autocut_phrases: []}\n")
+    assert f.check.fillers == ("blah",) and f.edit.autocut_phrases == ()
+
+
+def test_a_bad_phrase_list_is_refused(tmp_path):
+    with pytest.raises(config.FormatError, match="autocut_phrases"):
+        fmt(tmp_path, "edit: {autocut_phrases: oops}\n")
+
+
+@pytest.mark.parametrize("text", [
+    "I'm going to start the first audio now hello everyone and welcome",
+    "okay let me start that again welcome to the show",
+    "ready? so today we talk about bread",
+])
+def test_english_production_talk_is_cut_at_the_start_of_a_clip(tmp_path, text):
+    f = fmt(tmp_path, "language: en\n")
+    ws = words(text)
+    cut = autocut.suggest(ws, list(f.edit.autocut_phrases), f.edit.edge_window)
+    assert cut and min(cut) <= 1 and max(cut) < len(ws) - 3   # the talk goes, the content stays
+
+
+def test_english_talk_in_the_middle_of_a_long_clip_is_kept(tmp_path):
+    f = fmt(tmp_path, "language: en\n")
+    ws = words("so " * 40 + "lets start the garden now " + "and " * 40)
+    assert autocut.suggest(ws, list(f.edit.autocut_phrases), f.edit.edge_window) == set()
+
+
+def test_portuguese_phrases_are_not_cut_in_an_english_format(tmp_path):
+    f = fmt(tmp_path, "language: en\n")
+    assert autocut.suggest(words("vou começar o primeiro áudio agora olá"), list(f.edit.autocut_phrases), 8) == set()
+
+
+def test_english_fillers_are_counted(tmp_path):
+    f = fmt(tmp_path, "language: en\n")
+    assert {check.tok(x) for x in f.check.fillers} >= {"um", "uh", "er"}
+
+
+def test_the_new_project_defaults_pick_their_lists_from_the_language():
+    settings.save({"language": "en"})
+    f = config._build(config.formats_dir() / "defaults.yaml", config.defaults())
+    assert "um" in f.check.fillers and f.edit.autocut_phrases
+
+
+def test_the_bundled_formats_are_the_starters_and_the_example():
+    assert {p.stem for p in BUNDLED_FORMATS.glob("*.yaml")} == {"bom-dia-cuite", "interview", "solo"}
+
+
+@pytest.mark.parametrize("name, speakers", [("interview", {"Host", "Guest"}), ("solo", {"Host"})])
+def test_starter_formats_load_with_the_audio_chain_of_the_example(name, speakers):
+    f, ex = load_format(BUNDLED_FORMATS / f"{name}.yaml"), load_format(BUNDLED_FORMATS / "bom-dia-cuite.yaml")
+    assert f.name == name.title() and set(f.speakers) == speakers and f.chains == ex.chains
+    assert f.edit.autocut_phrases and f.check.fillers          # from the language
+
+
+def test_the_example_keeps_its_own_phrases_and_the_old_fillers():
+    ex = load_format(BUNDLED_FORMATS / "bom-dia-cuite.yaml")
+    assert ex.check.fillers == tuple(config.LANGUAGES["pt"]["fillers"]) and len(ex.edit.autocut_phrases) == 6
+
+
+def test_a_users_existing_formats_are_not_touched():
+    config.FORMATS_DIR.mkdir()
+    (config.FORMATS_DIR / "mine.yaml").write_text("name: Mine\n")
+    config.formats_dir()
+    assert [p.name for p in config.FORMATS_DIR.glob("*.yaml")] == ["mine.yaml"]
