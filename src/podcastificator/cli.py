@@ -33,10 +33,23 @@ def _root(
     """Raw clips in, edited podcast out."""
 
 
-def default_episodes() -> Path:
-    """./episodes when it exists (a checkout), else ~/Podcasts."""
-    here = Path("episodes")
-    return here if here.is_dir() else Path.home() / "Podcasts"
+def episodes_root(root: Path | None) -> tuple[Path, str | None]:
+    """The episodes folder (created) and what fixed it: the argument, else PODCASTIFICATOR_EPISODES, else the one
+    chosen in Settings, else ./episodes in a checkout, else Music/Podcastificator."""
+    from . import settings
+
+    fixed = "the command line" if root else settings.overridden("episodes")
+    chosen = root or settings.episodes()
+    try:
+        chosen.mkdir(parents=True, exist_ok=True)
+    except OSError as e:
+        if fixed:
+            raise
+        # the folder chosen in Settings is gone (an unplugged disk, a revoked portal grant): fall back to the default
+        con.print(f"[yellow]! cannot use {chosen} ({e.strerror}); using {settings.default_episodes()}[/]", highlight=False)
+        chosen = settings.default_episodes()
+        chosen.mkdir(parents=True, exist_ok=True)
+    return chosen, fixed
 
 
 def _warn(msgs):
@@ -124,8 +137,8 @@ def edit(
 
 @app.command()
 def web(
-    root: Path = typer.Argument(None, help="Folder holding the episodes (default: ./episodes if it exists, "
-                                           "else ~/Podcasts)", show_default=False),
+    root: Path = typer.Argument(None, help="Folder holding the episodes (default: the one chosen in Settings, "
+                                           "else Music/Podcastificator)", show_default=False),
     port: int = typer.Option(8765, help="Local port for the page"),
     browser: bool = typer.Option(True, help="Open the page in a browser"),
 ):
@@ -134,9 +147,8 @@ def web(
 
     from .webui import Workspace, server
 
-    root = root or default_episodes()
-    root.mkdir(parents=True, exist_ok=True)
-    srv = server(port=port, ws=Workspace(root))
+    root, fixed = episodes_root(root)
+    srv = server(port=port, ws=Workspace(root, fixed=fixed))
     url = f"http://localhost:{srv.server_address[1]}/"
     con.print(f"projects in [bold]{root}[/] at [bold]{url}[/]  (Ctrl+C to stop)")
     if browser:
@@ -149,8 +161,8 @@ def web(
 
 @app.command("app")
 def app_window(
-    root: Path = typer.Argument(None, help="Folder holding the episodes (default: ./episodes if it exists, "
-                                           "else ~/Podcasts)", show_default=False),
+    root: Path = typer.Argument(None, help="Folder holding the episodes (default: the one chosen in Settings, "
+                                           "else Music/Podcastificator)", show_default=False),
     install: bool = typer.Option(False, "--install", help="Add Podcastificator to your app launcher, then exit"),
     uninstall: bool = typer.Option(False, "--uninstall", help="Remove it from your app launcher, then exit"),
 ):
@@ -162,9 +174,8 @@ def app_window(
         for f in desktop.install() if install else desktop.uninstall():
             con.print(f"{'wrote' if install else 'removed'} {f}", highlight=False)
         return
-    root = root or default_episodes()
-    root.mkdir(parents=True, exist_ok=True)
-    desktop.run(root)
+    root, fixed = episodes_root(root)
+    desktop.run(root, fixed=fixed)
 
 
 @app.command()

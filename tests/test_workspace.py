@@ -146,9 +146,8 @@ def test_a_render_maps_each_played_word_to_its_time(web):
 
 
 def test_local_ai_settings_api(web, monkeypatch):
-    from podcastificator import localai
+    from podcastificator import localai, settings
     call, _, tmp_path = web
-    monkeypatch.setattr(localai, "MARKER", tmp_path / "local-ai")
     monkeypatch.setattr(localai.contentorder, "llm_unavailable", lambda: "model not pulled")
     started = []
     monkeypatch.setattr(localai, "install", lambda log: started.append(1))
@@ -156,11 +155,48 @@ def test_local_ai_settings_api(web, monkeypatch):
     assert code == 200 and s["reason"] == "model not pulled" and s["answer"] is None
     code, s = call("/api/local-ai", {})
     assert code == 200 and s["running"]
-    for _ in range(100):   # let the thread write MARKER before monkeypatch restores it
+    for _ in range(100):   # let the thread save the answer before monkeypatch restores it
         if not localai.JOB["running"]:
             break
         time.sleep(0.02)
-    assert started and localai.MARKER.read_text() == "yes\n"
+    assert started and settings.get("local_ai") == "yes"
+
+
+def test_settings_api_moves_the_episodes_folder(web, monkeypatch):
+    from podcastificator import settings
+    call, ws, tmp = web
+    monkeypatch.setenv("XDG_MUSIC_DIR", str(tmp / "music"))
+    monkeypatch.chdir(tmp)
+    (tmp / "episodes").rename(tmp / "first")   # no ./episodes here, so the default is Music/Podcastificator
+    ws.root = tmp / "first"
+
+    def put(body):
+        req = urllib.request.Request(ws_base(call) + "/api/settings", json.dumps(body).encode(), method="PUT")
+        try:
+            with urllib.request.urlopen(req) as r:
+                return r.status, json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            return e.code, json.loads(e.read())
+
+    code, g = call("/api/settings")
+    assert code == 200 and g["episodes"] == str(tmp / "first") and g["episodesFixed"] is None
+    call("/api/projects", {"title": "Old", "format": "bom-dia-cuite", "date": "2026-11-06"})
+    code, g = put({"episodes": str(tmp / "elsewhere" / "shows")})
+    assert code == 200 and g["episodes"] == str(tmp / "elsewhere" / "shows") and (tmp / "elsewhere" / "shows").is_dir()
+    assert settings.load()["episodes"] == str(tmp / "elsewhere" / "shows")
+    assert call("/api/projects")[1]["projects"] == [] and any((tmp / "first").iterdir())   # the old folder stays
+    code, g = put({"episodes": None})
+    assert code == 200 and g["episodes"] == str(tmp / "music" / "Podcastificator")
+    assert put({"nope": 1})[0] == 400 and put({"episodes": "relative"})[0] == 400
+    assert call("/api/settings", {"episodes": "/x"})[0] == 405   # POST is not how settings change
+    ws.fixed = "the command line"
+    code, err = put({"episodes": str(tmp / "other")})
+    assert code == 400 and "the command line" in err["error"] and not (tmp / "other").exists()
+
+
+def ws_base(call):
+    """The test server's base URL, from the call closure."""
+    return next(c.cell_contents for c in call.__closure__ if isinstance(c.cell_contents, str) and c.cell_contents.startswith("http"))
 
 
 def test_date_falls_back_to_the_title_then_the_folder_name(web):
