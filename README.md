@@ -11,6 +11,7 @@
     <a href="https://github.com/marcosfariasdevops/podcastificator/actions/workflows/ci.yml"><img src="https://github.com/marcosfariasdevops/podcastificator/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
     <img src="https://img.shields.io/badge/platform-Linux%20(Flatpak)-4A86CF" alt="Platform: Linux (Flatpak)" />
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue" alt="License: GPL-3.0-or-later" /></a>
+    <a href="https://discord.gg/6YwrdjWSfZ"><img src="https://img.shields.io/badge/chat-Discord-5865F2?logo=discord&logoColor=white" alt="Discord" /></a>
   </p>
   <p>
     English · <a href="README.pt-BR.md">Português (Brasil)</a>
@@ -120,9 +121,9 @@ How each step works is in [docs/](docs/README.md), with diagrams of the main flo
 
 Before 1.0. It grew out of one show's workflow (Portuguese speech, WhatsApp audios) and is being made general: formats, commands and files can still change between minor versions, as [CHANGELOG.md](CHANGELOG.md) records. Releases are on [GitHub](https://github.com/marcosfariasdevops/podcastificator/releases); it is not on Flathub yet. What is planned is in the [issues](https://github.com/marcosfariasdevops/podcastificator/issues).
 
-## Contributing
+## Community and contributing
 
-Bug reports, ideas and pull requests are welcome: [CONTRIBUTING.md](CONTRIBUTING.md) says how to set up a checkout (`uv sync`, `uv run podcastificator web`) and how a change lands, and the [Code of Conduct](CODE_OF_CONDUCT.md) applies to everyone taking part. Report a vulnerability privately, as [SECURITY.md](SECURITY.md) says.
+Questions, ideas and show-and-tell are welcome on [Discord](https://discord.gg/6YwrdjWSfZ). Bug reports, ideas and pull requests are welcome too: [CONTRIBUTING.md](CONTRIBUTING.md) says how to set up a checkout (`uv sync`, `uv run podcastificator web`) and how a change lands, and the [Code of Conduct](CODE_OF_CONDUCT.md) applies to everyone taking part. Report a vulnerability privately, as [SECURITY.md](SECURITY.md) says.
 
 ## Licence
 

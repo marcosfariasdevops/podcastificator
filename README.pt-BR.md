@@ -11,6 +11,7 @@
     <a href="https://github.com/marcosfariasdevops/podcastificator/actions/workflows/ci.yml"><img src="https://github.com/marcosfariasdevops/podcastificator/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
     <img src="https://img.shields.io/badge/platform-Linux%20(Flatpak)-4A86CF" alt="Plataforma: Linux (Flatpak)" />
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue" alt="Licença: GPL-3.0-or-later" /></a>
+    <a href="https://discord.gg/6YwrdjWSfZ"><img src="https://img.shields.io/badge/chat-Discord-5865F2?logo=discord&logoColor=white" alt="Discord" /></a>
   </p>
   <p>
     <a href="README.md">English</a> · Português (Brasil)
@@ -120,9 +121,9 @@ Como cada etapa funciona está em [docs/](docs/README.md), em inglês, com diagr
 
 Antes da 1.0. Nasceu do fluxo de um programa (fala em português, áudios de WhatsApp) e está sendo generalizado: formatos, comandos e arquivos ainda podem mudar entre versões menores, como registra o [CHANGELOG.md](CHANGELOG.md). As versões saem no [GitHub](https://github.com/marcosfariasdevops/podcastificator/releases); ainda não está no Flathub. O que está planejado fica nas [issues](https://github.com/marcosfariasdevops/podcastificator/issues).
 
-## Contribuindo
+## Comunidade e contribuições
 
-Relatos de bugs, ideias e pull requests são bem-vindos: o [CONTRIBUTING.md](CONTRIBUTING.md) explica como montar um checkout (`uv sync`, `uv run podcastificator web`) e como uma mudança entra, e o [Código de Conduta](CODE_OF_CONDUCT.md) vale para todo mundo que participa. Relate vulnerabilidades em particular, como diz o [SECURITY.md](SECURITY.md).
+Dúvidas, ideias e conversa sobre o seu programa são bem-vindas no [Discord](https://discord.gg/6YwrdjWSfZ). Relatos de bugs, ideias e pull requests também: o [CONTRIBUTING.md](CONTRIBUTING.md) explica como montar um checkout (`uv sync`, `uv run podcastificator web`) e como uma mudança entra, e o [Código de Conduta](CODE_OF_CONDUCT.md) vale para todo mundo que participa. Relate vulnerabilidades em particular, como diz o [SECURITY.md](SECURITY.md).
 
 ## Licença
 
