@@ -168,7 +168,7 @@ def test_saving_off_stops_the_own_ollama_and_a_single_feature_does_not(tmp_path,
     assert settings.ai_enabled("order")
 
 
-def test_saving_another_setting_while_the_ai_is_off_does_not_stop_a_running_setup(tmp_path, monkeypatch):
+def test_saving_another_setting_while_the_ai_is_off_does_not_stop_ollama_again(tmp_path, monkeypatch):
     stopped = []
     monkeypatch.setattr(localai, "stop", lambda: stopped.append(1))
     ws = webui.Workspace(tmp_path)

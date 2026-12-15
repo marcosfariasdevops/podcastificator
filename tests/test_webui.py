@@ -642,3 +642,21 @@ def test_render_and_fix_keep_the_speed_target(tmp_path, prepared_guest):
     assert j["result"]["duration"] < natural - 0.4                                    # sped up, not left at the natural length
     j = finish(ed, ed.fix("ep-v1.mp3"))
     assert j["error"] is None and {r["name"]: r["score"]["target"] for r in ed.renders()}["ep-v2.mp3"] == pytest.approx(natural - 1.0)
+
+
+def test_removing_a_model_the_disk_or_socket_refuses_answers_502(tmp_path, monkeypatch):
+    from podcastificator import localai
+    srv = server(port=0, ws=webui.Workspace(tmp_path))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+
+    def boom(name):
+        raise OSError("disk")
+
+    monkeypatch.setattr(localai, "remove_model", boom)
+    req = urllib.request.Request(f"http://127.0.0.1:{srv.server_address[1]}/api/local-ai/delete", b'{"model": "x"}', method="POST")
+    try:
+        with pytest.raises(urllib.error.HTTPError) as err:
+            urllib.request.urlopen(req)
+        assert err.value.code == 502
+    finally:
+        srv.shutdown()
