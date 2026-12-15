@@ -6,6 +6,14 @@ formats, commands and files.
 
 ## [Unreleased]
 
+### Changed
+
+- Settings is a sidebar of three pages, **General**, **Transcription** and **AI** (tabs on a narrow window), with each setting in a row (title left, control right) in boxed groups: switches instead of checkboxes, a segmented control for Appearance, and expanders for what is rarely needed (pulling a model, the setup log, the OpenAI base URL). Local AI shows only when the provider is the local one. In the app window the projects page no longer repeats the header bar menu's Settings and Quit.
+
+### Fixed
+
+- Dropdown lists and other native controls were light, with light text, in dark mode: both pages now declare `color-scheme`, following the Appearance setting.
+
 ## [0.3.0] - 2026-12-15
 
 ### Added

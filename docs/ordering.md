@@ -10,8 +10,8 @@
 3. Alternation of Host and Guest around the clued files.
 4. In `prepare`, content ordering. It always runs a heuristic (greeting first, goodbye last, an answer after a
    question). The AI model is used when it can answer, and only for a fresh `edit.md` when the order was
-   uncertain: the local one (Ollama; **Settings → Local AI** picks the instance and the model, default `llama3.2:3b`, and `PODCASTIFICATOR_LLM` overrides it) when its server runs, or the
-   Claude or OpenAI API when chosen in **Settings → AI provider**. **Check order with AI** in the editor asks it again.
+   uncertain: the local one (Ollama; **Settings → AI → Local AI** picks the instance and the model, default `llama3.2:3b`, and `PODCASTIFICATOR_LLM` overrides it) when its server runs, or the
+   Claude or OpenAI API when chosen in **Settings → AI → AI provider**. **Check order with AI** in the editor asks it again.
 
 How a file gets its place, from `new` to `prepare`:
 

@@ -1189,7 +1189,8 @@ def _under(path: Path, root: Path) -> bool:
 def themed(page: bytes, appearance: str | None = None, lang: str | None = None) -> bytes:
     """page with the chosen colour scheme and language in it before the first paint: data-theme on <html> for light or
     dark, and the theme-color meta of the scheme in use (both, by media query, for System, which the CSS follows
-    itself); then the catalogue of the language in use (i18n.inject)."""
+    itself); then the catalogue of the language in use (i18n.inject), and a data-shell="window" marker when the app
+    window has attached to the notices bus."""
     appearance = appearance or settings.appearance()
     if appearance in THEME_COLORS:
         attr, metas = f' data-theme="{appearance}"', f'<meta name="theme-color" content="{THEME_COLORS[appearance]}">'
@@ -1197,6 +1198,8 @@ def themed(page: bytes, appearance: str | None = None, lang: str | None = None) 
         attr = ""
         metas = "".join(f'<meta name="theme-color" content="{c}" media="(prefers-color-scheme: {n})">'
                         for n, c in THEME_COLORS.items())
+    if notices.BUS.attached:
+        attr += ' data-shell="window"'
     page = (page.replace(b'<html lang="pt-BR">', f'<html lang="pt-BR"{attr}>'.encode(), 1)
             .replace(b'<meta charset="utf-8">', b'<meta charset="utf-8">\n' + metas.encode(), 1))
     return i18n.inject(page, lang)

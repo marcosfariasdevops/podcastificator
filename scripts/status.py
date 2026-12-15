@@ -8,7 +8,7 @@ PORT = os.environ.get("PORT", "8765")
 
 
 def saved():
-    """settings.json, where Settings → Local AI keeps the instance and the model; {} when missing."""
+    """settings.json, where Settings → AI → Local AI keeps the instance and the model; {} when missing."""
     f = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "podcastificator" / "settings.json"
     try:
         return json.loads(f.read_text())

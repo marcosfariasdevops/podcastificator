@@ -3,7 +3,7 @@
 import pytest
 from test_workspace import web  # noqa: F401  (fixture)
 
-from podcastificator import desktop, settings, webui
+from podcastificator import desktop, notices, settings, webui
 
 
 def test_home_links_the_icon_and_it_is_served(web):
@@ -70,3 +70,21 @@ def test_the_theme_follows_the_setting_over_the_api(web):
                                          ("dark", "FORCE_DARK"), ("sepia", "DEFAULT")])
 def test_the_window_maps_the_setting_to_an_adwaita_color_scheme(value, name):
     assert desktop.color_scheme(value) == name
+
+
+def test_the_app_window_marks_the_projects_page(monkeypatch):
+    monkeypatch.setattr(notices.BUS, "attached", True)
+    assert b'<html lang="en" data-shell="window">' in webui.themed(webui.HOME.read_bytes()).split(b"<style>")[0]
+    assert b'<html lang="en" data-theme="dark" data-shell="window">' in webui.themed(webui.HOME.read_bytes(), "dark")
+
+
+def test_the_browser_projects_page_has_no_shell_marker(monkeypatch):
+    monkeypatch.setattr(notices.BUS, "attached", False)
+    head = webui.themed(webui.HOME.read_bytes()).split(b"<style>")[0]
+    assert b'<html lang="en">' in head and b"data-shell" not in head
+
+
+def test_both_pages_declare_the_native_color_scheme():
+    for page in (webui.HOME, webui.PAGE):
+        css = page.read_bytes().split(b"<style>", 1)[1]
+        assert b"color-scheme: light dark" in css and b"color-scheme: dark" in css

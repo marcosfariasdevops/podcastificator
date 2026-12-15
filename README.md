@@ -92,15 +92,15 @@ podcastificator render ~/Music/Podcastificator/my-show     # out/my-show-v1.mp3,
 
 ## AI features
 
-The AI is optional and every feature can be switched off. On the first run Podcastificator asks whether to use it; on yes it installs [Ollama](https://ollama.com/) into its own data folder, starts it and pulls `llama3.2:3b`, so nothing leaves your computer. **Settings → Local AI** runs that setup again, or points at the system's Ollama, another URL or another model.
+The AI is optional and every feature can be switched off. On the first run Podcastificator asks whether to use it; on yes it installs [Ollama](https://ollama.com/) into its own data folder, starts it and pulls `llama3.2:3b`, so nothing leaves your computer. **Settings → AI → Local AI** runs that setup again, or points at the system's Ollama, another URL or another model.
 
-To use a cloud model instead, pick **Claude (Anthropic API)** or **OpenAI API** under **Settings → AI provider** and add an API key. With a cloud provider, the transcripts the AI features read are sent to it. Claude defaults to `claude-opus-5-5`; an OpenAI-compatible server works through **Base URL**. The keys are kept in `ai.yaml`, readable only by you; `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` in the environment wins over a saved key, and `PODCASTIFICATOR_AI` (`ollama`, `anthropic`, `openai`) over the saved provider.
+To use a cloud model instead, pick **Claude (Anthropic API)** or **OpenAI API** under **Settings → AI → AI provider** and add an API key. With a cloud provider, the transcripts the AI features read are sent to it. Claude defaults to `claude-opus-5-5`; an OpenAI-compatible server works through **Base URL**. The keys are kept in `ai.yaml`, readable only by you; `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` in the environment wins over a saved key, and `PODCASTIFICATOR_AI` (`ollama`, `anthropic`, `openai`) over the saved provider.
 
 ## Where things live
 
 | What | Where |
 |---|---|
-| Episodes | **Settings → Library**, by default `~/Music/Podcastificator` (`$PODCASTIFICATOR_EPISODES` overrides it) |
+| Episodes | **Settings → General → Library**, by default `~/Music/Podcastificator` (`$PODCASTIFICATOR_EPISODES` overrides it) |
 | Show formats | `formats/` in the config folder (`$PODCASTIFICATOR_FORMATS` overrides it), seeded with the bundled ones |
 | Settings | `settings.json` and `ai.yaml` in the config folder |
 | Config folder | `~/.var/app/io.github.marcosfariasdevops.Podcastificator/config/podcastificator` in the Flatpak, `~/.config/podcastificator` from a checkout |

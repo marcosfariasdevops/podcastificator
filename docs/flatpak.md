@@ -28,7 +28,7 @@ It is not on Flathub yet. That needs screenshots in the metainfo.
 - **Ollama:** not shipped. On yes to the local AI (first run or Settings), podcastificator downloads the official
   `ollama-linux-<arch>.tar.zst` (~1.7 GB) into `~/.var/app/io.github.marcosfariasdevops.Podcastificator/data/ollama`, unpacking as it streams,
   keeps the models there, and runs its own `ollama serve` on a free port, as Alpaca does. The system's Ollama or one
-  elsewhere is chosen under **Settings → Local AI → Ollama instance**, no environment variable needed (`PODCASTIFICATOR_OLLAMA`
+  elsewhere is chosen under **Settings → AI → Local AI → Ollama instance**, no environment variable needed (`PODCASTIFICATOR_OLLAMA`
   still overrides it: `flatpak override --user --env=PODCASTIFICATOR_OLLAMA=http://127.0.0.1:11434 io.github.marcosfariasdevops.Podcastificator`).
 - **Whisper models** download into the sandbox's cache on the first `prepare`.
 
@@ -48,7 +48,7 @@ flowchart TD
     app["Podcastificator in the sandbox"] --> music["Music/Podcastificator<br/>xdg-music, created on first use"]
     app --> own["its own config, data and cache<br/>~/.var/app/io.github.marcosfariasdevops.Podcastificator"]
     app -- "Add audio" --> chooser["page's file chooser<br/>the files you pick"]
-    app -- "Settings → Library → Choose folder…" --> fc["FileChooser portal, portal.py"]
+    app -- "Settings → General → Library → Choose folder…" --> fc["FileChooser portal, portal.py"]
     fc --> doc["document portal path<br/>/run/user/uid/doc/id/folder"]
     doc --> kept["kept across restarts,<br/>revoked in GNOME Settings or flatpak permission-reset"]
     app -- "Export" --> save["save dialog, the file chooser portal"]
@@ -56,7 +56,7 @@ flowchart TD
 ```
 
 Everything else comes in through portals, so the app needs no wider `--filesystem`: audio files through the page's
-file chooser, and another episodes folder through **Settings → Library → Choose folder…**, the FileChooser portal
+file chooser, and another episodes folder through **Settings → General → Library → Choose folder…**, the FileChooser portal
 (`portal.py`). The portal hands back a document portal path (`/run/user/<uid>/doc/<id>/<folder>`) that the app
 keeps access to across restarts; Settings shows the folder's real path next to it. Revoke the access in GNOME
 Settings → Apps → Podcastificator, or with `flatpak permission-reset io.github.marcosfariasdevops.Podcastificator`;

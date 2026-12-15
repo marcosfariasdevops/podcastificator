@@ -92,15 +92,15 @@ podcastificator render ~/Música/Podcastificator/meu-programa     # out/meu-prog
 
 ## Recursos de IA
 
-A IA é opcional e cada recurso pode ser desligado. Na primeira execução o Podcastificator pergunta se você quer usá-la; se sim, instala o [Ollama](https://ollama.com/) na pasta de dados do próprio app, inicia e baixa o `llama3.2:3b`, e nada sai do seu computador. **Configurações → IA local** refaz essa instalação ou aponta para o Ollama do sistema, outra URL ou outro modelo.
+A IA é opcional e cada recurso pode ser desligado. Na primeira execução o Podcastificator pergunta se você quer usá-la; se sim, instala o [Ollama](https://ollama.com/) na pasta de dados do próprio app, inicia e baixa o `llama3.2:3b`, e nada sai do seu computador. **Configurações → IA → IA local** refaz essa instalação ou aponta para o Ollama do sistema, outra URL ou outro modelo.
 
-Para usar um modelo na nuvem, escolha **Claude (Anthropic API)** ou **OpenAI API** em **Configurações → Provedor de IA** e adicione uma chave de API. Com um provedor na nuvem, as transcrições que os recursos de IA leem são enviadas a ele. O Claude usa `claude-opus-5-5` por padrão; um servidor compatível com a OpenAI funciona pela **URL base**. As chaves ficam no `ai.yaml`, que só você pode ler; `ANTHROPIC_API_KEY` ou `OPENAI_API_KEY` no ambiente vale mais que uma chave salva, e `PODCASTIFICATOR_AI` (`ollama`, `anthropic`, `openai`) mais que o provedor salvo.
+Para usar um modelo na nuvem, escolha **Claude (Anthropic API)** ou **OpenAI API** em **Configurações → IA → Provedor de IA** e adicione uma chave de API. Com um provedor na nuvem, as transcrições que os recursos de IA leem são enviadas a ele. O Claude usa `claude-opus-5-5` por padrão; um servidor compatível com a OpenAI funciona pela **URL base**. As chaves ficam no `ai.yaml`, que só você pode ler; `ANTHROPIC_API_KEY` ou `OPENAI_API_KEY` no ambiente vale mais que uma chave salva, e `PODCASTIFICATOR_AI` (`ollama`, `anthropic`, `openai`) mais que o provedor salvo.
 
 ## Onde fica cada coisa
 
 | O quê | Onde |
 |---|---|
-| Episódios | **Configurações → Biblioteca**, por padrão `Podcastificator` dentro da sua pasta de Música (`$PODCASTIFICATOR_EPISODES` muda isso) |
+| Episódios | **Configurações → Geral → Biblioteca**, por padrão `Podcastificator` dentro da sua pasta de Música (`$PODCASTIFICATOR_EPISODES` muda isso) |
 | Formatos de programa | `formats/` na pasta de configuração (`$PODCASTIFICATOR_FORMATS` muda isso), que começa com os formatos que vêm no app |
 | Configurações | `settings.json` e `ai.yaml` na pasta de configuração |
 | Pasta de configuração | `~/.var/app/io.github.marcosfariasdevops.Podcastificator/config/podcastificator` no Flatpak, `~/.config/podcastificator` num checkout |
