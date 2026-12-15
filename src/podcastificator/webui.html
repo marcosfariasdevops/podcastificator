@@ -462,8 +462,8 @@ function timeline(p, d) {
       S.max && d > S.max ? `<span class="over">${fmt(d - S.max)} over</span>` : ''}${S.msg ? `<span class="msg">${esc(S.msg)}</span>` : ''}</div></div>`;
 }
 function aiOff() {
-  return `<p class="ai-off">Local AI not set up: ${esc(S.aiUnavailable)}. ${
-    location.pathname.startsWith('/p/') ? '<a href="/#settings">Open Settings</a> to download it.' : 'Run <code>podcastificator web</code> and open Settings to download it.'}</p>`;
+  return `<p class="ai-off">AI not set up: ${esc(S.aiUnavailable)}. ${
+    location.pathname.startsWith('/p/') ? '<a href="/#settings">Open Settings</a> to set it up.' : 'Run <code>podcastificator web</code> and open Settings to set it up.'}</p>`;
 }
 const aiBlocked = () => S.aiUnavailable && !S.aiStartable;   // startable: the job starts Ollama first
 function aiButton(attr, label, kind, busyLabel, title) {
@@ -504,7 +504,7 @@ function sortSelect() {
   return `<label class="sort">Sorting <select id="sort">${active ? '' : '<option value="" selected disabled>Custom</option>'}${
     S.sorting.options.map(o => `<option value="${esc(o.method)}" ${o.order ? '' : 'disabled'} ${o.method === active ? 'selected' : ''}>${
       esc(o.order ? o.label : `${o.label} - ${o.reason}`)}</option>`).join('')}</select></label>${
-    aiButton('data-ai-order', 'Check order with AI', 'order', 'Checking order…', 'Ask the local AI model for the order the clips were recorded in; its order is then offered under Sorting')}${
+    aiButton('data-ai-order', 'Check order with AI', 'order', 'Checking order…', 'Ask the AI for the order the clips were recorded in; its order is then offered under Sorting')}${
     S.canRun && aiBlocked() ? aiOff() : ''}`;
 }
 
@@ -530,7 +530,7 @@ const parseTarget = t => { const m = /^\s*(\d+):([0-5]?\d)\s*$/.exec(t); return 
 const overRecorded = p => S.max && (p?.natural ?? 0) > S.max;
 function fitCuts(p) {
   if (!overRecorded(p)) return '';
-  return `<div class="fitcuts">${aiButton('data-ai-fit', 'Suggest cuts to fit', 'fitcuts', 'Picking cuts…', `Ask the local AI for whole lines to cut, least essential first, adding up to the ${fmt(p.natural - S.max)} over. Nothing is cut until you accept; works with Speed up to fit`)}${S.canRun && aiBlocked() ? aiOff() : ''}</div>`;
+  return `<div class="fitcuts">${aiButton('data-ai-fit', 'Suggest cuts to fit', 'fitcuts', 'Picking cuts…', `Ask the AI for whole lines to cut, least essential first, adding up to the ${fmt(p.natural - S.max)} over. Nothing is cut until you accept; works with Speed up to fit`)}${S.canRun && aiBlocked() ? aiOff() : ''}</div>`;
 }
 function fitToggle(p) {   // speed to fit, off until the user turns it on
   if (!canFit()) return '';
@@ -543,7 +543,7 @@ function fitToggle(p) {   // speed to fit, off until the user turns it on
 function textPanel() {
   if (!S.canRun) return '';
   // shortcut: textarea edits stay in the page, add a save if users ask
-  return `<div class="eptext"><p class="lbl">Episode text</p>${aiButton('data-ai-text', S.episodeText != null ? 'Generate again' : 'Generate episode text', 'eptext', 'Writing…', 'Ask the local AI for a title, a short description and the topics, from the text you kept. Written to out/<name>-notes.md')}${
+  return `<div class="eptext"><p class="lbl">Episode text</p>${aiButton('data-ai-text', S.episodeText != null ? 'Generate again' : 'Generate episode text', 'eptext', 'Writing…', 'Ask the AI for a title, a short description and the topics, from the text you kept. Written to out/<name>-notes.md')}${
     S.aiUnavailable ? aiOff() : ''}${S.episodeText != null ? `<textarea id="ep-text" rows="10" aria-label="Episode text">${esc(S.episodeText)}</textarea><button class="quiet" data-copy-text>Copy</button>` : ''}</div>`;
 }
 function steps(p, d) {
@@ -553,10 +553,10 @@ function steps(p, d) {
   const list = [
     { t:'Prepare', st:'done', p:`${S.order.length} clips enhanced and transcribed`,
       go:(S.canRun ? `<button id="ppb" ${busy} title="Enhance and transcribe clips that are out of date; set the vocabulary">Prepare again…</button>` : '') +
-        aiButton('data-ai-names', 'Suggest names', 'names', 'Finding names…', 'Ask the local AI for proper names in the transcripts, to add to the vocabulary Whisper uses to spell them') + (S.canRun && aiBlocked() ? aiOff() : '') },
+        aiButton('data-ai-names', 'Suggest names', 'names', 'Finding names…', 'Ask the AI for proper names in the transcripts, to add to the vocabulary Whisper uses to spell them') + (S.canRun && aiBlocked() ? aiOff() : '') },
     { t:'Edit', st:over ? 'bad' : notes.length ? 'warn' : 'done',
       p:`${over ? `<span class="em">${fmt(d)} is ${fmt(d - S.max)} over the ${fmt(S.max)} limit.</span> ` : `${fmt(d)}${S.max ? `, ${fmt(S.max - d)} to spare. ` : '. '}`}Click a word to strike it or drag across several; drag a clip in the timeline to move it.`,
-      sub, go:toIss(notes.length) + aiButton('data-ai-retakes', 'Find retakes', 'retakes', 'Finding retakes…', 'Ask the local AI for false starts said again and production talk inside the clips. Nothing is cut until you accept') + (S.canRun && aiBlocked() ? aiOff() : '') },
+      sub, go:toIss(notes.length) + aiButton('data-ai-retakes', 'Find retakes', 'retakes', 'Finding retakes…', 'Ask the AI for false starts said again and production talk inside the clips. Nothing is cut until you accept') + (S.canRun && aiBlocked() ? aiOff() : '') },
     { t:'Save', st:dirty() ? 'todo' : 'done', p:dirty() ? `${S.undo.length} change${S.undo.length === 1 ? '' : 's'} not in edit.md yet` : 'edit.md is up to date' },
     { t:'Render', st:dirty() || renderOld() ? 'todo' : 'done',
       p:r ? `v${vOf(r)}, ${r.duration != null ? fmt(r.duration) : 'length unknown'}, ${when(r.mtime)}${renderOld() ? '. <span class="em">Older than your edit.</span>' : ''}` : 'Nothing rendered yet',

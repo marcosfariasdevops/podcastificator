@@ -5,7 +5,8 @@
 | `config.py` | load and validate a format YAML over defaults, as typed settings |
 | `clips.py` | find raw files, parse `NNN[.n]_Speaker`, order, flag gaps and identical copies |
 | `autoorder.py` | order and name raw files with no number: clues, speaker_rules, alternation; the auto_order record |
-| `contentorder.py` | propose a play order from transcripts: heuristic, optional local model |
+| `contentorder.py` | propose a play order from transcripts: heuristic, optional AI model; `default_ask` asks the chosen provider |
+| `aiprovider.py` | the AI provider (Ollama, Anthropic, OpenAI): `ai.yaml` settings, keys, cloud asks |
 | `aiassist.py` | the local model's suggestions on an edit: retakes to cut, cuts to fit max_duration, episode text, vocabulary names (more in later features) |
 | `audio.py` | all ffmpeg calls: enhance chain, decode, loudness measurement, two-pass master |
 | `transcribe.py` | the transcriber interface and its faster-whisper adapter |

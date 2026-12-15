@@ -521,7 +521,7 @@ def test_order_check_job_offers_the_models_order_or_says_why_it_cannot(tmp_path,
     ep, ed = split_editor(tmp_path, prepared_guest)
     j = finish(ed, ed.check_order())                 # conftest: no local model
     assert ed.state()["aiUnavailable"] == "ollama not running (ollama serve)"   # the page greys the button
-    assert "local AI not available" in j["error"]
+    assert "AI not available" in j["error"]
     ids = sorted(ed.sources)
     j = finish(ed, ed.check_order(ask=lambda p: json.dumps(ids[::-1])))
     assert j["error"] is None and any("moved" in n for n in j["result"]["notes"])
@@ -532,7 +532,7 @@ def test_order_check_job_offers_the_models_order_or_says_why_it_cannot(tmp_path,
 def test_retakes_job_proposes_without_writing_and_needs_the_local_ai(tmp_path, prepared_guest):
     ep, ed = split_editor(tmp_path, prepared_guest)
     sel = ed._selection(ed._text())
-    assert "local AI not available" in finish(ed, ed.retakes(sel))["error"]
+    assert "AI not available" in finish(ed, ed.retakes(sel))["error"]
     before = ep.edit_md.read_bytes()
     j = finish(ed, ed.retakes(sel, ask=lambda p: '[{"line": 1, "why": "retake"}]'))
     props = j["result"]["proposals"]
@@ -566,7 +566,7 @@ def test_fit_cuts_job_proposes_without_writing(tmp_path, prepared_guest):
     with pytest.raises(ValueError, match="already fits"):
         ed.fit_cuts(sel)
     ed.max_duration = 1
-    assert "local AI not available" in finish(ed, ed.fit_cuts(sel))["error"]
+    assert "AI not available" in finish(ed, ed.fit_cuts(sel))["error"]
     before = ep.edit_md.read_bytes()
     j = finish(ed, ed.fit_cuts(sel, ask=lambda p: "[1]"))
     r = j["result"]
@@ -579,7 +579,7 @@ def test_fit_cuts_job_proposes_without_writing(tmp_path, prepared_guest):
 def test_episode_text_job_writes_notes_and_keeps_a_bak(tmp_path, prepared_guest):
     ep, ed = split_editor(tmp_path, prepared_guest)
     sel = ed._selection(ed._text())
-    assert "local AI not available" in finish(ed, ed.episode_text(sel))["error"]
+    assert "AI not available" in finish(ed, ed.episode_text(sel))["error"]
     assert not ep.notes_file.exists()
     ans = '{"title": " Ep ", "description": "D.", "topics": ["a", " ", 3, "b"]}'
     j = finish(ed, ed.episode_text(sel, ask=lambda p: ans))
@@ -599,7 +599,7 @@ def test_episode_text_job_writes_notes_and_keeps_a_bak(tmp_path, prepared_guest)
 def test_suggest_names_and_add_vocabulary(tmp_path, prepared_guest):
     import yaml
     ep, ed = split_editor(tmp_path, prepared_guest)
-    assert "local AI not available" in finish(ed, ed.suggest_names())["error"]
+    assert "AI not available" in finish(ed, ed.suggest_names())["error"]
     calls = len(ed.transcriber.calls)
     j = finish(ed, ed.suggest_names(ask=lambda p: '["Cuité", "Xique-Xique"]'))
     assert j["error"] is None and j["result"]["names"] == ["Xique-Xique"]

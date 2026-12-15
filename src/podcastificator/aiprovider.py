@@ -1,0 +1,157 @@
+"""Which model the AI features ask: the local Ollama one (see contentorder and localai) or a cloud API.
+
+The settings live in ai.yaml in the XDG config folder, beside formats/: provider (ollama, anthropic, openai), the
+model for each cloud provider, its API key, and a base URL for an OpenAI-compatible server. An API key in the
+environment (ANTHROPIC_API_KEY, OPENAI_API_KEY) wins over a saved one; PODCASTIFICATOR_AI picks the provider.
+With a cloud provider, the transcripts the AI features read go to that provider; with Ollama they stay local.
+Every ask raises Unavailable with a short reason when the provider cannot answer, as the Ollama one does.
+"""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+import yaml
+
+SETTINGS = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "podcastificator" / "ai.yaml"
+PROVIDERS = {"ollama": "Local (Ollama)", "anthropic": "Claude (Anthropic API)", "openai": "OpenAI API"}
+CLOUD = ("anthropic", "openai")
+ENV_KEY = {"anthropic": "ANTHROPIC_API_KEY", "openai": "OPENAI_API_KEY"}
+DEFAULT_MODEL = {"anthropic": "claude-opus-5-5"}
+# Claude models that take server-side fallbacks: a declined request is answered by another model in the same call
+FALLBACKS = {"claude-fable-5-2", "claude-fable-5-1", "claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5"}
+TIMEOUT = 600   # seconds: fit_cuts and the episode text send every transcript
+
+
+class Unavailable(RuntimeError):
+    pass
+
+
+def load() -> dict:
+    try:
+        data = yaml.safe_load(SETTINGS.read_text())
+    except (OSError, yaml.YAMLError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def save(provider: str, models: dict | None = None, keys: dict | None = None, base_url: str | None = None) -> None:
+    """Write ai.yaml (readable only by the user, since it can hold API keys). A key given as "" removes the saved
+    one; a key left out keeps it. Raises ValueError for an unknown provider."""
+    if provider not in PROVIDERS:
+        raise ValueError(f"unknown AI provider {provider!r}: one of {', '.join(PROVIDERS)}")
+    data = load()
+    data["provider"] = provider
+    for p, m in (models or {}).items():
+        if p in CLOUD:
+            data.setdefault("models", {})[p] = str(m).strip()
+    for p, k in (keys or {}).items():
+        if p in CLOUD and k is not None:
+            if str(k).strip():
+                data.setdefault("keys", {})[p] = str(k).strip()
+            else:
+                data.get("keys", {}).pop(p, None)
+    if base_url is not None:
+        data["openai_base_url"] = base_url.strip()
+    SETTINGS.parent.mkdir(parents=True, exist_ok=True)
+    tmp = SETTINGS.with_suffix(".tmp")
+    tmp.touch(mode=0o600)
+    tmp.chmod(0o600)
+    tmp.write_text(yaml.safe_dump(data, sort_keys=False))
+    tmp.replace(SETTINGS)
+
+
+def provider() -> str:
+    p = os.environ.get("PODCASTIFICATOR_AI") or load().get("provider") or "ollama"
+    return p if p in PROVIDERS else "ollama"
+
+
+def model(p: str | None = None) -> str:
+    p = p or provider()
+    return (load().get("models") or {}).get(p) or os.environ.get("PODCASTIFICATOR_AI_MODEL") or DEFAULT_MODEL.get(p, "")
+
+
+def api_key(p: str) -> str:
+    return os.environ.get(ENV_KEY[p]) or (load().get("keys") or {}).get(p) or ""
+
+
+def base_url() -> str | None:
+    return load().get("openai_base_url") or os.environ.get("OPENAI_BASE_URL") or None
+
+
+def unavailable(p: str | None = None) -> str | None:
+    """Why the cloud provider p cannot be asked (no key, no model), None when it can."""
+    p = p or provider()
+    if not api_key(p):
+        return f"no {PROVIDERS[p]} key (set {ENV_KEY[p]} or add one under Settings)"
+    if not model(p):
+        return f"no {PROVIDERS[p]} model chosen (pick one under Settings)"
+    return None
+
+
+def status() -> dict:
+    """The settings as the Settings page shows them: never the keys, only where each comes from."""
+    data = load()
+    return {"provider": provider(), "providers": PROVIDERS, "baseUrl": data.get("openai_base_url") or "",
+            "cloud": {p: {"model": model(p), "env": bool(os.environ.get(ENV_KEY[p])), "envName": ENV_KEY[p],
+                          "saved": bool((data.get("keys") or {}).get(p)), "unavailable": unavailable(p)}
+                      for p in CLOUD}}
+
+
+def _client(p: str):
+    if p == "anthropic":
+        import anthropic
+        return anthropic.Anthropic(api_key=api_key(p), timeout=TIMEOUT)
+    import openai
+    return openai.OpenAI(api_key=api_key(p), base_url=base_url(), timeout=TIMEOUT)
+
+
+def _errors(p: str):
+    """The SDK's errors, most specific first, each with the reason it gives."""
+    sdk = __import__(p)
+    name = PROVIDERS[p]
+    return [(sdk.AuthenticationError, f"{name} refused the API key"),
+            (sdk.PermissionDeniedError, f"{name} key lacks access to this model"),
+            (sdk.NotFoundError, f"{name} has no model {model(p)!r}"),
+            (sdk.RateLimitError, f"{name} rate limit reached; try again later"),
+            (sdk.APIStatusError, f"{name} error"),
+            (sdk.APIConnectionError, f"cannot reach the {name}")]
+
+
+def ask(prompt: str, p: str | None = None) -> str:
+    """The cloud model's answer to one user prompt."""
+    p = p or provider()
+    if reason := unavailable(p):
+        raise Unavailable(f"llm: {reason}")
+    try:
+        if p == "anthropic":
+            return _ask_anthropic(_client(p), prompt)
+        r = _client(p).chat.completions.create(model=model(p), messages=[{"role": "user", "content": prompt}])
+        return r.choices[0].message.content or ""
+    except tuple(e for e, _ in _errors(p)) as e:
+        reason = next(r for cls, r in _errors(p) if isinstance(e, cls))
+        status_code = getattr(e, "status_code", None)
+        raise Unavailable(f"llm: {reason}" + (f" ({status_code})" if status_code and reason.endswith("error") else "")) from e
+
+
+def _ask_anthropic(client, prompt: str) -> str:
+    m = model("anthropic")
+    kwargs = dict(model=m, max_tokens=16000, messages=[{"role": "user", "content": prompt}])
+    if m in FALLBACKS:
+        r = client.beta.messages.create(**kwargs, betas=["server-side-fallback-2026-07-01"], fallbacks="default")
+    else:
+        r = client.messages.create(**kwargs)
+    if r.stop_reason == "refusal":
+        raise Unavailable("llm: the model declined to answer")
+    return "".join(b.text for b in r.content if b.type == "text")
+
+
+def models(p: str) -> list[str]:
+    """The model ids the provider's API lists for the key, newest first as the API gives them."""
+    if not api_key(p):
+        raise Unavailable(f"llm: {unavailable(p)}")
+    try:
+        return [m.id for m in _client(p).models.list()]
+    except tuple(e for e, _ in _errors(p)) as e:
+        raise Unavailable(f"llm: {next(r for cls, r in _errors(p) if isinstance(e, cls))}") from e

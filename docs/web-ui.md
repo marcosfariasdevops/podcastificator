@@ -25,9 +25,12 @@ there, and a file already in `raw/` is skipped. **Prepare** runs `prepare`. **Op
 uv run podcastificator edit episodes/bdc-2026-11-06       # opens http://localhost:8765/
 ```
 
-**Find retakes** (Edit step) asks the local model for false starts and production talk inside clips, shown underlined
+The AI buttons ask the provider chosen under **Settings → AI provider**: the local Ollama model, or the Claude or
+OpenAI API (see the README).
+
+**Find retakes** (Edit step) asks the AI for false starts and production talk inside clips, shown underlined
 and listed with **Cut** / **Cut all**; nothing is cut until you accept, and the button is greyed with the reason when
-the local AI is not set up.
+the AI is not set up.
 
 **Suggest names** (Prepare step) lists proper names the local model finds in the transcripts with checkboxes; checked
 ones are appended to `vocabulary` in episode.yaml, and Whisper uses them from the next **Prepare…**, which is not
