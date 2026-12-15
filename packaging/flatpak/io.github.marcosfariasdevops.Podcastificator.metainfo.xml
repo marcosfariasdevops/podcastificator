@@ -24,7 +24,7 @@
       <li>Cut by text: strike words, drop or reorder clips, and listen as edited</li>
       <li xml:lang="pt_BR">Corte pelo texto: risque palavras, descarte ou reordene clipes e ouça como ficou</li>
       <li>Export to MP3, M4A or WAV at the show's loudness, with a quality score</li>
-      <li xml:lang="pt_BR">Exporte em MP3, M4A ou WAV na sonoridade do programa, com uma nota de qualidade</li>
+      <li xml:lang="pt_BR">Exporte em MP3, M4A ou WAV no loudness do programa, com uma nota de qualidade</li>
       <li>Optional local AI with Ollama: retakes, names and episode text, all on your computer</li>
       <li xml:lang="pt_BR">IA local opcional com o Ollama: repetições, nomes e texto do episódio, tudo no seu computador</li>
     </ul>

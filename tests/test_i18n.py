@@ -3,6 +3,8 @@ leave no English text outside the catalogue, and the page is served in the langu
 import html as htmllib
 import json
 import re
+import shutil
+import subprocess
 import urllib.request
 from pathlib import Path
 
@@ -62,7 +64,7 @@ def used_keys():
         keys |= set(re.findall(r"""\bt[hn]?\(\s*["'`]([A-Za-z][\w.]*\w)["'`]\s*[,)]""", text)) - plural_bases()
     for src in SRC.glob("*.py"):
         text = src.read_text(encoding="utf-8")
-        keys |= set(re.findall(r"""\b(?:Invalid|Failed|Missing|Coded|t|i18n\.t)\(\s*["'](err\.[\w.]+|status\.[\w.]+|notice\.[\w.]+)["']""", text))
+        keys |= set(re.findall(r"""\b(?:Invalid|Failed|Missing|Coded|Note|t|i18n\.t)\(\s*["'](err\.[\w.]*\w|status\.[\w.]*\w|notice\.[\w.]*\w|note\.[\w.]*\w|warn\.[\w.]*\w|log\.[\w.]*\w|sort\.[\w.]*\w)["']""", text))
     return keys
 
 
@@ -171,3 +173,23 @@ def test_the_editor_page_is_served_in_the_language_too():
 def test_the_catalogue_cannot_end_the_script_early():
     page = i18n.inject(b'<html lang="pt-BR"><head><meta charset="utf-8"></head>', "en").decode()
     assert "</script" not in page.split("<script>", 1)[1].split("</script>", 1)[0]
+
+
+def test_zero_is_plural_in_portuguese_too():
+    """CLDR puts 0 in "one" for pt-BR, but "0 clipe" reads wrong: tn() takes the plural form for 0."""
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("no node")
+    script = i18n.HELPERS + """
+    globalThis.LANG = "pt-BR"; globalThis.I18N = { "c.one": "{n} clipe", "c.other": "{n} clipes" };
+    console.log([0, 1, 2].map(n => tn("c", n)).join("|"));"""
+    script = script.replace("const t =", "var t =", 1).replace("const tn =", "var tn =", 1)
+    out = subprocess.run([node, "-e", script], capture_output=True, text=True, check=True).stdout.strip()
+    assert out == "0 clipes|1 clipe|2 clipes"
+
+
+def test_the_environment_hands_over_to_the_next_language_in_the_list():
+    assert i18n.from_env({"LANGUAGE": "fr:pt_BR:en"}) == "pt-BR"
+    assert i18n.from_env({"LANGUAGE": "fr", "LANG": "en_US.UTF-8"}) == "en"
+    assert i18n.from_env({"LANGUAGE": "fr:de"}) == "en"
+    assert i18n.from_env({"LANG": "C.UTF-8"}) == "en"

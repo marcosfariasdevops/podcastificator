@@ -356,7 +356,7 @@ const MB = b => b >= 1e9 ? (b / 1e9).toFixed(1) + " GB" : Math.round(b / 1e6) + 
 function transcriptionForm(g, w) {
   const tc = g.transcription, langs = ["auto", "pt", "en", "es", "fr", "de", "it"].map(c => [c, t("settings.whisper_lang." + c)]);
   if (!langs.some(l => l[0] === tc.language)) langs.push([tc.language, tc.language]);
-  const speed = m => ("settings.speed." + m.name) in I18N ? t("settings.speed." + m.name) : m.speed;   // the server's note is English
+  const speed = m => m.speed;   // the server words the note in the language in use
   return `<div class="step now"><span class="n">${esc(t("settings.step.tr"))}</span><div><h3>${esc(t("settings.transcription.title"))}</h3>
     <p class="mute">${esc(t("settings.transcription.intro"))}</p>
     <div class="form"><label for="tr-model">${esc(t("settings.transcription.model"))}</label><select id="tr-model">${w.models.map(m =>
@@ -512,7 +512,7 @@ function aiFeaturesForm(g) {
   const off = g.saved.ai_features || {};
   return `<div class="form"><p><label><input type="checkbox" id="aif-on" ${g.saved.ai_on ? "checked" : ""}> ${esc(t("settings.ai.use"))}</label></p>
     <p class="hint">${esc(t("settings.ai.hint"))}</p>
-    ${Object.entries(g.aiFeatures).map(([k, label]) => `<p><label><input type="checkbox" data-aif="${esc(k)}" ${off[k] === false ? "" : "checked"} ${g.saved.ai_on ? "" : "disabled"}> ${esc(("settings.feature." + k) in I18N ? t("settings.feature." + k) : label)}</label></p>`).join("")}
+    ${Object.entries(g.aiFeatures).map(([k, label]) => `<p><label><input type="checkbox" data-aif="${esc(k)}" ${off[k] === false ? "" : "checked"} ${g.saved.ai_on ? "" : "disabled"}> ${esc(label)}</label></p>`).join("")}
     <p class="err" id="aif-err"></p></div>`;
 }
 function wireAiFeatures(g) {

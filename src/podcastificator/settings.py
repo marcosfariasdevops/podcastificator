@@ -184,11 +184,6 @@ def ai_refusal_error(feature: str) -> i18n.Failed | None:
     return None
 
 
-def ai_refusal(feature: str) -> str | None:
-    """ai_refusal_error as its English text."""
-    return str(e) if (e := ai_refusal_error(feature)) else None
-
-
 def appearance() -> str:
     """The colour scheme chosen: "system" (the default), "light" or "dark"."""
     v = load()["appearance"]

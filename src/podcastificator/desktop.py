@@ -22,8 +22,11 @@ from .po import gettext as _
 from .webui import Workspace, server
 
 APP_ID = "io.github.marcosfariasdevops.Podcastificator"
-NEEDS = "the app window needs GTK 4, libadwaita and WebKitGTK 6.0 with PyGObject: run it as the Flatpak"   # the terminal, English
+# for the terminal, in English
+NEEDS = "the app window needs GTK 4, libadwaita and WebKitGTK 6.0 with PyGObject: run it as the Flatpak"
 STATE = "window.json"
+
+
 def ask_quit() -> str:
     """The script run in the page when the window closes: the editor's askQuit() (unsaved edits or an open split
     dialog, worded by the page), then /api/quit, which answers 409 while a job runs. Returns "stopped", "kept" (the

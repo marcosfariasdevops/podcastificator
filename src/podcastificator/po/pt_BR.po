@@ -15,7 +15,7 @@ msgid "_Settings"
 msgstr "_Configurações"
 
 msgid "_About Podcastificator"
-msgstr "_Sobre o Podcastificator"
+msgstr "S_obre o Podcastificator"
 
 msgid "_Quit"
 msgstr "_Sair"
@@ -36,4 +36,4 @@ msgid "Saved {name}"
 msgstr "{name} salvo"
 
 msgid "Still running: {jobs}. Quitting stops it. Quit anyway?"
-msgstr "Ainda em andamento: {jobs}. Sair interrompe a tarefa. Sair mesmo assim?"
+msgstr "Ainda em andamento: {jobs}. Sair interrompe tudo. Sair mesmo assim?"
