@@ -1211,6 +1211,8 @@ def settings_status(ws: Workspace) -> dict:
     """The Settings page's app-wide settings: the saved ones, and the episodes folder in use."""
     return {"saved": settings.load(), "episodes": str(ws.root), "episodesShown": portal.host_path(str(ws.root)),
             "episodesDefault": str(settings.default_episodes()), "episodesFixed": ws.fixed,
+            "episodesFixedText": None if not ws.fixed else i18n.t("settings.set_by_cli") if ws.fixed == settings.COMMAND_LINE
+            else i18n.t("settings.set_by", name=ws.fixed),
             "aiFeatures": {k: i18n.t(f"ai_feature.{k}") for k in settings.AI_FEATURES},
             "transcription": {"model": (d := config.defaults())["transcription"]["model"], "language": d["language"]},
             "window": notices.BUS.attached, "picker": portal.available(), "flatpak": bool(os.environ.get("FLATPAK_ID"))}

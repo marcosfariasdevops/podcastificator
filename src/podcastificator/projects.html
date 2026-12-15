@@ -396,7 +396,7 @@ function wireLanguage() {
 function libraryForm(g) {
   const fixed = g.episodesFixed, typed = !g.flatpak;
   const sub = `<b>${esc(g.episodesShown)}</b>${g.episodes !== g.episodesShown ? `<br>${esc(g.episodes)}` : ""}`;
-  const rows = prow(esc(t("settings.library.label")), fixed ? `${sub}<br>${esc(fixed === "cli" ? t("settings.set_by_cli") : t("settings.set_by", { name: fixed }))}` : sub,
+  const rows = prow(esc(t("settings.library.label")), fixed ? `${sub}<br>${esc(g.episodesFixedText)}` : sub,
       !fixed && g.picker ? `<button class="primary" id="lib-pick" type="button">${esc(t("settings.library.choose"))}</button>` : "")
     + (!fixed && typed ? expander(esc(t("settings.library.type_path")),
       `<input id="lib-path" aria-label="${esc(t("settings.library.label"))}" placeholder="${esc(g.episodesDefault)}" value="${g.saved.episodes ? esc(g.saved.episodes) : ""}">

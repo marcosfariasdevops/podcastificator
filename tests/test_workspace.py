@@ -170,8 +170,9 @@ def test_settings_api_moves_the_episodes_folder(web, monkeypatch):
     (tmp / "episodes").rename(tmp / "first")   # no ./episodes here, so the default is Music/Podcastificator
     ws.root = tmp / "first"
 
-    def put(body):
-        req = urllib.request.Request(ws_base(call) + "/api/settings", json.dumps(body).encode(), method="PUT")
+    def put(body, lang=None):
+        req = urllib.request.Request(ws_base(call) + "/api/settings", json.dumps(body).encode(), method="PUT",
+                                     headers={"Accept-Language": lang} if lang else {})
         try:
             with urllib.request.urlopen(req) as r:
                 return r.status, json.loads(r.read())
@@ -192,9 +193,12 @@ def test_settings_api_moves_the_episodes_folder(web, monkeypatch):
     ws.fixed = settings.COMMAND_LINE   # worded from the catalogue, not shown as the marker
     code, err = put({"episodes": str(tmp / "other")})
     assert code == 400 and "command line" in err["error"] and "cli" not in err["error"] and not (tmp / "other").exists()
+    assert "linha de comando" in put({"episodes": str(tmp / "other")}, "pt-BR")[1]["error"]
+    assert call("/api/settings")[1]["episodesFixedText"] == "Set on the command line."
     ws.fixed = "PODCASTIFICATOR_EPISODES"   # an environment variable is named as it is
     code, err = put({"episodes": str(tmp / "other")})
     assert code == 400 and "PODCASTIFICATOR_EPISODES" in err["error"] and not (tmp / "other").exists()
+    assert call("/api/settings")[1]["episodesFixedText"] == "Set by PODCASTIFICATOR_EPISODES."
 
 
 def test_the_transcription_settings_api_saves_the_defaults_and_removes_a_model(web):
