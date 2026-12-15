@@ -10,8 +10,8 @@ formats, commands and files.
 
 - The AI features (clip order, order check, retakes, cuts to fit, episode text, names) can use the Claude (Anthropic) or OpenAI API instead of the local Ollama model: **Settings → AI provider** picks the provider, the model (listed from the API) and the key, kept in `~/.config/podcastificator/ai.yaml` (mode 600), or `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` from the environment. Ollama stays the default.
 - App-wide settings are kept in one file, `~/.config/podcastificator/settings.json`, read and written by the Settings page (`GET`/`PUT /api/settings`), which is now split into sections. The local AI answer moves there from the old `local-ai` file.
+- **Settings → Appearance** chooses System (the default), Light or Dark. It applies without a restart: the app window switches its libadwaita style (header bar and page together), and a browser gets `data-theme` and the matching `theme-color` in the page before its first paint, so there is no flash. System follows the desktop's switch while the app is open.
 - **Settings → Library** chooses the episodes folder: through the desktop's folder chooser (the portal, which in the Flatpak keeps the app's access to that folder across restarts), or a typed path in a browser. `PODCASTIFICATOR_EPISODES` sets it from the environment.
-
 - The app window shows a desktop notification when a prepare, export or AI job ends while the window is in the background, with its result (done and score, or the error); clicking it opens the episode. **Settings → Notifications** turns it off; in a browser the same page can use the Notification API after you allow it.
 
 ### Fixed

@@ -14,7 +14,7 @@
 | `autocut.py` | regex suggestions for production talk at clip edges |
 | `editdoc.py` | write `edit.md`, diff your edits back to word indices |
 | `webui.py` | `podcastificator edit`: `edit.md` as a web page (`webui.html`), saved back as a selection; `podcastificator web`: every project (`projects.html`), created, given audio, prepared and exported |
-| `desktop.py` | `podcastificator app`: the web UI in a GTK 4 + libadwaita window (WebKitGTK 6.0) on a free port; links out, downloads the saved window size and the notification a finished job shows in the background |
+| `desktop.py` | `podcastificator app`: the web UI in a GTK 4 + libadwaita window (WebKitGTK 6.0) on a free port; links out, downloads, the saved window size and the notification a finished job shows in the background |
 | `notices.py` | what a job that ended tells the app window (a queue the window drains), worded as its result or error |
 | `cutlist.py` | `plan()`: `edit.md` + transcripts → the episode's pieces in seconds (pure, the main test surface) |
 | `render.py` | play a cut list: decode, splice, master |

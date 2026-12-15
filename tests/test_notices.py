@@ -41,6 +41,9 @@ def test_nothing_is_queued_until_the_window_attaches_or_while_the_setting_is_off
 def test_the_setting_is_on_by_default_and_takes_only_true_or_false():
     assert settings.get("notifications") is True
     assert settings.save({"notifications": False})["notifications"] is False
+    assert settings.save({"notifications": None})["notifications"] is True
+    settings.save({"local_ai": "no"})
+    assert "notifications" not in json.loads(settings.FILE.read_text())   # a default is not stored
     with pytest.raises(ValueError, match="not true or false"):
         settings.save({"notifications": "yes"})
 
@@ -54,6 +57,34 @@ def test_the_window_shows_notices_only_while_it_is_not_the_active_one():
 def test_a_notification_opens_the_episode():
     assert desktop.episode_url("http://127.0.0.1:4000/", "my show-1") == "http://127.0.0.1:4000/#my%20show-1"
     assert desktop.episode_url("http://127.0.0.1:4000/", None) == "http://127.0.0.1:4000/"
+    assert desktop.episode_url("http://127.0.0.1:4000/", "my show-1", editor=True) == "http://127.0.0.1:4000/p/my%20show-1/"
+
+
+B = "http://127.0.0.1:4000/"
+
+
+@pytest.mark.parametrize("current, project, editor, goes", [
+    (B + "p/a/", "a", True, None),                 # the editor already shows it: keep its unsaved edits and result
+    (B + "p/a/#x", "a", True, None),
+    (B + "p/a/", "a", False, None),                # a prepare ended while its editor is open
+    (B + "#a", "a", False, None),                  # the projects page is on that episode
+    (B + "#a", "a", True, B + "p/a/"),             # an editor job: only the editor holds the result
+    (B + "#b", "a", False, B + "#a"),
+    (B + "p/b/", "a", True, B + "p/a/"),
+    (B + "#settings", "a", False, B + "#a"),
+    (None, "a", False, B + "#a"),
+    (B + "p/a/", None, False, B),
+])
+def test_a_click_reloads_only_when_the_page_is_not_already_on_the_episode(current, project, editor, goes):
+    assert desktop.target(current, B, project, editor) == goes
+
+
+def test_an_editor_job_notice_says_so(bus, tmp_path):
+    bus.attached = True
+    ws = webui.Workspace(tmp_path)
+    ws._ended("a", webui.Job(1, "retakes", result={}), editor=True)
+    ws._ended("a", webui.Job(2, "export", result={}))
+    assert [n.editor for n in bus.drain()] == [True, False]
 
 
 def test_ended_publishes_one_notice_for_its_project(bus, tmp_path):

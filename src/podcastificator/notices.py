@@ -24,6 +24,7 @@ class Notice:
     title: str
     body: str
     ok: bool
+    editor: bool = False   # the job ran in the project's editor page (/p/<name>/), which alone shows its result
 
 
 def _score(result) -> str:
@@ -48,9 +49,10 @@ class Bus:
         self.attached = False
         self._q: queue.SimpleQueue[Notice] = queue.SimpleQueue()
 
-    def publish(self, kind: str, project: str | None, result: dict | None = None, error: str | None = None) -> None:
+    def publish(self, kind: str, project: str | None, result: dict | None = None, error: str | None = None,
+                editor: bool = False) -> None:
         if self.attached and settings.get("notifications"):
-            self._q.put(Notice(project, *describe(kind, project, result, error)))
+            self._q.put(Notice(project, *describe(kind, project, result, error), editor))
 
     def drain(self) -> list[Notice]:
         out = []

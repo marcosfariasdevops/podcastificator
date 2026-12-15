@@ -59,14 +59,37 @@ def run(root: Path, fixed: str | None = None, window=None) -> None:
         srv.server_close()
 
 
+SCHEMES = {"system": "DEFAULT", "light": "FORCE_LIGHT", "dark": "FORCE_DARK"}   # Adw.ColorScheme members
+
+
+def color_scheme(appearance: str | None) -> str:
+    """The name of the Adw.ColorScheme member for the Appearance setting; anything unknown follows the system."""
+    return SCHEMES.get(appearance or "system", "DEFAULT")
+
+
 def is_local(uri: str, base: str) -> bool:
     """A page of our own server (or WebKit's about:blank), which the window shows; anything else goes to the browser."""
     return uri.startswith(base) or uri == "about:blank"
 
 
-def episode_url(base: str, project: str | None) -> str:
-    """The page that shows a project: the projects page with its folder name as the hash."""
+def episode_url(base: str, project: str | None, editor: bool = False) -> str:
+    """The page that shows a project's job: its editor (/p/<name>/) for an editor job, whose result only that page
+    holds, else the projects page with the folder name as the hash."""
+    if project and editor:
+        return f"{base}p/{quote(project)}/"
     return base + (f"#{quote(project)}" if project else "")
+
+
+def target(current: str | None, base: str, project: str | None, editor: bool) -> str | None:
+    """Where a clicked notification takes the window: None when the page it shows already is that episode (the
+    editor, or the projects page on it), so nothing is lost by reloading; else episode_url."""
+    if project and current:
+        here = current.split("#")[0]
+        if here == f"{base}p/{quote(project)}/":
+            return None
+        if not editor and current == episode_url(base, project):
+            return None
+    return episode_url(base, project, editor)
 
 
 def to_show(found: list, focused: bool) -> list:
@@ -130,6 +153,17 @@ def _window(url: str, stopped: threading.Event) -> None:   # pragma: no cover - 
         return GLib.SOURCE_CONTINUE
 
     GLib.timeout_add(500, watch)
+
+    seen = []
+
+    def appearance() -> bool:   # Settings > Appearance: the header bar and the page change together, no restart
+        if (now := settings.appearance()) != (seen[-1] if seen else None):
+            seen.append(now)
+            Adw.StyleManager.get_default().set_color_scheme(getattr(Adw.ColorScheme, color_scheme(now)))
+        return GLib.SOURCE_CONTINUE
+
+    appearance()   # before the window shows, so it opens in the chosen scheme
+    GLib.timeout_add(1000, appearance)
     app.run([])
 
 
@@ -203,9 +237,10 @@ def _build(app, url, stopped, Adw, Gio, GLib, Gtk, WebKit):   # pragma: no cover
 
     view.connect("decide-policy", decide)
 
-    def show_episode(project: str) -> None:   # a notification was clicked: raise the window on that episode
+    def show_episode(spec: str) -> None:   # a notification was clicked: raise the window on that episode
         win.present()
-        view.load_uri(episode_url(url, project or None))
+        if to := target(view.get_uri(), url, spec[1:] or None, spec[:1] == "e"):
+            view.load_uri(to)
 
     show = Gio.SimpleAction.new("show-episode", GLib.VariantType.new("s"))
     show.connect("activate", lambda _a, target: show_episode(target.get_string()))
@@ -216,7 +251,7 @@ def _build(app, url, stopped, Adw, Gio, GLib, Gtk, WebKit):   # pragma: no cover
             n = Gio.Notification.new(notice.title)
             n.set_body(notice.body)
             n.set_priority(Gio.NotificationPriority.NORMAL if notice.ok else Gio.NotificationPriority.HIGH)
-            n.set_default_action_and_target_value("app.show-episode", GLib.Variant.new_string(notice.project or ""))
+            n.set_default_action_and_target_value("app.show-episode", GLib.Variant.new_string(("e" if notice.editor else "p") + (notice.project or "")))
             app.send_notification(None, n)   # each one stands alone: a later job does not replace an earlier result
         return GLib.SOURCE_CONTINUE
 
