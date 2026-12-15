@@ -14,13 +14,18 @@ formats, commands and files.
 
 ### Fixed
 
-- The app window follows the desktop's dark style in the Flatpak (GTK): it came up light because GTK 3 does not read the desktop's style, so the web page saw a light theme. It now reads the style from the Settings portal and follows a change while the window is open.
 - A clip that holds the same recording as another is reported even when the two files differ in a few bytes (a voice message sent twice comes back re-muxed): duplicates are found by their decoded audio, not only their bytes. The project page lists what is wrong in `raw/` (a clip there twice, missing numbers) before Prepare, not only after.
 
 ### Changed
 
+- The app window is GTK 4 and libadwaita with WebKitGTK 6.0 instead of pywebview on GTK 3: it follows the desktop's light or dark style and accent colour while open, has a header bar with Back and a main menu (Settings, About, Quit), opens outside links in the browser, asks where to save an exported episode, and keeps its size.
+- podcastificator is Linux only and ships only as the Flatpak. Python 3.14 is the minimum.
 - Episodes go to `~/Music/Podcastificator` by default instead of `~/Podcasts`, and the Flatpak can reach only that folder of your home (`--filesystem=xdg-music/Podcastificator:create`); any other folder comes in through the portal. Episodes already in `~/Podcasts`: move them, or pick that folder in **Settings → Library**.
 - The Flatpak is less than half the size (821 MB → 298 MB installed): it uses the GNOME runtime's ffmpeg instead of a prebuilt one, and leaves out PyAV, which faster-whisper imports but podcastificator never calls.
+
+### Removed
+
+- PyPI releases (`uv tool install`), `podcastificator[app]`, `podcastificator app --install`/`--uninstall` and the installable web app (PWA); a browser that installed it drops its service worker on the next visit.
 
 ## [0.2.0] - 2026-12-09
 

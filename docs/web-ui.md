@@ -60,27 +60,20 @@ The **Sorting** selector offers "Off (as received)" plus one entry per method; m
 with the reason. Choosing one reorders the page only: Save writes it, Ctrl+Z undoes. Each clip has a badge for how it
 got its place, in the warning colour for guesses.
 
-## Install as an app
+## The app window
 
-`podcastificator app` opens the web UI in its own window, with no browser or terminal. It serves the same pages
-on a free port, only while the window is open: closing it stops the server and the `ollama serve` it started.
-The window comes from [pywebview](https://pywebview.flowrl.com/), an optional dependency:
-`uv tool install 'podcastificator[app]'` (or `pipx install 'podcastificator[app]'`). That pulls Qt's web engine
-from wheels; where PyGObject and WebKit2GTK 4.1 can be imported (a system Python, the Flatpak), pywebview uses GTK
-instead. pywebview's GTK backend is GTK 3 with WebKit2GTK 4.1 (4.0 as a fallback); it does not use WebKitGTK 6.
+`podcastificator app`, what the Flatpak runs, opens the web UI in a GTK 4 + libadwaita window with WebKitGTK
+6.0. It serves the same pages on a free port of 127.0.0.1, only while the window is open: closing it, or **Quit**
+on the page, stops the server and the `ollama serve` it started. The code is in `desktop.py`.
 
-`podcastificator app --install` adds it to the app launcher: `io.github.marcosfariasdevops.Podcastificator.desktop`
-in `~/.local/share/applications` and the icon in `~/.local/share/icons` (`$XDG_DATA_HOME` when set). The entry
-runs this install of podcastificator by its full path. `--uninstall` removes both. The code is in `desktop.py`.
-The [Flatpak](flatpak.md) is this window with everything it needs in one install.
+- It follows the desktop's light or dark style and accent colour, and the page gets the style as
+  `prefers-color-scheme`.
+- The header bar has Back (Alt+←) and the main menu: **Settings** (Ctrl+,), **About** and **Quit** (Ctrl+Q).
+  F5 reloads the page.
+- A link that leaves the local server opens in the default browser.
+- Exporting an episode asks where to save it (the file chooser portal in the Flatpak).
+- The window size is kept in `window.json` in the app's config folder
+  (`~/.var/app/io.github.marcosfariasdevops.Podcastificator/config/podcastificator/` in the Flatpak).
+- Closing the window, Quit in the menu (Ctrl+Q) and Quit on the page all ask first while a job is running.
 
-### From the browser
-
-The web UI is a PWA: in Chrome, Chromium or Edge, open `http://localhost:8765/` and choose **Install** in the
-address bar (or the menu). It opens in its own window with the podcastificator icon, from the app launcher.
-Firefox on Linux does not install web apps.
-
-The app is still the local server: start `podcastificator web` first. When it is not running, the window shows
-how to start it and opens the app as soon as the server answers. The service worker (`/sw.js`) caches nothing
-else; the manifest, icons and that page are in `src/podcastificator/app/`. The installed app is tied to its port,
-so keep the default 8765.
+`podcastificator web` serves the same pages to a browser; it is how a checkout runs the UI during development.

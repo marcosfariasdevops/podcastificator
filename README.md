@@ -17,21 +17,21 @@ raw/004_Guest.mp3 ─┘   suggest cuts ("vou começar o primeiro áudio agora")
 
 ## Setup
 
-The host needs [uv](https://docs.astral.sh/uv/); it brings a Python podcastificator runs on and a static ffmpeg.
+podcastificator is a Linux app and ships only as a Flatpak. Download `podcastificator.flatpak` from a
+[release](https://github.com/marcosfariasdevops/podcastificator/releases) and install it
+([details](docs/flatpak.md)):
 
 ```bash
-uv tool install podcastificator   # or: pipx install podcastificator
+flatpak install --user podcastificator.flatpak
+flatpak run io.github.marcosfariasdevops.Podcastificator                                  # the window
+flatpak run --command=podcastificator io.github.marcosfariasdevops.Podcastificator --help # the CLI
 ```
 
-Or the app as a Flatpak: download `podcastificator.flatpak` from a release and `flatpak install --user podcastificator.flatpak`
-([details](docs/flatpak.md)).
-
-To run the latest code instead, from a checkout: `git clone https://github.com/marcosfariasdevops/podcastificator.git`,
-`uv sync`, and `uv run podcastificator …` in it.
+To work on the code, from a checkout: `git clone https://github.com/marcosfariasdevops/podcastificator.git`,
+`uv sync`, and `uv run podcastificator …` in it ([CONTRIBUTING.md](CONTRIBUTING.md)).
 
 On the first interactive run, `podcastificator` asks whether to use the local AI features and, on yes,
-installs Ollama (dnf, or the official script elsewhere), starts it and pulls `llama3.2:3b`. To run that setup again, open **Settings** in
-`podcastificator web`.
+installs Ollama (in the Flatpak, into its own data folder), starts it and pulls `llama3.2:3b`. To run that setup again, open **Settings**.
 
 To use a cloud model instead, pick **Claude (Anthropic API)** or **OpenAI API** under **AI provider** in **Settings**,
 with an API key and a model (**List the models this key can use** fills the choices). The settings go to
@@ -49,14 +49,10 @@ copy of the bundled ones. `podcastificator web` keeps episodes in the folder cho
 
 ## Quick start
 
-```bash
-podcastificator web          # http://localhost:8765/ over ~/Music/Podcastificator: create, add audio, prepare, edit, export
-```
+Open **Podcastificator** from the app launcher: create a project, add its audio, prepare, edit and export. The
+window is GTK 4 and libadwaita, and follows the desktop's light or dark style.
 
-To have the same page in its own window, with a launcher entry:
-`uv tool install 'podcastificator[app]'`, then `podcastificator app --install` (or just `podcastificator app`).
-
-Or from the command line:
+Or from the command line (`podcastificator` is `flatpak run --command=podcastificator io.github.marcosfariasdevops.Podcastificator`):
 
 ```bash
 podcastificator new ~/Music/Podcastificator/my-show-2026-11-06 ~/Downloads/0*_* -f bom-dia-cuite --title "My show"
@@ -73,7 +69,7 @@ and the [code map](docs/code-map.md).
 
 ## Status
 
-Before 1.0: releases are on [PyPI](https://pypi.org/project/podcastificator/) and [GitHub](https://github.com/marcosfariasdevops/podcastificator/releases), with what changed in [CHANGELOG.md](CHANGELOG.md). It is made for one show's workflow (Portuguese speech, WhatsApp audios), and the formats, commands and files still change between minor versions. What is planned is in the [issues](https://github.com/marcosfariasdevops/podcastificator/issues).
+Before 1.0: releases are on [GitHub](https://github.com/marcosfariasdevops/podcastificator/releases), as a Flatpak, with what changed in [CHANGELOG.md](CHANGELOG.md). It is made for one show's workflow (Portuguese speech, WhatsApp audios), and the formats, commands and files still change between minor versions. What is planned is in the [issues](https://github.com/marcosfariasdevops/podcastificator/issues).
 
 ## Contributing and security
 

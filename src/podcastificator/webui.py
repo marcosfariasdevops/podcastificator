@@ -46,11 +46,19 @@ from .prepared import StaleClip
 
 PAGE = Path(__file__).with_name("webui.html")
 HOME = Path(__file__).with_name("projects.html")
-# The installable-app files (manifest, icons, the page shown while the server is down), served under /app/.
+# The app icon, served under /app/ as the pages' favicon; the Flatpak installs the same file.
 APP = Path(__file__).with_name("app")
-APP_TYPES = {".webmanifest": "application/manifest+json", ".svg": "image/svg+xml", ".png": "image/png",
-             ".html": "text/html; charset=utf-8", ".js": "text/javascript"}
+APP_TYPES = {".svg": "image/svg+xml"}
 APP_FILES = {f.name: f for f in APP.iterdir() if f.suffix in APP_TYPES}
+# Replaces the installable web app's service worker (gone in 0.3.0): it unregisters itself, drops its cache and reloads
+# the open pages, so a browser that installed the app stops showing the old offline page.
+SW_GONE = b"""self.addEventListener("install", () => self.skipWaiting());
+self.addEventListener("activate", (e) => e.waitUntil(caches.keys()
+  .then((keys) => Promise.all(keys.map((k) => caches.delete(k))))
+  .then(() => self.registration.unregister())
+  .then(() => self.clients.matchAll({ type: "window" }))
+  .then((pages) => pages.forEach((p) => p.navigate(p.url)))));
+"""
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")   # a project folder or format name: no path, no dotfile
 UPLOADS = ".upload"
 # Format settings the home page's New project form sets, as "section.key": type. The rest come from the base format.
@@ -889,8 +897,8 @@ def _handler(editor: Editor | None = None, ws: Workspace | None = None):
             if self._foreign():
                 return
             path, editor = self.path.split("?")[0], self._editor
-            if path == "/sw.js":   # at the root, so the service worker's scope is the whole app
-                return self._send(200, (APP / "sw.js").read_bytes(), APP_TYPES[".js"], [("Cache-Control", "no-cache")])
+            if path == "/sw.js":   # a browser that installed the old web app checks here for its service worker
+                return self._send(200, SW_GONE, "text/javascript", [("Cache-Control", "no-cache")])
             if path.startswith("/app/"):
                 f = APP_FILES.get(path[len("/app/"):])
                 return self._send(200, f.read_bytes(), APP_TYPES[f.suffix]) if f else self._send(404, b"not found", "text/plain")

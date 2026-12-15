@@ -1,148 +1,240 @@
-"""The UI in its own window (`podcastificator app`) and the launcher entry that opens it."""
+"""`podcastificator app`: the web UI in a GTK 4 + libadwaita window with WebKitGTK 6.0, as the Flatpak runs it.
+
+The window serves the projects on a free port of 127.0.0.1 while it is open. Closing it, Quit in the menu or Quit on
+the page ask first while there are unsaved edits or a job runs, then stop the server and close the window. libadwaita
+follows the desktop's light or dark style and accent colour, and WebKitGTK hands the style to the page as
+prefers-color-scheme. Links that leave the local server open in the default browser; a download (an
+exported episode) asks where to save it through the file chooser portal.
+"""
 from __future__ import annotations
 
-import os
-import shlex
-import sys
+import json
 import threading
+from importlib.metadata import version
 from pathlib import Path
 
-from . import portal
-from .webui import APP, Workspace, server
+from . import settings
+from .webui import Workspace, server
 
 APP_ID = "io.github.marcosfariasdevops.Podcastificator"
-INSTALL_HINT = "the app window needs pywebview: pip install 'podcastificator[app]'"
+NEEDS = "the app window needs GTK 4, libadwaita and WebKitGTK 6.0 with PyGObject: run it as the Flatpak"
+STATE = "window.json"
+# Run in the page when the window closes: the editor's unsaved-changes question, then /api/quit, which answers 409
+# while a job runs. Returns "stopped", "kept" (the user said no) or "failed".
+ASK_QUIT = """
+if (typeof dirty === 'function' && dirty() && !confirm('Unsaved changes are lost on quit. Quit anyway?')) return 'kept';
+const go = force => fetch('/api/quit', { method: 'POST', body: JSON.stringify({ force }) });
+let r = await go(false);
+if (r.status === 409) {
+  if (!confirm(`Still running: ${(await r.json()).running.join(', ')}. Quitting stops it. Quit anyway?`)) return 'kept';
+  r = await go(true);
+}
+return r.ok ? 'stopped' : 'failed';
+"""
+DEFAULT_SIZE = (1280, 860)
+MIN_SIZE = (720, 480)
 
 
-def _webview():
-    try:
-        import webview
-    except ImportError:
-        raise ValueError(INSTALL_HINT) from None
-    return webview
-
-
-def _name_the_window() -> None:
-    """GTK takes the window's app id (Wayland) and class (X11) from the program name; the launcher entry matches it."""
-    try:
-        from gi.repository import GLib
-    except ImportError:
-        return
-    GLib.set_prgname(APP_ID)
-
-
-APPEARANCE = "org.freedesktop.appearance"
-SETTINGS = "org.freedesktop.portal.Settings"
-
-
-def _follow_the_dark_style() -> None:
-    """WebKitGTK, pywebview's GTK backend (the Flatpak), answers prefers-color-scheme from GTK 3's prefer-dark setting,
-    and GTK 3 does not read the desktop's dark style, so the page came up light on a dark desktop (#81). Set the
-    setting from the Settings portal's color-scheme (1: prefer dark) and follow it while the window is open. Qt's web
-    engine reads the desktop's style itself, so without the GTK backend this does nothing."""
-    try:
-        import gi
-        gi.require_version("Gtk", "3.0")
-        gi.require_version("WebKit2", "4.1")
-        from gi.repository import Gio, GLib, Gtk
-    except (ImportError, ValueError):
-        return
-    settings = Gtk.Settings.get_default()
-    if settings is None:   # no display
-        return
-
-    def apply(scheme) -> None:
-        settings.props.gtk_application_prefer_dark_theme = scheme == 1
-
-    try:
-        bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
-        try:
-            reply = bus.call_sync(portal.BUS, portal.DESKTOP, SETTINGS, "ReadOne",
-                                  GLib.Variant("(ss)", (APPEARANCE, "color-scheme")), GLib.VariantType("(v)"),
-                                  Gio.DBusCallFlags.NONE, 2000, None)
-            scheme = reply.unpack()[0]
-        except GLib.Error:   # a portal before version 2 has only Read, which wraps the value once more
-            reply = bus.call_sync(portal.BUS, portal.DESKTOP, SETTINGS, "Read",
-                                  GLib.Variant("(ss)", (APPEARANCE, "color-scheme")), GLib.VariantType("(v)"),
-                                  Gio.DBusCallFlags.NONE, 2000, None)
-            scheme = reply.unpack()[0]
-    except GLib.Error:   # no portal, or one without the appearance settings: keep GTK's own
-        return
-    apply(scheme)
-
-    def changed(_bus, _sender, _path, _iface, _signal, params) -> None:
-        namespace, key, value = params.unpack()
-        if (namespace, key) == (APPEARANCE, "color-scheme"):
-            apply(value)
-
-    bus.signal_subscribe(portal.BUS, SETTINGS, "SettingChanged", portal.DESKTOP, None, Gio.DBusSignalFlags.NONE,
-                         changed)
-
-
-def run(root: Path, webview=None, fixed: str | None = None) -> None:
-    """Serve the projects in root on a free port and show them in a window; closing the window stops the server."""
-    webview = webview or _webview()
+def run(root: Path, fixed: str | None = None, window=None) -> None:
+    """Serve the projects in root on a free port and show them in a window; closing the window stops the server.
+    window(url, stopped) shows the page and returns when it closes; stopped is set once the server stops."""
+    window = window or _window
     srv = server(port=0, ws=Workspace(root, fixed=fixed))
-    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    stopped = threading.Event()
+
+    def serve() -> None:
+        try:
+            srv.serve_forever()
+        finally:
+            stopped.set()
+
+    threading.Thread(target=serve, daemon=True).start()
     try:
-        _name_the_window()
-        _follow_the_dark_style()
-        webview.create_window("Podcastificator", f"http://127.0.0.1:{srv.server_address[1]}/",
-                              width=1280, height=860, min_size=(720, 480))
-        webview.start(icon=str(APP / "icon-512.png"))
+        window(f"http://127.0.0.1:{srv.server_address[1]}/", stopped)
     finally:
         srv.shutdown()
         srv.server_close()
 
 
-def _command() -> str:
-    """How the launcher starts this install: the script that is running now, by full path, since a desktop
-    session's PATH often lacks ~/.local/bin."""
-    exe = Path(sys.argv[0]).resolve()
-    if exe.name == "podcastificator" and exe.is_file():
-        return shlex.quote(str(exe))
-    return f"{shlex.quote(sys.executable)} -m podcastificator"
+def is_local(uri: str, base: str) -> bool:
+    """A page of our own server (or WebKit's about:blank), which the window shows; anything else goes to the browser."""
+    return uri.startswith(base) or uri == "about:blank"
 
 
-def _data_home() -> Path:
-    return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
+def load_state(path: Path | None = None) -> dict:
+    """The saved window size and maximized flag, else the defaults; a broken file counts as none."""
+    path = path or settings.CONFIG / STATE
+    state = {"width": DEFAULT_SIZE[0], "height": DEFAULT_SIZE[1], "maximized": False}
+    try:
+        saved = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return state
+    if isinstance(saved, dict):
+        for key in ("width", "height"):
+            if isinstance(saved.get(key), int) and saved[key] >= MIN_SIZE[key == "height"]:
+                state[key] = saved[key]
+        state["maximized"] = saved.get("maximized") is True
+    return state
 
 
-def desktop_entry(command: str) -> str:
-    return "\n".join([
-        "[Desktop Entry]",
-        "Type=Application",
-        "Name=Podcastificator",
-        "Comment=Raw clips in, edited podcast out",
-        f"Exec={command} app",
-        f"Icon={APP_ID}",
-        "Terminal=false",
-        "Categories=AudioVideo;Audio;AudioVideoEditing;",
-        "Keywords=podcast;audio;transcription;editing;",
-        f"StartupWMClass={APP_ID}",
-        "",
-    ])
+def save_state(width: int, height: int, maximized: bool, path: Path | None = None) -> None:
+    path = path or settings.CONFIG / STATE
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"width": width, "height": height, "maximized": maximized}) + "\n")
 
 
-def install(data_home: Path | None = None, command: str | None = None) -> list[Path]:
-    """Add the app to the user's launcher: a .desktop entry and the icon, under $XDG_DATA_HOME."""
-    if os.environ.get("FLATPAK_ID"):
-        raise ValueError("the Flatpak adds Podcastificator to the launcher itself")
-    data = data_home or _data_home()
-    entry = data / "applications" / f"{APP_ID}.desktop"
-    icon = data / "icons/hicolor/scalable/apps" / f"{APP_ID}.svg"
-    for f in (entry, icon):
-        f.parent.mkdir(parents=True, exist_ok=True)
-    entry.write_text(desktop_entry(command or _command()))
-    icon.write_bytes((APP / "icon.svg").read_bytes())
-    return [entry, icon]
+def _gi():
+    try:
+        import gi
+        gi.require_version("Gtk", "4.0")
+        gi.require_version("Adw", "1")
+        gi.require_version("WebKit", "6.0")
+        from gi.repository import Adw, Gio, GLib, Gtk, WebKit
+    except (ImportError, ValueError):
+        raise ValueError(NEEDS) from None
+    return Adw, Gio, GLib, Gtk, WebKit
 
 
-def uninstall(data_home: Path | None = None) -> list[Path]:
-    data = data_home or _data_home()
-    gone = []
-    for f in (data / "applications" / f"{APP_ID}.desktop", data / "icons/hicolor/scalable/apps" / f"{APP_ID}.svg"):
-        if f.exists():
-            f.unlink()
-            gone.append(f)
-    return gone
+def _window(url: str, stopped: threading.Event) -> None:   # pragma: no cover - needs a display; the Flatpak CI imports it
+    Adw, Gio, GLib, Gtk, WebKit = _gi()
+    GLib.set_prgname(APP_ID)   # the X11 WM_CLASS, which the desktop file's StartupWMClass matches
+    app = Adw.Application(application_id=APP_ID)
+
+    def activate(app) -> None:
+        if win := app.get_active_window():   # a second launch raises the open window
+            win.present()
+            return
+        _build(app, url, stopped, Adw, Gio, GLib, Gtk, WebKit).present()
+
+    app.connect("activate", activate)
+
+    def watch() -> bool:   # the page's quit stops the server: close the window with it, which saves its size
+        if stopped.is_set():
+            for win in app.get_windows():
+                win.close()
+            return GLib.SOURCE_REMOVE
+        return GLib.SOURCE_CONTINUE
+
+    GLib.timeout_add(500, watch)
+    app.run([])
+
+
+def _build(app, url, stopped, Adw, Gio, GLib, Gtk, WebKit):   # pragma: no cover - needs a display
+    state = load_state()
+    win = Adw.ApplicationWindow(application=app, title="Podcastificator",
+                                default_width=state["width"], default_height=state["height"])
+    win.set_size_request(*MIN_SIZE)
+    if state["maximized"]:
+        win.maximize()
+
+    view = WebKit.WebView(vexpand=True, hexpand=True)
+    view.get_settings().set_enable_developer_extras(False)
+    toasts = Adw.ToastOverlay(child=view)
+
+    title = Adw.WindowTitle(title="Podcastificator")
+    view.connect("notify::title", lambda v, _p: title.set_title(v.get_title() or "Podcastificator"))
+    back = Gtk.Button(icon_name="go-previous-symbolic", tooltip_text="Back", action_name="win.back")
+    menu = Gio.Menu()
+    menu.append("_Settings", "app.settings")
+    menu.append("_About Podcastificator", "app.about")
+    menu.append("_Quit", "app.quit")
+    header = Adw.HeaderBar(title_widget=title)
+    header.pack_start(back)
+    header.pack_end(Gtk.MenuButton(icon_name="open-menu-symbolic", menu_model=menu, primary=True,
+                                   tooltip_text="Main Menu"))
+    body = Adw.ToolbarView(content=toasts)
+    body.add_top_bar(header)
+    win.set_content(body)
+
+    def action(owner, name, callback, accels=()):
+        a = Gio.SimpleAction.new(name, None)
+        a.connect("activate", lambda *_: callback())
+        owner.add_action(a)
+        if accels:
+            app.set_accels_for_action(f"{'app' if owner is app else 'win'}.{name}", list(accels))
+        return a
+
+    go_back = action(win, "back", view.go_back, ["<Alt>Left"])
+    go_back.set_enabled(False)
+    view.connect("notify::uri", lambda v, _p: go_back.set_enabled(v.can_go_back()))
+    action(win, "reload", view.reload, ["F5", "<Control>r"])
+    action(app, "settings", lambda: view.load_uri(url + "#settings"), ["<Control>comma"])
+    action(app, "quit", win.close, ["<Control>q"])
+    action(win, "close", win.close, ["<Control>w"])
+
+    def about() -> None:
+        Adw.AboutDialog(application_name="Podcastificator", application_icon=APP_ID, version=version("podcastificator"),
+                        developer_name="Marcos Farias", license_type=Gtk.License.GPL_3_0,
+                        comments="Raw clips in, edited podcast out",
+                        website="https://github.com/marcosfariasdevops/podcastificator",
+                        issue_url="https://github.com/marcosfariasdevops/podcastificator/issues").present(win)
+
+    action(app, "about", about)
+
+    def outside(uri: str) -> None:
+        Gtk.UriLauncher.new(uri).launch(win, None, None, None)
+
+    def decide(_view, decision, kind) -> bool:
+        if kind in (WebKit.PolicyDecisionType.NAVIGATION_ACTION, WebKit.PolicyDecisionType.NEW_WINDOW_ACTION):
+            uri = decision.get_navigation_action().get_request().get_uri()
+            if not is_local(uri, url):
+                decision.ignore()
+                outside(uri)
+                return True
+            if kind == WebKit.PolicyDecisionType.NEW_WINDOW_ACTION:   # target=_blank on our own page: stay here
+                decision.ignore()
+                view.load_uri(uri)
+                return True
+        return False
+
+    view.connect("decide-policy", decide)
+
+    def destination(download, suggested: str) -> bool:
+        dialog = Gtk.FileDialog(title="Save Episode", initial_name=suggested)
+
+        def chosen(dialog, result) -> None:
+            try:
+                download.set_destination(dialog.save_finish(result).get_path())
+            except GLib.Error:   # cancelled
+                download.cancel()
+
+        dialog.save(win, None, chosen)
+        return True
+
+    def started(_session, download) -> None:
+        download.set_allow_overwrite(True)   # the file chooser already asked
+        download.connect("decide-destination", destination)
+        failed = []
+        download.connect("failed", lambda _d, error: failed.append(error))   # "finished" follows "failed" too
+
+        def finished(d) -> None:
+            if d.get_destination() and not failed:
+                toasts.add_toast(Adw.Toast(title=f"Saved {Path(d.get_destination()).name}", use_markup=False))
+
+        download.connect("finished", finished)
+
+    view.get_network_session().connect("download-started", started)
+
+    forced = []
+
+    def closing(win) -> bool:
+        if stopped.is_set() or forced:   # the server is down, or would not stop: close, keeping the unmaximized size
+            width, height = win.get_default_size()
+            save_state(width, height, win.is_maximized())
+            return False
+
+        def asked(view, result) -> None:   # "stopped": watch() closes the window; "kept": the user said no
+            try:
+                answer = view.call_async_javascript_function_finish(result).to_string()
+            except GLib.Error:   # not our page (it failed to load)
+                answer = "failed"
+            if answer == "failed":   # close anyway; run() stops the server
+                forced.append(True)
+                win.close()
+
+        view.call_async_javascript_function(ASK_QUIT, -1, None, None, None, None, asked)
+        return True
+
+    win.connect("close-request", closing)
+    view.load_uri(url)
+    return win

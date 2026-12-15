@@ -8,18 +8,16 @@ license-files = ["LICENSE"]
 authors = [
     { name = "Marcos Farias", email = "contact@marcosfarias.dev" }
 ]
-requires-python = ">=3.12,<3.15"
+requires-python = ">=3.14,<3.15"
 keywords = ["podcast", "audio", "whisper", "transcription", "ffmpeg", "editing"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Environment :: Console",
-    "Environment :: Web Environment",
+    "Environment :: X11 Applications :: GTK",
     "Intended Audience :: End Users/Desktop",
     "Natural Language :: Portuguese (Brazilian)",
     "Operating System :: POSIX :: Linux",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.12",
-    "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
     "Topic :: Multimedia :: Sound/Audio :: Editors",
 ]
@@ -31,15 +29,7 @@ dependencies = [
     "openai>=2",
     "pyyaml>=6.0.3",
     "rich>=15.0.0",
-    "static-ffmpeg>=3.0",
     "typer>=0.29.1",
-]
-
-[project.optional-dependencies]
-# The `podcastificator app` window. Qt's web engine installs from wheels anywhere; where PyGObject and
-# WebKit2GTK 4.1 are importable (a system Python, the Flatpak), pywebview uses GTK instead.
-app = [
-    "pywebview[qt]>=6.2",
 ]
 
 [project.urls]
@@ -59,4 +49,6 @@ build-backend = "uv_build"
 dev = [
     "pytest>=9.2.0",
     "pytest-xdist>=3.8.0",
+    # ffmpeg for a checkout and CI's runner, which have none; the Flatpak uses the runtime's
+    "static-ffmpeg>=3.0",
 ]
