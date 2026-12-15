@@ -610,7 +610,7 @@ class Workspace:
     shares the project's lock, so a job started from either page waits for the other."""
 
     def __init__(self, root: Path, transcriber=None, fixed: str | None = None):
-        """fixed: what set root when Settings may not change it (the command line, an environment variable)."""
+        """fixed: what set root when Settings may not change it: settings.COMMAND_LINE or an environment variable."""
         self.root, self.transcriber, self.fixed = root, transcriber, fixed
         self._editors: dict[str, Editor] = {}
         self._jobs: dict[str, Job] = {}
@@ -619,6 +619,8 @@ class Workspace:
     def move(self, root: Path) -> None:
         """Show the projects in another folder (created if missing); the old folder is left as it is.
         Raises ValueError when root is fixed or cannot be used, Busy while a job runs."""
+        if self.fixed == settings.COMMAND_LINE:
+            raise i18n.Invalid("err.folder_fixed_cli")
         if self.fixed:
             raise i18n.Invalid("err.folder_fixed", fixed=self.fixed)
         if busy := [n for n, lock in self._locks.items() if lock.locked()]:
@@ -1209,6 +1211,8 @@ def settings_status(ws: Workspace) -> dict:
     """The Settings page's app-wide settings: the saved ones, and the episodes folder in use."""
     return {"saved": settings.load(), "episodes": str(ws.root), "episodesShown": portal.host_path(str(ws.root)),
             "episodesDefault": str(settings.default_episodes()), "episodesFixed": ws.fixed,
+            "episodesFixedText": None if not ws.fixed else i18n.t("settings.set_by_cli") if ws.fixed == settings.COMMAND_LINE
+            else i18n.t("settings.set_by", name=ws.fixed),
             "aiFeatures": {k: i18n.t(f"ai_feature.{k}") for k in settings.AI_FEATURES},
             "transcription": {"model": (d := config.defaults())["transcription"]["model"], "language": d["language"]},
             "window": notices.BUS.attached, "picker": portal.available(), "flatpak": bool(os.environ.get("FLATPAK_ID"))}

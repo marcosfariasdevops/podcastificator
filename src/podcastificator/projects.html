@@ -396,10 +396,10 @@ function wireLanguage() {
 function libraryForm(g) {
   const fixed = g.episodesFixed, typed = !g.flatpak;
   const sub = `<b>${esc(g.episodesShown)}</b>${g.episodes !== g.episodesShown ? `<br>${esc(g.episodes)}` : ""}`;
-  const rows = prow(esc(t("settings.library.label")), fixed ? `${sub}<br>${esc(t("settings.set_by", { name: fixed }))}` : sub,
+  const rows = prow(esc(t("settings.library.label")), fixed ? `${sub}<br>${esc(g.episodesFixedText)}` : sub,
       !fixed && g.picker ? `<button class="primary" id="lib-pick" type="button">${esc(t("settings.library.choose"))}</button>` : "")
     + (!fixed && typed ? expander(esc(t("settings.library.type_path")),
-      `<input id="lib-path" placeholder="${esc(g.episodesDefault)}" value="${g.saved.episodes ? esc(g.saved.episodes) : ""}">
+      `<input id="lib-path" aria-label="${esc(t("settings.library.label"))}" placeholder="${esc(g.episodesDefault)}" value="${g.saved.episodes ? esc(g.saved.episodes) : ""}">
        <p class="hint">${esc(t("settings.library.hint", { path: g.episodesDefault }))}</p>
        <p><button id="lib-save" type="button">${esc(t("settings.save"))}</button></p>`) : "")
     + (!fixed && g.saved.episodes ? prow("", "", `<button class="quiet" id="lib-default" type="button">${esc(t("settings.library.default", { path: g.episodesDefault }))}</button>`) : "");

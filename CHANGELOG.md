@@ -13,6 +13,7 @@ formats, commands and files.
 ### Fixed
 
 - Dropdown lists and other native controls were light, with light text, in dark mode: both pages now declare `color-scheme`, following the Appearance setting.
+- An episodes folder given on the command line was shown as "the command line" in English in Settings and in its error, whatever the language; it is worded from the catalogue now.
 
 ## [0.3.0] - 2026-12-15
 

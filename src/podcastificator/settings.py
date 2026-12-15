@@ -224,6 +224,9 @@ def get(key: str):
     return load()[key]
 
 
+COMMAND_LINE = "cli"   # what fixed a folder given as an argument; the pages and errors word it in the language in use
+
+
 def overridden(key: str) -> str | None:
     """The environment variable that sets key now, if one does."""
     var = ENV.get(key)
