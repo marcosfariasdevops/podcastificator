@@ -292,10 +292,23 @@ def _build(path: Path, d: dict) -> Format:
     )
 
 
+def safe_join(root: str | Path, name: str, suffix: str = "") -> Path:
+    """root/<name><suffix>, normalised. ValueError if the result is not strictly inside root, so a name taken from a
+    request or a file cannot reach a path outside it."""
+    base = os.path.join(os.path.realpath(root), "")
+    full = os.path.realpath(os.path.join(base, name + suffix))
+    if not full.startswith(base):
+        raise ValueError(f"{name!r} is not inside {root}")
+    return Path(full)
+
+
 def load_format(name_or_path: str | Path) -> Format:
     p = Path(name_or_path)
     if not p.suffix:
-        p = formats_dir() / f"{name_or_path}.yaml"
+        try:
+            p = safe_join(formats_dir(), str(name_or_path), ".yaml")
+        except ValueError:
+            raise FileNotFoundError(f"format {name_or_path!r} not found") from None
     if not p.exists():
         known = ", ".join(f.stem for f in formats_dir().glob("*.yaml"))
         raise FileNotFoundError(f"format {name_or_path!r} not found (known: {known})")
