@@ -28,7 +28,7 @@ def own_ai_settings(tmp_path, monkeypatch):
     """Tests read and write the AI provider settings in a fresh file, never ~/.config, and see no API key or
     provider from the environment: the default provider is the local one."""
     monkeypatch.setattr(aiprovider, "SETTINGS", tmp_path / "ai.yaml")
-    for var in ("PODCASTIFICATOR_AI", "PODCASTIFICATOR_AI_MODEL", "OPENAI_BASE_URL", *aiprovider.ENV_KEY.values()):
+    for var in ("PODCASTIFICATOR_OLLAMA", "PODCASTIFICATOR_LLM", "PODCASTIFICATOR_AI", "PODCASTIFICATOR_AI_MODEL", "OPENAI_BASE_URL", *aiprovider.ENV_KEY.values()):
         monkeypatch.delenv(var, raising=False)
 
 

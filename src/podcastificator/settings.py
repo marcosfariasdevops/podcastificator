@@ -25,8 +25,12 @@ OLD_MARKER = CONFIG / "local-ai"   # before settings.json: "yes" or "no"
 DEFAULTS: dict = {
     "episodes": None,     # the episodes folder; None: default_episodes()
     "local_ai": None,     # the first run's answer to "use the local AI?": "yes", "no", or None (not asked yet)
+    "ollama": None,       # the Ollama instance: None (the app's own), "system" (127.0.0.1:11434) or a http(s) URL
+    "ollama_model": None,  # the Ollama model the AI features ask; None: contentorder.MODEL
+    "ollama_pulled": None,  # the models this app pulled (the only ones Settings removes); None: none
 }
-ENV = {"episodes": "PODCASTIFICATOR_EPISODES"}
+ENV = {"episodes": "PODCASTIFICATOR_EPISODES", "ollama": "PODCASTIFICATOR_OLLAMA", "ollama_model": "PODCASTIFICATOR_LLM"}
+SYSTEM_OLLAMA = "http://127.0.0.1:11434"
 FOLDER_NAME = "Podcastificator"
 
 
@@ -47,7 +51,34 @@ def _answer(v) -> str | None:
     return v
 
 
-CHECKS = {"episodes": _folder, "local_ai": _answer}
+def _instance(v) -> str | None:
+    """None or "own": the app's own Ollama (stored as None); "system"; or a http(s) URL without a trailing slash."""
+    if v in (None, "", "own"):
+        return None
+    if v == "system":
+        return v
+    if not isinstance(v, str) or not re.fullmatch(r"https?://[^\s/]+(/[^\s]*)?", v.strip()):
+        raise ValueError(f"ollama: {v!r} is not own, system or a http(s) URL")
+    return v.strip().rstrip("/")
+
+
+def _model(v) -> str | None:
+    if v is None or v == "":
+        return None
+    if not isinstance(v, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/:@-]*", v.strip()):
+        raise ValueError(f"ollama_model: {v!r} is not a model name such as llama3.2:3b")
+    return v.strip()
+
+
+def _names(v) -> list[str] | None:
+    if v is None or v == []:
+        return None
+    if not isinstance(v, list) or not all(isinstance(n, str) and n for n in v):
+        raise ValueError("ollama_pulled: a list of model names")
+    return sorted(set(v))
+
+
+CHECKS = {"episodes": _folder, "local_ai": _answer, "ollama": _instance, "ollama_model": _model, "ollama_pulled": _names}
 
 
 def _read() -> dict:
