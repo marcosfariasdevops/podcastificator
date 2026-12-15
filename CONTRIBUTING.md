@@ -8,7 +8,7 @@ For anything beyond a small fix, open an issue first and say what you plan, so w
 
 ## Building and checking
 
-The host needs [uv](https://docs.astral.sh/uv/); it brings Python 3.12 and a static ffmpeg. Ollama is optional (the local AI features).
+The host needs [uv](https://docs.astral.sh/uv/); it brings Python 3.14 (the GNOME runtime's) and, through the dev group, a static ffmpeg. The window itself (`podcastificator app`) needs GTK 4, libadwaita and WebKitGTK 6.0, so check it in the Flatpak; `uv run podcastificator web` serves the same pages to a browser. Ollama is optional (the local AI features).
 
 ```sh
 uv sync                                    # the dependencies and a bundled ffmpeg

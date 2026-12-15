@@ -1,6 +1,6 @@
 # Flatpak
 
-`packaging/flatpak/` packages `podcastificator app` as `io.github.marcosfariasdevops.Podcastificator`, with Python, the dependencies and the
+podcastificator ships only as this Flatpak, for Linux. `packaging/flatpak/` packages `podcastificator app` as `io.github.marcosfariasdevops.Podcastificator`, with Python, the dependencies and the
 window in one install; ffmpeg is the runtime's. Each release attaches `podcastificator.flatpak`:
 
 ```bash
@@ -9,18 +9,15 @@ flatpak run io.github.marcosfariasdevops.Podcastificator                        
 flatpak run --command=podcastificator io.github.marcosfariasdevops.Podcastificator --help # the CLI
 ```
 
-It is not on Flathub yet. That needs screenshots in the metainfo, and a runtime with a
-future (see below).
+It is not on Flathub yet. That needs screenshots in the metainfo.
 
 ## What is inside
 
-- **Runtime:** org.gnome.Platform 51 (Python 3.14, PyGObject, GTK 3 and WebKit2GTK 4.1). pywebview's GTK backend
-  needs WebKit2GTK 4.1, and GNOME 51 is the last runtime that has it: gnome-build-meta's `master` (GNOME 52) keeps
-  only WebKitGTK 6 for GTK 4. Before 51 reaches end of life, either pywebview gets a GTK 4 backend or the Flatpak
-  moves to Qt (the KDE runtime with the PyQt base app).
+- **Runtime:** org.gnome.Platform 51, the newest branch (Python 3.14, PyGObject, GTK 4, libadwaita and
+  WebKitGTK 6.0, which the window uses). Move to each new GNOME branch when Flathub publishes it.
 - **Python packages:** `python-deps.json`, every package a pinned file with its sha256, since flatpak-builder
   builds offline. `scripts/flatpak_deps.py` writes it: uv resolves `pyproject.toml`'s dependencies plus plain
-  `pywebview` for Python 3.14 on x86_64, and each pin takes its best wheel from PyPI. static-ffmpeg is left out.
+  for Python 3.14 on x86_64, and each pin takes its best wheel from PyPI. static-ffmpeg is a dev dependency, so it is left out.
   Rerun it when the dependencies change:
   `uv run --with packaging python scripts/flatpak_deps.py`.
 - **ffmpeg:** the runtime's `/usr/bin/ffmpeg` and `ffprobe` (freedesktop-sdk's build, shared libraries, with
@@ -56,7 +53,7 @@ Ollama runs on the CPU: GPU access would need `--device=all`.
 ## Build
 
 Only in CI: `.github/workflows/flatpak.yml` builds the app in the `gnome-51` image from flathub-infra, installs
-it and checks that the CLI runs, the runtime's ffmpeg handles every input format, a clip transcribes and pywebview's
-imports work. It runs on pull requests
+it and checks that the CLI runs, the runtime's ffmpeg handles every input format, a clip transcribes and GTK 4,
+libadwaita and WebKitGTK 6.0 import. It runs on pull requests
 that touch the packaging, on demand (`gh workflow run flatpak.yml`), and from `release.yml` on a tag, which
 attaches the bundle to the GitHub release. The bundle is the `flatpak` artifact of the run.
