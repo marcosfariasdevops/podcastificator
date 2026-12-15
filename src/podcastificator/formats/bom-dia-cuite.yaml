@@ -40,7 +40,7 @@ edit:
   autocut_phrases:
     - 'vou (come[cç]ar|gravar|mandar|enviar)( (o|a|os|as))?( (primeiro|primeira|segundo|segunda|pr[oó]ximo|pr[oó]xima|[uú]ltimo|[uú]ltima))? ?(parte|[aá]udio|[aá]udios|grava[cç][aã]o|pergunta|resposta)?'
     - '(come[cç]ando|gravando|testando)( (o|a))?( (primeiro|segundo|[aá]udio|grava[cç][aã]o))?'
-    - '(?<=\? )pronto(?=\?)|^((oi|ol[aá]|al[oô]|ok|gente) ){0,2}t[aá] gravando(?=\?)'
+    - '(?<=\? )(?<!pronto\? )pronto(?=\?)|^((oi|ol[aá]|al[oô]|ok|gente) ){0,2}t[aá] gravando(?=\?)'
     - 'deixa eu (come[cç]ar|gravar|repetir|recome[cç]ar)( de novo)?'
     - '(vou|deixa eu) (repetir|recome[cç]ar)'
     - '(acabou|terminei|fim)( o| a)?( [aá]udio| grava[cç][aã]o)?'
