@@ -15,6 +15,7 @@ class Fake:
 
     def __init__(self, models):
         self.models, self.seen, self.chat_model = dict(models), [], None
+        self.on_pull = None   # called while /api/pull is being served, before it answers
         fake = self
 
         class H(BaseHTTPRequestHandler):
@@ -40,6 +41,8 @@ class Fake:
                 body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or "{}")
                 fake.seen.append(("POST", self.path, body))
                 if self.path == "/api/pull":
+                    if fake.on_pull:
+                        fake.on_pull()
                     if body["model"] == "nope:1b":
                         return self._send([{"status": "pulling manifest"}, {"error": "pull model manifest: file does not exist"}],
                                           stream=True)
@@ -160,6 +163,32 @@ def test_the_pulled_record_is_per_instance_so_another_instances_copy_is_never_re
         other.close()
 
 
+def test_a_pull_is_recorded_under_the_instance_it_started_on_even_if_the_choice_changes_meanwhile(ollama):
+    other = Fake({"phi4:14b": 1})   # the other instance already has the model
+    try:
+        settings.save({"ollama": ollama.url})
+        ollama.on_pull = lambda: settings.save({"ollama": other.url})    # the user switches during the pull
+        localai.pull_model("phi4:14b", lambda m: None)
+        assert settings.get("ollama_pulled") == {ollama.url: ["phi4:14b"]}
+        assert localai.pulled() == [] and [m["pulled"] for m in localai.models()] == [False]   # on other: not removable
+        with pytest.raises(ValueError, match="not pulled by podcastificator"):
+            localai.remove_model("phi4:14b")
+        assert not [r for r in other.seen if r[0] == "DELETE"]
+    finally:
+        other.close()
+
+
+def test_the_own_instance_is_keyed_by_its_models_folder_not_its_port(monkeypatch, tmp_path):
+    monkeypatch.setattr(localai, "_env", lambda: {"OLLAMA_MODELS": str(tmp_path / "a")})
+    a = localai.instance_key()
+    monkeypatch.setattr(localai, "_env", lambda: {"OLLAMA_MODELS": str(tmp_path / "b")})
+    assert a == f"own:{tmp_path / 'a'}" and localai.instance_key() == f"own:{tmp_path / 'b'}" != a
+    monkeypatch.setattr(contentorder, "OLLAMA", "http://127.0.0.1:5555")      # another port, same folder: same key
+    assert localai.instance_key() == f"own:{tmp_path / 'b'}"
+    settings.save({"ollama": "system"})
+    assert localai.instance_key() == "system"
+
+
 def test_the_pulled_record_cannot_be_set_through_the_settings_api():
     from podcastificator import webui
     with pytest.raises(ValueError, match="kept by the app"):
@@ -181,8 +210,13 @@ def test_setup_on_another_instance_installs_and_runs_nothing_and_only_pulls(olla
         assert ran == [] and "Installing Ollama..." not in log
         assert [r[1] for r in fake.seen if r[0] == "POST"] == ["/api/pull"]
         assert fake.seen[-1][2]["model"] == contentorder.model()
+        monkeypatch.setattr(localai, "FLATPAK", False)               # outside the Flatpak start() warns about sudo...
         monkeypatch.setattr(localai, "install", lambda log: None)
-        assert not any("sudo" in m for m in localai.start()["log"])
+        assert not any("sudo" in m for m in localai.start()["log"])   # ...but not for an instance of someone else
+        while localai.JOB["running"]:
+            time.sleep(0.01)
+        settings.save({"ollama": None})
+        assert any("sudo" in m for m in localai.start()["log"])         # the app's own: it may install, so it warns
     finally:
         fake.close()
 

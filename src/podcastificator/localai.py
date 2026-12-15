@@ -98,12 +98,14 @@ def _free_port() -> int:
 
 
 def serve(log=print) -> None:
-    global PROC
+    global PROC, OWN_FOLDER
     if not os.environ.get("PODCASTIFICATOR_OLLAMA"):
         # shortcut: the port is free when picked but could be taken before ollama binds it; serve then fails once
         contentorder.OLLAMA = f"http://127.0.0.1:{_free_port()}"
     log("Starting ollama serve...")
-    PROC = subprocess.Popen([binary() or "ollama", "serve"], env=_env(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    env = _env()
+    OWN_FOLDER = env.get("OLLAMA_MODELS") or str(Path.home() / ".ollama/models")
+    PROC = subprocess.Popen([binary() or "ollama", "serve"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                             start_new_session=True)   # own session: Ctrl+C reaches podcastificator, which then stops it
     for _ in range(30):
         time.sleep(1)
@@ -280,20 +282,31 @@ def test() -> dict:
         return {"ok": False, "url": url, "error": f"cannot reach Ollama at {url} ({e.__class__.__name__})"}
 
 
+OWN_FOLDER: str | None = None   # the models folder our running `ollama serve` was started on
+
+
+def own_folder() -> str:
+    """The models folder the app's own Ollama serves from: the running one's, else the one _env() would start it on."""
+    if OWN_FOLDER and PROC is not None and PROC.poll() is None:
+        return OWN_FOLDER
+    return _env().get("OLLAMA_MODELS") or str(Path.home() / ".ollama/models")
+
+
 def instance_key() -> str:
-    """How the instance in use is named in settings.ollama_pulled: own, system or its URL (not the own one's port,
-    which changes on every start)."""
-    return settings.get("ollama") or "own"
+    """How the instance in use is named in settings.ollama_pulled: "system", its URL, or for the app's own
+    "own:<models folder>" (not its port, which changes on every start; the folder, because two own instances on one
+    folder share their models, and one on another folder does not)."""
+    return settings.get("ollama") or f"own:{own_folder()}"
 
 
-def pulled() -> list[str]:
-    """The models (name:tag) this app pulled into the instance in use."""
-    return (settings.get("ollama_pulled") or {}).get(instance_key(), [])
+def pulled(key: str | None = None) -> list[str]:
+    """The models (name:tag) this app pulled into an instance (default: the one in use)."""
+    return (settings.get("ollama_pulled") or {}).get(key or instance_key(), [])
 
 
-def _record(names: list[str]) -> None:
+def _record(key: str, names: list[str]) -> None:
     allp = dict(settings.get("ollama_pulled") or {})
-    allp[instance_key()] = names
+    allp[key] = names
     settings.save({"ollama_pulled": allp})
 
 
@@ -320,7 +333,7 @@ def pull_model(name: str, log=print) -> None:
     there before is remembered as pulled by the app. RuntimeError on a refusal or a broken stream."""
     if not MODEL_NAME.fullmatch(name):
         raise ValueError(f"{name!r} is not a model name such as llama3.2:3b")
-    url = contentorder.ollama_url()
+    url, key = contentorder.ollama_url(), instance_key()   # both now: the choice may change while a pull runs
     if url is None:
         raise RuntimeError(NOT_RUNNING)
     before = {settings.tag(m["name"]) for m in models()}
@@ -346,16 +359,16 @@ def pull_model(name: str, log=print) -> None:
                     log(msg["status"])
     except (OSError, ValueError) as e:
         raise RuntimeError(f"pull of {name} failed ({e.__class__.__name__}: {e})") from e
-    if settings.tag(name) not in before and settings.tag(name) not in pulled():
-        _record([*pulled(), settings.tag(name)])
+    if settings.tag(name) not in before and settings.tag(name) not in pulled(key):
+        _record(key, [*pulled(key), settings.tag(name)])
     log(f"{name} is ready.")
 
 
 def remove_model(name: str) -> None:
     """Remove a model this app pulled into the instance in use (never one the user had before, nor one pulled into
     another instance). ValueError for any other, or the one in use."""
-    name = settings.tag(name)
-    if name not in pulled():
+    name, key = settings.tag(name), instance_key()
+    if name not in pulled(key):
         raise ValueError(f"{name} was not pulled by podcastificator into this instance; remove it with ollama rm")
     if name == settings.tag(contentorder.model()):
         raise ValueError(f"{name} is the model in use; choose another first")
@@ -369,7 +382,7 @@ def remove_model(name: str) -> None:
             raise RuntimeError(f"ollama refused to remove {name} ({e.code})") from e
     except (OSError, ValueError) as e:
         raise RuntimeError(f"cannot reach Ollama ({e.__class__.__name__})") from e
-    _record([n for n in pulled() if n != name])
+    _record(key, [n for n in pulled(key) if n != name])
 
 
 def start_pull(name: str) -> dict:
