@@ -38,7 +38,7 @@ def episodes_root(root: Path | None) -> tuple[Path, str | None]:
     chosen in Settings, else ./episodes in a checkout, else Music/Podcastificator."""
     from . import settings
 
-    fixed = "the command line" if root else settings.overridden("episodes")
+    fixed = settings.COMMAND_LINE if root else settings.overridden("episodes")
     chosen = root or settings.episodes()
     try:
         chosen.mkdir(parents=True, exist_ok=True)

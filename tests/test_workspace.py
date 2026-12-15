@@ -189,9 +189,12 @@ def test_settings_api_moves_the_episodes_folder(web, monkeypatch):
     assert code == 200 and g["episodes"] == str(tmp / "music" / "Podcastificator")
     assert put({"nope": 1})[0] == 400 and put({"episodes": "relative"})[0] == 400
     assert call("/api/settings", {"episodes": "/x"})[0] == 405   # POST is not how settings change
-    ws.fixed = "the command line"
+    ws.fixed = settings.COMMAND_LINE   # worded from the catalogue, not shown as the marker
     code, err = put({"episodes": str(tmp / "other")})
-    assert code == 400 and "the command line" in err["error"] and not (tmp / "other").exists()
+    assert code == 400 and "command line" in err["error"] and "cli" not in err["error"] and not (tmp / "other").exists()
+    ws.fixed = "PODCASTIFICATOR_EPISODES"   # an environment variable is named as it is
+    code, err = put({"episodes": str(tmp / "other")})
+    assert code == 400 and "PODCASTIFICATOR_EPISODES" in err["error"] and not (tmp / "other").exists()
 
 
 def test_the_transcription_settings_api_saves_the_defaults_and_removes_a_model(web):

@@ -610,7 +610,7 @@ class Workspace:
     shares the project's lock, so a job started from either page waits for the other."""
 
     def __init__(self, root: Path, transcriber=None, fixed: str | None = None):
-        """fixed: what set root when Settings may not change it (the command line, an environment variable)."""
+        """fixed: what set root when Settings may not change it: settings.COMMAND_LINE or an environment variable."""
         self.root, self.transcriber, self.fixed = root, transcriber, fixed
         self._editors: dict[str, Editor] = {}
         self._jobs: dict[str, Job] = {}
@@ -619,6 +619,8 @@ class Workspace:
     def move(self, root: Path) -> None:
         """Show the projects in another folder (created if missing); the old folder is left as it is.
         Raises ValueError when root is fixed or cannot be used, Busy while a job runs."""
+        if self.fixed == settings.COMMAND_LINE:
+            raise i18n.Invalid("err.folder_fixed_cli")
         if self.fixed:
             raise i18n.Invalid("err.folder_fixed", fixed=self.fixed)
         if busy := [n for n, lock in self._locks.items() if lock.locked()]:
