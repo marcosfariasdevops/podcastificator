@@ -22,7 +22,7 @@ from bisect import bisect_left
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from . import editdoc
+from . import editdoc, i18n
 from .config import EditSettings
 from .transcribe import Word
 
@@ -128,16 +128,16 @@ def fit(cut: CutList, max_duration: float | None, max_speedup: float = 1.0, targ
             pieces[k] = replace(pieces[k], speed=1.0 if s < 1.005 else min(max_speedup, math.ceil(s * 1000) / 1000))
         fast = sorted((p for p in pieces if p.speed > 1), key=lambda p: -p.speed)
         if fast:
-            notes.append("sped up to fit max duration, slowest first: "
-                         + ", ".join(f"{p.source.stem} ×{p.speed:.2f}" for p in fast))
+            notes.append(i18n.Note("note.sped_up", list=", ".join(f"{p.source.stem} ×{p.speed:.2f}" for p in fast)))
     d = CutList(tuple(pieces), cut.gap, ()).duration
     if d > goal + 0.05:
-        even = f" even at ×{max_speedup:g}" if max_speedup > 1 and speech else ""
+        even = {"speedup": f"{max_speedup:g}"} if max_speedup > 1 and speech else None
         if target:
-            notes.append(f"OVER target {editdoc.mmss(target)} by {d - target:.0f}s{even}")
+            notes.append(i18n.Note("note.over_target_even" if even else "note.over_target", target=editdoc.mmss(target),
+                                   secs=f"{d - target:.0f}", **(even or {})))
         else:
-            notes.append(f"OVER max duration by {d - max_duration:.0f}s{even} "
-                         f"({d / 60:.1f} min > {max_duration / 60:.0f} min)")
+            notes.append(i18n.Note("note.over_max_even" if even else "note.over_max", secs=f"{d - max_duration:.0f}",
+                                   min=f"{d / 60:.1f}", max=f"{max_duration / 60:.0f}", **(even or {})))
     return CutList(tuple(pieces), cut.gap, tuple(notes))
 
 

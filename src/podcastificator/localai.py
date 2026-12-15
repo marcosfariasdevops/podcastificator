@@ -7,6 +7,7 @@ In the Flatpak, Ollama is the official release, downloaded into the app's data f
 from __future__ import annotations
 
 import atexit
+import contextvars
 import json
 import os
 import platform
@@ -22,7 +23,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from . import aiprovider, contentorder, settings
+from . import aiprovider, contentorder, i18n, settings
 
 FLATPAK = bool(os.environ.get("FLATPAK_ID"))
 # Where fetch() puts Ollama: the Flatpak's own data folder (~/.var/app/<id>/data/ollama).
@@ -34,19 +35,21 @@ def first_run(confirm, log=print, run=subprocess.run) -> None:
     """Ask on an interactive first run; on yes install Ollama, start it and pull the model."""
     if not settings.ai_enabled() or settings.get("local_ai") or not sys.stdin.isatty():
         return
-    if not confirm(f"Use the local AI features? This installs Ollama and the {contentorder.model()} model (~2 GB)."):
+    if not confirm(i18n.t("log.confirm_setup", model=contentorder.model())):
         _save("no")
-        log("Skipped. Turn it on later in Settings (podcastificator web).")
+        log(i18n.t("log.skipped"))
         return
     try:
         install(log, run)
     except (OSError, subprocess.CalledProcessError, RuntimeError) as e:
-        log(f"Local AI setup failed ({e}); you will be asked again next run.")
+        log(i18n.t("log.setup_failed", detail=i18n.message(e)))
         return
     _save("yes")
-    log(f"Local AI ready: {contentorder.model()} via Ollama.")
+    log(i18n.t("log.ai_ready", model=contentorder.model()))
 
 
+# What contentorder.ollama_unavailable() and ensure() return, in English: the code compares with it, and the page gets
+# it worded in its language (aiprovider.reason_text) when status() serves it.
 NOT_RUNNING = "ollama not running (ollama serve)"
 
 
@@ -98,10 +101,10 @@ def _folder(env: dict) -> str:
 
 def _env() -> dict:
     """The environment of an `ollama` command for our own instance: always pointed at it (contentorder.OLLAMA), so
-    the CLI never falls back to its default, 127.0.0.1:11434, the system's. RuntimeError(NOT_RUNNING) when ours has not
+    the CLI never falls back to its default, 127.0.0.1:11434, the system's. Failed(err.not_running) when ours has not
     been started: ensure_own() first."""
     if not contentorder.OLLAMA:
-        raise RuntimeError(NOT_RUNNING)
+        raise i18n.Failed("err.not_running")
     return {**os.environ, **_models_env(), "OLLAMA_HOST": contentorder.OLLAMA.split("://")[-1]}
 
 
@@ -129,7 +132,7 @@ def _serve(log) -> None:
     if not os.environ.get("PODCASTIFICATOR_OLLAMA"):
         # shortcut: the port is free when picked but could be taken before ollama binds it; serve then fails once
         contentorder.OLLAMA = f"http://127.0.0.1:{_free_port()}"
-    log("Starting ollama serve...")
+    log(i18n.t("log.starting_serve"))
     env = _env()
     OWN_FOLDER = _folder(env)
     PROC = subprocess.Popen([binary() or "ollama", "serve"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -137,30 +140,30 @@ def _serve(log) -> None:
     for _ in range(30):
         time.sleep(1)
         if PROC.poll() is not None:
-            raise RuntimeError(f"ollama serve exited with {PROC.returncode}")
+            raise i18n.Failed("err.serve_exited", code=PROC.returncode)
         if contentorder.ollama_unavailable() != NOT_RUNNING:   # answering: the model may still be missing
             return
     stop()
-    raise RuntimeError("ollama serve did not start")
+    raise i18n.Failed("err.serve_not_started")
 
 
-OFF = "the AI is off in Settings"
+OFF = "the AI is off in Settings"   # English, like NOT_RUNNING
 
 
 def _require_on() -> None:
     """The setup, a pull and a removal start the app's own ollama serve, which the whole-AI switch keeps stopped."""
     if not settings.ai_enabled():
-        raise ValueError(f"{OFF}: turn it on first")
+        raise i18n.Invalid("err.ai_off_turn_on")
 
 
 def ensure_own(log=print) -> None:
     """The rule for anything aimed at the app's own Ollama (an `ollama` command, a pull or a removal): start it first,
     or fail with NOT_RUNNING when it is not installed. Another instance (the system's, a URL) is left alone."""
     if not settings.ai_enabled() and contentorder.own_instance():
-        raise RuntimeError(OFF)
+        raise i18n.Failed("err.ai_off")
     if contentorder.own_instance() and contentorder.ollama_unavailable() == NOT_RUNNING:
         if not binary():
-            raise RuntimeError(NOT_RUNNING)
+            raise i18n.Failed("err.not_running")
         serve(log)
 
 
@@ -208,7 +211,7 @@ class _Progress:
         self.done += len(chunk)
         if self.total and (pct := self.done * 100 // self.total // 10 * 10) > self.shown:
             self.shown = pct
-            self.log(f"Downloading Ollama... {pct}%")
+            self.log(i18n.t("log.downloading_pct", pct=pct))
         return chunk
 
 
@@ -218,14 +221,14 @@ def fetch(log=print, url: str | None = None, unzstd=_unzstd) -> Path:
     url = url or RELEASE.format(arch=arch)
     tmp = OWN.with_name(OWN.name + ".part")
     shutil.rmtree(tmp, ignore_errors=True)
-    log(f"Downloading Ollama from {url}")
+    log(i18n.t("log.downloading_from", url=url))
     with urllib.request.urlopen(url) as r:
         stream = unzstd(_Progress(r, int(r.headers.get("Content-Length") or 0), log))
         with tarfile.open(fileobj=stream, mode="r|") as tar:
             tar.extractall(tmp, filter="data")
     if not (tmp / "bin/ollama").is_file():
         shutil.rmtree(tmp, ignore_errors=True)
-        raise RuntimeError(f"no bin/ollama in {url}")
+        raise i18n.Failed("err.no_ollama_bin", url=url)
     (tmp / "bin/ollama").chmod(0o755)
     if (OWN / "models").is_dir():   # keep the models already pulled
         (OWN / "models").rename(tmp / "models")
@@ -238,12 +241,12 @@ def install(log=print, run=subprocess.run) -> None:
     if not contentorder.own_instance():   # someone else's Ollama: nothing to install or start, only the model to pull
         reason = contentorder.ollama_unavailable()
         if reason and reason.startswith("ollama not reachable"):
-            raise RuntimeError(reason)
+            raise i18n.Failed("err.detail", detail=aiprovider.reason_text(reason))
         if reason:
             pull_model(contentorder.model(), log)
         return
     if not binary():
-        log("Installing Ollama...")
+        log(i18n.t("log.installing"))
         if FLATPAK:
             fetch(log)
         elif shutil.which("dnf"):
@@ -252,12 +255,18 @@ def install(log=print, run=subprocess.run) -> None:
             run(["sh", "-c", "curl -fsSL https://ollama.com/install.sh | sh"], check=True)
     ensure_own(log)   # the Ollama just installed, or already there, answers before the model is pulled
     if contentorder.ollama_unavailable():
-        log(f"Downloading {contentorder.model()}...")
+        log(i18n.t("log.downloading_model", model=contentorder.model()))
         run([binary() or "ollama", "pull", contentorder.model()], check=True, env=_env())
 
 
 def _save(answer: str) -> None:
     settings.save({"local_ai": answer})
+
+
+def _thread(run) -> None:
+    """Run `run` in a daemon thread that keeps the language of the request which started it (its log and error are
+    worded in it)."""
+    threading.Thread(target=contextvars.copy_context().run, args=(run,), daemon=True).start()
 
 
 JOB: dict = {"running": False, "log": [], "error": ""}   # the one web-started setup
@@ -269,7 +278,7 @@ def status() -> dict:
     return {"model": contentorder.model_label(), "ollamaModel": contentorder.model(), "answer": settings.get("local_ai"),
             "aiOn": settings.ai_enabled(), "instance": settings.get("ollama") or "own", "url": contentorder.ollama_url(),
             "instanceEnv": settings.overridden("ollama"), "modelEnv": settings.overridden("ollama_model"),
-            "note": size_note(contentorder.model()), "ready": reason is None, "reason": reason, **JOB,
+            "note": size_note(contentorder.model()), "ready": reason is None, "reason": aiprovider.reason_text(reason), **JOB,
             "log": list(JOB["log"])}
 
 
@@ -277,21 +286,21 @@ def start() -> dict:
     """Run the setup in a thread; a second call while it runs does nothing. ValueError while the AI is off."""
     _require_on()
     if not JOB["running"]:
-        first = [] if FLATPAK or not contentorder.own_instance() else ["sudo may ask for your password in the terminal running podcastificator web."]
+        first = [] if FLATPAK or not contentorder.own_instance() else [i18n.t("log.sudo")]
         JOB.update(running=True, log=first, error="")
 
         def run():
             try:
                 install(JOB["log"].append)
                 _save("yes")
-                JOB["log"].append("Done.")
+                JOB["log"].append(i18n.t("log.done"))
             except (OSError, subprocess.CalledProcessError, RuntimeError) as e:
-                JOB["error"] = str(e)
+                JOB["error"] = i18n.message(e)   # worded now, in the language of the request that started it
             finally:
                 JOB["running"] = False
 
         started = status()   # snapshot first: a fast install would otherwise report running=False
-        threading.Thread(target=run, daemon=True).start()
+        _thread(run)
         return started
     return status()
 
@@ -305,10 +314,10 @@ def size_note(name: str) -> str | None:
         return None
     b = float(m[1])
     if b <= 4:
-        return f"{name} is small: fast, but it misses more retakes and orders worse than a larger model."
+        return i18n.t("note.small", name=name)
     if b <= 9:
-        return f"{name} is a good balance: better answers than a 3B model, slower on a CPU."
-    return f"{name} is large: the best answers, but slow and memory-hungry on a CPU; an AI job can take many minutes."
+        return i18n.t("note.balanced", name=name)
+    return i18n.t("note.large", name=name)
 
 
 def _json(url: str, path: str, body: dict | None = None, method: str | None = None, timeout: float = 5):
@@ -324,11 +333,11 @@ def test() -> dict:
     checked when it was saved. Never raises for an unreachable server: {"ok": False, "error": ...}."""
     url = contentorder.ollama_url()
     if url is None:
-        return {"ok": False, "url": None, "error": "the app's own Ollama starts with the next AI job; there is nothing to reach yet"}
+        return {"ok": False, "url": None, "error": i18n.t("status.test_own")}
     try:
         return {"ok": True, "url": url, "version": str(_json(url, "/api/version").get("version", "?"))}
     except (OSError, ValueError) as e:
-        return {"ok": False, "url": url, "error": f"cannot reach Ollama at {url} ({e.__class__.__name__})"}
+        return {"ok": False, "url": url, "error": i18n.t("err.cannot_reach", url=url, kind=e.__class__.__name__)}
 
 
 OWN_FOLDER: str | None = None   # the models folder our running `ollama serve` was started on
@@ -365,11 +374,11 @@ def models() -> list[dict]:
     may remove it). RuntimeError when the instance cannot be reached."""
     url = contentorder.ollama_url()
     if url is None:
-        raise RuntimeError(NOT_RUNNING)
+        raise i18n.Failed("err.not_running")
     try:
         tags = _json(url, "/api/tags").get("models", [])
     except (OSError, ValueError) as e:
-        raise RuntimeError(f"cannot reach Ollama at {url} ({e.__class__.__name__})") from e
+        raise i18n.Failed("err.cannot_reach", url=url, kind=e.__class__.__name__) from e
     mine = set(pulled())
     return sorted(({"name": m["name"], "size": m.get("size", 0), "pulled": settings.tag(m["name"]) in mine} for m in tags),
                   key=lambda m: m["name"])
@@ -382,14 +391,14 @@ def pull_model(name: str, log=print) -> None:
     """Pull a model into the instance in use, streaming /api/pull into log (every 10% of a layer). A model that was not
     there before is remembered as pulled by the app. RuntimeError on a refusal or a broken stream."""
     if not MODEL_NAME.fullmatch(name):
-        raise ValueError(f"{name!r} is not a model name such as llama3.2:3b")
+        raise i18n.Invalid("err.model_name", value=repr(name))
     ensure_own(log)
     url = contentorder.ollama_url()
     if url is None:
-        raise RuntimeError(NOT_RUNNING)
+        raise i18n.Failed("err.not_running")
     key = instance_key()   # with the url, now: the choice may change while a pull runs
     before = {settings.tag(m["name"]) for m in models()}
-    log(f"Pulling {name} from {url}...")
+    log(i18n.t("log.pulling", name=name, url=url))
     req = urllib.request.Request(url + "/api/pull", json.dumps({"model": name, "stream": True}).encode(),
                                  {"Content-Type": "application/json"})
     shown: dict[str, int] = {}
@@ -400,7 +409,7 @@ def pull_model(name: str, log=print) -> None:
                     continue
                 msg = json.loads(line)
                 if msg.get("error"):
-                    raise RuntimeError(f"ollama: {msg['error']}")
+                    raise i18n.Failed("err.ollama_error", detail=msg["error"])
                 digest, total = msg.get("digest", ""), msg.get("total") or 0
                 if total and "completed" in msg:
                     pct = msg["completed"] * 100 // total // 10 * 10
@@ -410,10 +419,10 @@ def pull_model(name: str, log=print) -> None:
                 elif msg.get("status") and digest not in shown:
                     log(msg["status"])
     except (OSError, ValueError) as e:
-        raise RuntimeError(f"pull of {name} failed ({e.__class__.__name__}: {e})") from e
+        raise i18n.Failed("err.pull_failed", name=name, kind=e.__class__.__name__, detail=i18n.message(e)) from e
     if settings.tag(name) not in before and settings.tag(name) not in pulled(key):
         _record(key, [*pulled(key), settings.tag(name)])
-    log(f"{name} is ready.")
+    log(i18n.t("log.model_ready", name=name))
 
 
 def remove_model(name: str) -> None:
@@ -422,20 +431,20 @@ def remove_model(name: str) -> None:
     _require_on()
     name, key = settings.tag(name), instance_key()
     if name not in pulled(key):
-        raise ValueError(f"{name} was not pulled by podcastificator into this instance; remove it with ollama rm")
+        raise i18n.Invalid("err.not_pulled_here", name=name)
     if name == settings.tag(contentorder.model()):
-        raise ValueError(f"{name} is the model in use; choose another first")
+        raise i18n.Invalid("err.model_in_use", name=name)
     ensure_own()
     url = contentorder.ollama_url()
     if url is None:
-        raise RuntimeError(NOT_RUNNING)
+        raise i18n.Failed("err.not_running")
     try:
         _json(url, "/api/delete", {"model": name}, method="DELETE")
     except urllib.error.HTTPError as e:
         if e.code != 404:   # already gone
-            raise RuntimeError(f"ollama refused to remove {name} ({e.code})") from e
+            raise i18n.Failed("err.remove_refused", name=name, code=e.code) from e
     except (OSError, ValueError) as e:
-        raise RuntimeError(f"cannot reach Ollama ({e.__class__.__name__})") from e
+        raise i18n.Failed("err.cannot_reach_plain", kind=e.__class__.__name__) from e
     _record(key, [n for n in pulled(key) if n != name])
 
 
@@ -444,7 +453,7 @@ def start_pull(name: str) -> dict:
     Starts the app's own Ollama first when that is the instance and it is installed."""
     _require_on()
     if not MODEL_NAME.fullmatch(name):
-        raise ValueError(f"{name!r} is not a model name such as llama3.2:3b")
+        raise i18n.Invalid("err.model_name", value=repr(name))
     if JOB["running"]:
         return status()
     JOB.update(running=True, log=[], error="")
@@ -453,10 +462,10 @@ def start_pull(name: str) -> dict:
         try:
             pull_model(name, JOB["log"].append)
         except (OSError, RuntimeError, ValueError) as e:
-            JOB["error"] = str(e)
+            JOB["error"] = i18n.message(e)
         finally:
             JOB["running"] = False
 
     started = status()
-    threading.Thread(target=run, daemon=True).start()
+    _thread(run)
     return started

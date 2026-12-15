@@ -66,7 +66,7 @@ def test_ready_after_a_question_that_only_ends_in_ready_is_still_cut(tmp_path):
     f = fmt(tmp_path, "language: en\n")
     assert autocut.suggest(words("did it start already? ready? then lets go"), list(f.edit.autocut_phrases), 8)
     f = fmt(tmp_path, "language: pt\n")
-    assert autocut.suggest(words("vamos ver se ta empronto? pronto? entao vamos"), list(f.edit.autocut_phrases), 8)
+    assert autocut.suggest(words("eu apronto? pronto? entao vamos"), list(f.edit.autocut_phrases), 8)
 
 
 def test_ready_after_another_question_is_cut(tmp_path):

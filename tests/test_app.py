@@ -35,7 +35,7 @@ def test_only_the_app_files_are_served_under_app(web):
 def test_system_leaves_the_scheme_to_the_css_and_sets_both_theme_colors(web):
     call, _, _ = web
     _, page = call("/")
-    assert b"<html lang=\"pt-BR\">" in page and b"data-theme" not in page.split(b"<style>")[0]
+    assert b'<html lang="en">' in page and b"data-theme" not in page.split(b"<style>")[0]
     assert b'content="#eef1ea" media="(prefers-color-scheme: light)"' in page
     assert b'content="#151a1b" media="(prefers-color-scheme: dark)"' in page
 
@@ -46,7 +46,7 @@ def test_light_or_dark_is_in_the_page_before_its_first_paint(web, choice, color,
     settings.save({"appearance": choice})
     _, page = call("/")   # no script has run: the server wrote it
     head = page.split(b"<style>")[0]
-    assert f'<html lang="pt-BR" data-theme="{choice}">'.encode() in head
+    assert f'<html lang="en" data-theme="{choice}">'.encode() in head
     assert b'<meta name="theme-color" content="' + color + b'">' in head and other not in head
     settings.save({"appearance": "system"})
     assert b"data-theme" not in call("/")[1].split(b"<style>")[0]   # applies without a restart
@@ -54,7 +54,7 @@ def test_light_or_dark_is_in_the_page_before_its_first_paint(web, choice, color,
 
 def test_the_editor_page_is_themed_too():
     page = webui.themed(webui.PAGE.read_bytes(), "dark")
-    assert b'<html lang="pt-BR" data-theme="dark">' in page and b'name="theme-color" content="#151a1b"' in page
+    assert b'<html lang="en" data-theme="dark">' in page and b'name="theme-color" content="#151a1b"' in page
 
 
 def test_the_theme_follows_the_setting_over_the_api(web):

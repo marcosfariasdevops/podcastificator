@@ -5,6 +5,7 @@
   <project_license>GPL-3.0-or-later</project_license>
   <name>Podcastificator</name>
   <summary>Raw clips in, edited podcast out</summary>
+  <summary xml:lang="pt_BR">Entram os clipes brutos, sai o podcast editado</summary>
   <developer id="io.github.marcosfariasdevops">
     <name>Marcos Farias</name>
   </developer>
@@ -13,11 +14,19 @@
       Podcastificator turns the raw audio clips of an episode into a finished podcast. It cleans up the audio,
       transcribes it with Whisper, suggests cuts, and lets you edit the episode by striking words in its transcript.
     </p>
+    <p xml:lang="pt_BR">
+      O Podcastificator transforma os clipes de áudio brutos de um episódio em um podcast pronto. Ele limpa o áudio,
+      transcreve com o Whisper, sugere cortes e permite editar o episódio riscando palavras na transcrição.
+    </p>
     <ul>
       <li>Create a project per episode and add its clips</li>
+      <li xml:lang="pt_BR">Crie um projeto por episódio e adicione os clipes dele</li>
       <li>Cut by text: strike words, drop or reorder clips, and listen as edited</li>
+      <li xml:lang="pt_BR">Corte pelo texto: risque palavras, descarte ou reordene clipes e ouça como ficou</li>
       <li>Export to MP3, M4A or WAV at the show's loudness, with a quality score</li>
+      <li xml:lang="pt_BR">Exporte em MP3, M4A ou WAV no loudness do programa, com uma nota de qualidade</li>
       <li>Optional local AI with Ollama: retakes, names and episode text, all on your computer</li>
+      <li xml:lang="pt_BR">IA local opcional com o Ollama: repetições, nomes e texto do episódio, tudo no seu computador</li>
     </ul>
   </description>
   <launchable type="desktop-id">io.github.marcosfariasdevops.Podcastificator.desktop</launchable>

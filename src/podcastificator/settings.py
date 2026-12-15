@@ -22,7 +22,7 @@ import re
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from . import whispermodels
+from . import i18n, whispermodels
 
 CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "podcastificator"
 FILE = CONFIG / "settings.json"
@@ -39,6 +39,7 @@ DEFAULTS: dict = {
     "ai_on": True,          # the AI features as a whole; off also stops the app's own ollama serve
     "ai_features": None,    # {feature: False} for each AI feature switched off (AI_FEATURES); None: all on
     "whisper_model": None,  # the Whisper model the New project form starts from; None: small
+    "language_ui": None,    # the interface language: "system" (None), "en" or "pt-BR" (i18n)
     "language": None,       # the spoken language (Whisper code) the New project form starts from, or "auto"; None: pt
 }
 ENV = {"episodes": "PODCASTIFICATOR_EPISODES", "ollama": "PODCASTIFICATOR_OLLAMA", "ollama_model": "PODCASTIFICATOR_LLM"}
@@ -51,16 +52,16 @@ def _folder(v) -> str | None:
     if v is None:
         return None
     if not isinstance(v, str) or not v.strip():
-        raise ValueError("episodes: a folder path, or null for the default")
+        raise i18n.Invalid("err.episodes_path")
     p = Path(v.strip()).expanduser()
     if not p.is_absolute():
-        raise ValueError(f"episodes: {v!r} is not an absolute path")
+        raise i18n.Invalid("err.episodes_abs", value=repr(v))
     return str(p)
 
 
 def _answer(v) -> str | None:
     if v not in (None, "yes", "no"):
-        raise ValueError(f"local_ai: {v!r} is not yes, no or null")
+        raise i18n.Invalid("err.local_ai", value=repr(v))
     return v
 
 
@@ -70,7 +71,7 @@ def _instance(v) -> str | None:
         return None
     if v == "system":
         return v
-    bad = ValueError(f"ollama: {v!r} is not own, system or an http(s) URL of the form http://host:11434")
+    bad = i18n.Invalid("err.ollama", value=repr(v))
     if not isinstance(v, str) or re.search(r"\s", v.strip()):
         raise bad
     try:
@@ -88,7 +89,7 @@ def _ollama_model(v) -> str | None:
     if v is None or v == "":
         return None
     if not isinstance(v, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/:@-]*", v.strip()):
-        raise ValueError(f"ollama_model: {v!r} is not a model name such as llama3.2:3b")
+        raise i18n.Invalid("err.ollama_model", value=repr(v))
     return v.strip()
 
 
@@ -103,14 +104,14 @@ def _pulled(v) -> dict | None:
         return None
     if not isinstance(v, dict) or not all(isinstance(k, str) and k and isinstance(n, list)
                                           and all(isinstance(x, str) and x for x in n) for k, n in v.items()):
-        raise ValueError("ollama_pulled: an object of instance to a list of model names")
+        raise i18n.Invalid("err.ollama_pulled")
     out = {k: sorted({tag(x) for x in n}) for k, n in v.items() if n}
     return out or None
 
 
 def _model(v) -> str | None:
     if v is not None and v not in whispermodels.MODELS:
-        raise ValueError(f"whisper_model: {v!r} is not one of {', '.join(whispermodels.MODELS)} or null")
+        raise i18n.Invalid("err.whisper_model", value=repr(v), choices=", ".join(whispermodels.MODELS))
     return v
 
 
@@ -119,14 +120,14 @@ def _language(v) -> str | None:
     if v is None:
         return None
     if not isinstance(v, str) or v.strip().lower() not in whispermodels.LANGUAGES | {whispermodels.AUTO}:
-        raise ValueError(f"language: {v!r} is not a language code (pt, en, es...), auto or null")
+        raise i18n.Invalid("err.language", value=repr(v))
     return v.strip().lower()
 
 
 def _flag(key: str):
     def check(v) -> bool | None:
         if v is not None and not isinstance(v, bool):
-            raise ValueError(f"{key}: {v!r} is not true or false")
+            raise i18n.Invalid("err.flag", setting=key, value=repr(v))
         return v
     return check
 
@@ -140,9 +141,9 @@ def _features(v) -> dict | None:
     if v is None:
         return None
     if not isinstance(v, dict) or not all(isinstance(x, bool) for x in v.values()):
-        raise ValueError("ai_features: an object of feature to true or false")
+        raise i18n.Invalid("err.ai_features_obj")
     if unknown := sorted(set(v) - set(AI_FEATURES)):
-        raise ValueError(f"ai_features: unknown feature {unknown[0]!r}: one of {', '.join(AI_FEATURES)}")
+        raise i18n.Invalid("err.ai_features_unknown", value=repr(unknown[0]), choices=", ".join(AI_FEATURES))
     return {k: False for k in AI_FEATURES if v.get(k) is False} or None
 
 
@@ -151,11 +152,17 @@ APPEARANCES = ("system", "light", "dark")
 
 def _appearance(v) -> str | None:
     if v not in (None, *APPEARANCES):
-        raise ValueError(f"appearance: {v!r} is not one of {', '.join(APPEARANCES)}")
+        raise i18n.Invalid("err.appearance", value=repr(v), choices=", ".join(APPEARANCES))
     return None if v == "system" else v   # system is the default, so it is not stored
 
 
-CHECKS = {"episodes": _folder, "local_ai": _answer, "appearance": _appearance, "notifications": _flag("notifications"),
+def _ui_language(v) -> str | None:
+    if v not in (None, *i18n.CHOICES):
+        raise i18n.Invalid("err.language_ui", value=repr(v), choices=", ".join(i18n.CHOICES))
+    return None if v == "system" else v   # system is the default, so it is not stored
+
+
+CHECKS = {"episodes": _folder, "local_ai": _answer, "appearance": _appearance, "language_ui": _ui_language, "notifications": _flag("notifications"),
           "ai_on": _flag("ai_on"), "ai_features": _features,
           "ollama": _instance, "ollama_model": _ollama_model, "ollama_pulled": _pulled, "whisper_model": _model,
           "language": _language}
@@ -168,12 +175,12 @@ def ai_enabled(feature: str | None = None) -> bool:
     return data["ai_on"] is not False and (feature is None or (data["ai_features"] or {}).get(feature) is not False)
 
 
-def ai_refusal(feature: str) -> str | None:
-    """Why the AI feature may not run (it or the whole AI is off in Settings), None when it may."""
+def ai_refusal_error(feature: str) -> i18n.Failed | None:
+    """The error that says why the AI feature may not run (it or the whole AI is off in Settings), None when it may."""
     if not ai_enabled():
-        return "the AI is off: turn it on under Settings, Local AI"
+        return i18n.Failed("err.ai_off_settings")
     if not ai_enabled(feature):
-        return f"the AI feature {AI_FEATURES[feature]!r} is off: turn it on under Settings, Local AI"
+        return i18n.Failed(f"err.ai_feature_off.{feature}")
     return None
 
 
@@ -226,10 +233,10 @@ def overridden(key: str) -> str | None:
 def check(change: dict) -> dict:
     """change with every value normalised; ValueError for an unknown key or a bad value."""
     if not isinstance(change, dict):
-        raise ValueError("settings: a JSON object of keys to change")
+        raise i18n.Invalid("err.settings_obj")
     unknown = sorted(set(change) - set(DEFAULTS))
     if unknown:
-        raise ValueError(f"unknown setting {unknown[0]!r}: one of {', '.join(DEFAULTS)}")
+        raise i18n.Invalid("err.unknown_setting", value=repr(unknown[0]), choices=", ".join(DEFAULTS))
     return {k: CHECKS[k](v) for k, v in change.items()}
 
 

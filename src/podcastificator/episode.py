@@ -22,7 +22,7 @@ from pathlib import Path
 
 import yaml
 
-from . import audio, autocut, autoorder, check, contentorder, editdoc, fix, render, settings
+from . import audio, autocut, autoorder, check, contentorder, editdoc, fix, i18n, render, settings
 from .clips import Clip, clip_key, discover, duplicates
 from .config import CODECS, Format, load_format, safe_join
 from .editdoc import mmss
@@ -71,7 +71,7 @@ class Episode:
         files, skipped = expand_sources(sources)
         have = [c.src for c in self.clips()[0]] if self.raw.is_dir() else []
         dups = duplicates(have + files)
-        skipped += [f"skipped {f.name}: same file as {dups[f].name}" for f in files if f in dups]
+        skipped += [i18n.Note("warn.skipped_same", name=f.name, other=dups[f].name) for f in files if f in dups]
         files = [f for f in files if f not in dups]
         auto = autoorder.plan(have + files, self.fmt, probe)
         auto.warnings = skipped + auto.warnings
@@ -147,8 +147,7 @@ class Episode:
         clips, warnings = self.clips()
         unknown = [c.src.name for c in clips if c.speaker == autoorder.UNKNOWN]
         if unknown:
-            raise ValueError(f"speaker unknown for {', '.join(unknown)}: rename each to NNN_Host / NNN_Guest "
-                             "(or add a speaker_rules entry to the format), then prepare again")
+            raise i18n.Invalid("err.speaker_unknown", names=", ".join(unknown))
         store = self.prepared(transcriber)
         ready = [store.get(c, build=True, rebuild=rebuild, log=log) for c in clips]
         warnings += [n for p in ready for n in p.raw_notes] + check.clip_notes(ready, self.fmt.check)
@@ -156,7 +155,7 @@ class Episode:
         if not (self.auto_order and self.auto_order.uncertain):   # uncertain orders are content-ordered below
             warnings += self.check_order(ready, ask)
         if self.edit_md.exists() and not reset_edit:
-            warnings.append("edit.md already exists, left untouched (use --reset-edit to regenerate)")
+            warnings.append(i18n.Note("warn.edit_exists", doc="edit.md"))
         else:
             ed = self.fmt.edit
             rows = [(p.clip.id, p.clip.speaker, p.words, autocut.suggest(p.words, list(ed.autocut_phrases), ed.edge_window))
@@ -187,9 +186,9 @@ class Episode:
                         "check it, or pick another order under Sorting in `podcastificator edit`.")
                 self.meta["auto_order"] = auto.to_yaml()
                 self.save_meta()
-                warnings.append(f"edit.md sections ordered by {label}, check the order")
+                warnings.append(i18n.Note("warn.sections_ordered", doc="edit.md", label=i18n.Note("sort.label." + method)))
                 if "llm" in prop.unavailable:
-                    warnings.append(f"content (local model) not used: {prop.unavailable['llm']}")
+                    warnings.append(i18n.Note("warn.llm_unused", reason=i18n.Reason(prop.unavailable["llm"])))
             provenance = auto.comments() if auto else None
             self.edit_md.write_text(editdoc.write(self.title, rows, provenance=provenance, note=note))
         return warnings
@@ -299,7 +298,7 @@ class Episode:
         out = out or self.next_output()
         dur = render.realise(cut, out, self.fmt.output, self.work / "_mix.wav", log=log)
         cut_list(out).write_text(text)
-        log("checking episode")
+        log(i18n.Note("log.checking_episode"))
         notes, sc = self._check_render(out, cut, self._ready(transcriber), list(cut.notes), on, speedup, target)
         return out, dur, notes, sc
 
@@ -310,7 +309,7 @@ class Episode:
         notes = [n for p in ready for n in p.raw_notes] + check.clip_notes(ready, self.fmt.check)
         out = out or next(iter(renders(self.out)), None)
         if not (out and out.exists()):
-            return notes + [f"{out or self.out} has no render yet, episode checks skipped"], None
+            return notes + [i18n.Note("warn.no_render", out=str(out or self.out))], None
         made_from = cut_list(out)
         try:
             kept = read_score(out) or {}
@@ -319,8 +318,7 @@ class Episode:
             target = kept.get("target")
             cut = self.played(made_from.read_text() if made_from.exists() else None, on, speedup, transcriber, target)
         except ValueError as e:   # the render names clips that are gone (split, renamed)
-            return notes + [f"{out.name} was made from other clips than raw/ holds now ({e}); "
-                            "episode checks skipped, render again to check it"], None
+            return notes + [i18n.Note("warn.render_stale", name=out.name, detail=str(e))], None
         return self._check_render(out, cut, ready, notes, on, speedup, target)
 
 
@@ -332,7 +330,7 @@ def expand_sources(sources: list[Path]) -> tuple[list[Path], list[str]]:
     byte-identical repeats, plus a warning for each repeat dropped. A copy marked "(1)" is the one dropped."""
     files = [f for src in sources for f in (sorted(src.iterdir()) if src.is_dir() else [src]) if f.is_file()]
     dups = duplicates(sorted(files, key=lambda f: (bool(COPY_MARK.search(f.name)), f.name)))
-    warnings = [f"skipped {f.name}: same file as {dups[f].name}" for f in files if f in dups]
+    warnings = [i18n.Note("warn.skipped_same", name=f.name, other=dups[f].name) for f in files if f in dups]
     return [f for f in files if f not in dups], warnings
 
 

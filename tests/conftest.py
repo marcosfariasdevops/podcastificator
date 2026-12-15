@@ -24,6 +24,15 @@ def own_settings(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def english_system(monkeypatch):
+    """Tests see an English system (and no Accept-Language), whatever the developer's own locale is."""
+    for var in ("LC_ALL", "LC_MESSAGES"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("LANGUAGE", "en")
+    monkeypatch.setenv("LANG", "en_US.UTF-8")
+
+
+@pytest.fixture(autouse=True)
 def own_model_cache(tmp_path, monkeypatch):
     """Tests list and remove Whisper models in a fresh cache, never the developer's real one."""
     monkeypatch.setenv("HF_HUB_CACHE", str(tmp_path / "hf-hub"))

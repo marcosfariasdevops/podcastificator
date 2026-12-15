@@ -11,8 +11,9 @@ from __future__ import annotations
 import queue
 from dataclasses import dataclass
 
-from . import settings
+from . import i18n, settings
 
+# The English labels; describe() words them through the catalogue (notice.kind.<kind>).
 KINDS = {"prepare": "Prepare", "export": "Export", "render": "Render", "fix": "Fix", "check": "Check",
          "order": "Order check", "retakes": "Retakes search", "fitcuts": "Cuts to fit", "eptext": "Episode text",
          "names": "Names search"}
@@ -30,16 +31,16 @@ class Notice:
 def _score(result) -> str:
     sc = (result or {}).get("score")
     overall = sc.get("overall") if isinstance(sc, dict) else sc
-    return f"score {overall:g}" if isinstance(overall, (int, float)) and not isinstance(overall, bool) else ""
+    return i18n.t("notice.score", n=f"{overall:g}") if isinstance(overall, (int, float)) and not isinstance(overall, bool) else ""
 
 
 def describe(kind: str, project: str | None, result: dict | None, error: str | None) -> tuple[str, str, bool]:
     """(title, body, ok) for a job that ended: its result (done, the score, the file) or its error."""
-    what = KINDS.get(kind, kind.capitalize())
+    what = i18n.t(f"notice.kind.{kind}") if kind in KINDS else kind.capitalize()
     if error:
-        return f"{what} failed", f"{project}: {error}" if project else error, False
+        return i18n.t("notice.failed", what=what), f"{project}: {error}" if project else error, False
     detail = " - ".join(x for x in (_score(result), (result or {}).get("name") or "") if x)
-    return f"{what} done", f"{project}: {detail}" if project and detail else project or detail, True
+    return i18n.t("notice.done", what=what), f"{project}: {detail}" if project and detail else project or detail, True
 
 
 class Bus:

@@ -11,24 +11,26 @@ from __future__ import annotations
 import secrets
 from urllib.parse import unquote, urlparse
 
+from . import i18n
+
 BUS = "org.freedesktop.portal.Desktop"
 DESKTOP = "/org/freedesktop/portal/desktop"
 DOCUMENTS = ("org.freedesktop.portal.Documents", "/org/freedesktop/portal/documents")
 
 
-class Unavailable(RuntimeError):
-    pass
+class Unavailable(i18n.Failed):
+    """No portal: raised with a catalogue key (err.portal_*, or err.detail with the portal's own message)."""
 
 
 def _bus():
     try:
         from gi.repository import Gio, GLib
     except ImportError:
-        raise Unavailable("no PyGObject") from None
+        raise Unavailable("err.portal_no_gobject") from None
     try:
         return Gio, GLib, Gio.bus_get_sync(Gio.BusType.SESSION, None)
     except GLib.Error as e:
-        raise Unavailable(f"no session bus: {e.message}") from None
+        raise Unavailable("err.portal_no_bus", detail=e.message) from None
 
 
 def available() -> bool:
@@ -42,9 +44,10 @@ def available() -> bool:
         return False
 
 
-def pick_folder(title: str = "Episodes folder") -> str | None:
+def pick_folder(title: str | None = None) -> str | None:
     """Ask the user for a folder; its path, or None when they cancel. Blocks until they answer.
     Raises Unavailable when there is no portal."""
+    title = title or i18n.t("portal.title")
     Gio, GLib, bus = _bus()
     token = "podcastificator_" + secrets.token_hex(8)
     sender = bus.get_unique_name()[1:].replace(".", "_")
@@ -64,13 +67,13 @@ def pick_folder(title: str = "Episodes folder") -> str | None:
                                    Gio.DBusSignalFlags.NONE, on_response)
         try:
             opts = {"handle_token": GLib.Variant("s", token), "directory": GLib.Variant("b", True),
-                    "modal": GLib.Variant("b", True), "accept_label": GLib.Variant("s", "Use this folder")}
+                    "modal": GLib.Variant("b", True), "accept_label": GLib.Variant("s", i18n.t("portal.accept"))}
             bus.call_sync(BUS, DESKTOP, "org.freedesktop.portal.FileChooser", "OpenFile",
                           GLib.Variant("(ssa{sv})", ("", title, opts)), GLib.VariantType("(o)"),
                           Gio.DBusCallFlags.NONE, -1, None)
             loop.run()
         except GLib.Error as e:
-            raise Unavailable(e.message) from None
+            raise Unavailable("err.detail", detail=e.message) from None
         finally:
             bus.signal_unsubscribe(sub)
     finally:

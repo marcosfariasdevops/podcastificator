@@ -11,6 +11,8 @@ import os
 import shutil
 from pathlib import Path
 
+from . import i18n
+
 # name: (download size in MB, how it runs on a CPU). The sizes are the faster-whisper repositories' (float16).
 MODELS: dict[str, tuple[int, str]] = {
     "tiny": (75, "fastest, rough on names and accents"),
@@ -42,7 +44,7 @@ def folder(name: str) -> Path:
     for known in MODELS:   # the path is built from our own list's string, never from the request's
         if known == name:
             return cache_dir() / ("models--" + (REPO + known).replace("/", "--"))
-    raise ValueError(f"no Whisper model {name!r}: one of {', '.join(MODELS)}")
+    raise i18n.Invalid("err.no_whisper_model", value=repr(name), choices=", ".join(MODELS))
 
 
 def _size(path: Path) -> int:
@@ -67,7 +69,7 @@ def downloaded(name: str) -> int | None:
 def status() -> dict:
     """Every model with its size, speed note and, when downloaded, its bytes on disk."""
     return {"cache": str(cache_dir()),
-            "models": [{"name": n, "mb": mb, "speed": speed, "bytes": downloaded(n)} for n, (mb, speed) in MODELS.items()]}
+            "models": [{"name": n, "mb": mb, "speed": i18n.t(f"whisper.speed.{n}"), "bytes": downloaded(n)} for n, (mb, _) in MODELS.items()]}
 
 
 def remove(name: str) -> int:

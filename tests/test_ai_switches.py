@@ -16,6 +16,11 @@ from test_webui import finish, split_editor
 NO_ASK = {"retakes": "retakes", "fitcuts": "fit_cuts", "eptext": "episode_text", "names": "suggest_names", "order": "check_order"}
 
 
+def ai_refusal(feature):
+    """Why the feature may not run, as its English text."""
+    return str(e) if (e := settings.ai_refusal_error(feature)) else None
+
+
 def test_every_feature_is_on_by_default_and_only_the_ones_off_are_stored():
     assert settings.ai_enabled() and all(settings.ai_enabled(f) for f in settings.AI_FEATURES)
     saved = settings.save({"ai_features": {"retakes": False, "names": True}})
@@ -42,12 +47,12 @@ def test_a_bad_switch_is_refused_with_a_message():
 
 
 def test_the_refusal_names_the_feature_or_the_whole_ai():
-    assert settings.ai_refusal("retakes") is None
+    assert ai_refusal("retakes") is None
     settings.save({"ai_features": {"retakes": False}})
-    assert "'Retakes and production talk' is off" in settings.ai_refusal("retakes")
-    assert settings.ai_refusal("names") is None
+    assert "'Retakes and production talk' is off" in ai_refusal("retakes")
+    assert ai_refusal("names") is None
     settings.save({"ai_on": False})
-    assert settings.ai_refusal("names").startswith("the AI is off")
+    assert ai_refusal("names").startswith("the AI is off")
 
 
 @pytest.mark.parametrize("feature", list(NO_ASK))
@@ -63,7 +68,7 @@ def test_a_feature_that_is_off_refuses_its_job_even_with_a_model_given(tmp_path,
         getattr(ed, NO_ASK[feature])(*args, ask=lambda p: "[]")
     assert ed.job is None   # nothing started
     assert others   # the other features are not touched by this switch
-    assert settings.ai_refusal(others[0]) is None
+    assert ai_refusal(others[0]) is None
 
 
 def test_the_whole_ai_off_refuses_every_feature(tmp_path, prepared_guest):

@@ -10,9 +10,13 @@ Every ask raises Unavailable with a short reason when the provider cannot answer
 from __future__ import annotations
 
 import os
+import re
+from functools import cache
 from pathlib import Path
 
 import yaml
+
+from . import i18n
 
 SETTINGS = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "podcastificator" / "ai.yaml"
 PROVIDERS = {"ollama": "Local (Ollama)", "anthropic": "Claude (Anthropic API)", "openai": "OpenAI API"}
@@ -40,7 +44,7 @@ def save(provider: str, models: dict | None = None, keys: dict | None = None, ba
     """Write ai.yaml (readable only by the user, since it can hold API keys). A key given as "" removes the saved
     one; a key left out keeps it. Raises ValueError for an unknown provider."""
     if provider not in PROVIDERS:
-        raise ValueError(f"unknown AI provider {provider!r}: one of {', '.join(PROVIDERS)}")
+        raise i18n.Invalid("err.unknown_provider", value=repr(provider), choices=", ".join(PROVIDERS))
     data = load()
     data["provider"] = provider
     for p, m in (models or {}).items():
@@ -95,8 +99,38 @@ def status() -> dict:
     data = load()
     return {"provider": provider(), "providers": PROVIDERS, "baseUrl": data.get("openai_base_url") or "",
             "cloud": {p: {"model": model(p), "env": bool(os.environ.get(ENV_KEY[p])), "envName": ENV_KEY[p],
-                          "saved": bool((data.get("keys") or {}).get(p)), "unavailable": unavailable(p)}
+                          "saved": bool((data.get("keys") or {}).get(p)), "unavailable": reason_text(unavailable(p))}
                       for p in CLOUD}}
+
+
+# The reasons the AI is not available, as catalogue keys: contentorder, localai and this module word them in English
+# (they are also compared and logged), and reason_text() words one for the page in the language in use.
+REASONS = ("status.ollama_not_running", "status.ollama_unreachable", "status.model_not_pulled", "status.no_key",
+           "status.no_model", "status.ai_off", "status.key_refused", "status.key_no_access", "status.no_such_model",
+           "status.rate_limit", "status.api_error_code", "status.api_error", "status.cannot_reach_provider",
+           "status.declined")
+
+
+@cache
+def _reason_patterns() -> list[tuple[str, re.Pattern]]:
+    """Each REASONS key with the regular expression its English text makes: a {placeholder} matches anything."""
+    english = i18n.catalogue(i18n.DEFAULT)
+    return [(key, re.compile(re.sub(r"\\\{(\w+)\\\}", r"(?P<\1>.+?)", re.escape(english[key])))) for key in REASONS]
+
+
+def reason_text(reason: str | None, lang: str | None = None) -> str | None:
+    """The English reason the AI is not available (unavailable(), contentorder, localai.ensure, an Unavailable's text) in
+    the language in use; a "llm: " prefix is kept, and a text that is no known reason (a status code, an exception
+    class) stays as it is."""
+    if not reason:
+        return reason
+    prefix = "llm: " if reason.startswith("llm: ") else ""
+    for key, rx in _reason_patterns():
+        if m := rx.fullmatch(reason[len(prefix):]):
+            return prefix + i18n.t(key, lang, **m.groupdict())
+    if isinstance(note := i18n.recognize(reason), i18n.Note):   # the sorting reasons of autoorder
+        return note.message(lang)
+    return reason
 
 
 def _client(p: str):
