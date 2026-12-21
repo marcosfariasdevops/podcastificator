@@ -6,6 +6,10 @@ formats, commands and files.
 
 ## [Unreleased]
 
+### Added
+
+- The AI features can use the OpenCode API: **Settings → AI → AI provider → OpenCode API** takes its key (or `OPENCODE_API_KEY`) and offers the paid chat models the account has enabled in a list.
+
 ## [0.4.0] - 2026-12-15
 
 ### Changed

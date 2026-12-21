@@ -5,6 +5,7 @@ from types import SimpleNamespace as NS
 
 import anthropic
 import httpx2
+import openai
 import pytest
 
 from podcastificator import aiprovider, contentorder, localai
@@ -110,6 +111,52 @@ def test_openai_answers_with_the_chosen_model(monkeypatch):
     assert contentorder.default_ask("hi") == "hello"
     assert fake.calls == [{"model": "gpt-test", "messages": [{"role": "user", "content": "hi"}]}]
     assert contentorder.model_label() == "gpt-test"
+
+
+def test_opencode_answers_through_its_openai_endpoint(monkeypatch):
+    aiprovider.save("opencode", {"opencode": "kimi-k3"}, {"opencode": "k"}, base_url="http://other.example/v1")
+    assert str(aiprovider._client("opencode").base_url) == "https://opencode.ai/inference/openai/v1/"   # not OpenAI's URL
+    fake = FakeOpenAI()
+    monkeypatch.setattr(aiprovider, "_client", lambda p: fake)
+    assert contentorder.default_ask("hi") == "hello" and fake.calls[0]["model"] == "kimi-k3"
+
+
+def _opencode_server(monkeypatch, status, body):
+    """The real OpenAI SDK on a transport that answers every request with body; the requests it got."""
+    seen = []
+
+    def answer(request):
+        seen.append(request)
+        return httpx2.Response(status, json=body)
+    client = openai.OpenAI(api_key="k", base_url=f"{aiprovider.OPENCODE}/openai/v1", max_retries=0,
+                           http_client=openai.DefaultHttpxClient(transport=httpx2.MockTransport(answer)))
+    monkeypatch.setattr(aiprovider, "_client", lambda p: client)
+    return seen
+
+
+def test_opencode_lists_the_paid_chat_models_the_account_has_enabled(monkeypatch):
+    def entry(name, **more):
+        return {"id": name, "object": "model", "created": 1, "owned_by": "opencode", **more}
+
+    def cost(i, o):
+        return {"text": {"input": {"price": i}, "output": {"price": o}}}
+    seen = _opencode_server(monkeypatch, 200, {"object": "list", "data": [
+        entry("kimi-k3", type="chat", cost=cost(3, 15)), entry("big-pickle", type="chat", cost=cost(0, 0)),
+        entry("bge-m3", type="embedding", cost=cost(0.01, 0)), entry("only-an-id"),
+        entry("claude-opus-5-5", type="chat", cost=cost(5, 25))]})
+    aiprovider.save("opencode", keys={"opencode": "k"})
+    assert aiprovider.models("opencode") == ["claude-opus-5-5", "kimi-k3", "only-an-id"]
+    assert str(seen[0].url) == "https://opencode.ai/inference/v1/models"
+    assert seen[0].headers["authorization"] == "Bearer k"        # without the key it would list every public model
+
+
+def test_opencode_says_when_it_refuses_the_key(monkeypatch):
+    _opencode_server(monkeypatch, 401, {"error": {"type": "authentication_error", "message": "Invalid credential"}})
+    aiprovider.save("opencode", {"opencode": "kimi-k3"}, {"opencode": "k"})
+    with pytest.raises(contentorder.Unavailable, match="OpenCode API refused the API key"):
+        aiprovider.models("opencode")
+    with pytest.raises(contentorder.Unavailable, match="OpenCode API refused the API key"):
+        aiprovider.ask("hi")
 
 
 def test_ensure_starts_no_ollama_for_a_cloud_provider(monkeypatch):

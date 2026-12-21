@@ -597,6 +597,7 @@
   "settings.provider.model": "Modelo",
   "settings.provider.models_found.one": "{n} modelo: escolha um no campo Modelo.",
   "settings.provider.models_found.other": "{n} modelos: escolha um no campo Modelo.",
+  "settings.provider.pick_model": "Escolha um modelo",
   "settings.provider.title": "Provedor de IA",
   "settings.ready": "Pronto",
   "settings.remove": "Remover",
