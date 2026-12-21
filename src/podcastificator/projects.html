@@ -339,7 +339,7 @@ function wireProvider(a) {
       $("ai-err").textContent = "";
       if (field.tagName === "SELECT") field.innerHTML = modelOptions(r.models, field.value);
       else $("ai-models").innerHTML = r.models.map(m => `<option value="${esc(m)}">`).join("");
-      $("ai-mh").textContent = tn("settings.provider.models_found", r.models.length);
+      $("ai-mh").textContent = r.models.length ? tn("settings.provider.models_found", r.models.length) : t("settings.provider.models_none");
     } catch (e) { if (field.isConnected) $("ai-err").textContent = e.message; }
   };
   if ($("ai-list")) $("ai-list").onclick = () => list(true);

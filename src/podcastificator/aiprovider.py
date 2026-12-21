@@ -114,7 +114,7 @@ def status() -> dict:
 REASONS = ("status.ollama_not_running", "status.ollama_unreachable", "status.model_not_pulled", "status.no_key",
            "status.no_model", "status.ai_off", "status.key_refused", "status.key_no_access", "status.no_such_model",
            "status.rate_limit", "status.api_error_code", "status.api_error", "status.cannot_reach_provider",
-           "status.declined")
+           "status.declined", "status.key_no_list", "status.no_credits")
 
 
 @cache
@@ -139,13 +139,24 @@ def reason_text(reason: str | None, lang: str | None = None) -> str | None:
     return reason
 
 
+def _opencode_headers(request) -> None:
+    """Send OpenCode only its own key and what the request needs: the OpenAI SDK also adds what the environment sets for
+    OpenAI (OPENAI_ORG_ID, OPENAI_PROJECT_ID, OPENAI_CUSTOM_HEADERS, which can hold another provider's token)."""
+    needed = ("host", "accept", "accept-encoding", "connection", "content-type", "content-length", "transfer-encoding")
+    for name in set(request.headers) - set(needed):
+        del request.headers[name]
+    request.headers["Authorization"] = f"Bearer {api_key('opencode')}"
+    request.headers["User-Agent"] = "podcastificator"
+
+
 def _client(p: str):
     if p == "anthropic":
         import anthropic
         return anthropic.Anthropic(api_key=api_key(p), timeout=TIMEOUT)
     import openai
     if p == "opencode":
-        return openai.OpenAI(api_key=api_key(p), base_url=f"{OPENCODE}/openai/v1", timeout=TIMEOUT)
+        return openai.OpenAI(api_key=api_key(p), base_url=f"{OPENCODE}/openai/v1", timeout=TIMEOUT,
+                             http_client=openai.DefaultHttpxClient(event_hooks={"request": [_opencode_headers]}))
     return openai.OpenAI(api_key=api_key(p), base_url=base_url(), timeout=TIMEOUT)
 
 
@@ -161,6 +172,15 @@ def _errors(p: str):
             (sdk.APIConnectionError, f"cannot reach the {name}")]
 
 
+def _reason(p: str, e: Exception) -> str:
+    """The reason an SDK error gives, with the status code when nothing more is known."""
+    code = getattr(e, "status_code", None)
+    if p == "opencode" and code == 402:
+        return f"{PROVIDERS[p]} account is out of credits"
+    reason = next(r for cls, r in _errors(p) if isinstance(e, cls))
+    return f"{reason} ({code})" if code and reason.endswith("error") else reason
+
+
 def ask(prompt: str, p: str | None = None) -> str:
     """The cloud model's answer to one user prompt."""
     p = p or provider()
@@ -172,9 +192,7 @@ def ask(prompt: str, p: str | None = None) -> str:
         r = _client(p).chat.completions.create(model=model(p), messages=[{"role": "user", "content": prompt}])
         return r.choices[0].message.content or ""
     except tuple(e for e, _ in _errors(p)) as e:
-        reason = next(r for cls, r in _errors(p) if isinstance(e, cls))
-        status_code = getattr(e, "status_code", None)
-        raise Unavailable(f"llm: {reason}" + (f" ({status_code})" if status_code and reason.endswith("error") else "")) from e
+        raise Unavailable(f"llm: {_reason(p, e)}") from e
 
 
 def _ask_anthropic(client, prompt: str) -> str:
@@ -209,4 +227,6 @@ def models(p: str) -> list[str]:
             return _opencode_models(_client(p))
         return [m.id for m in _client(p).models.list()]
     except tuple(e for e, _ in _errors(p)) as e:
-        raise Unavailable(f"llm: {next(r for cls, r in _errors(p) if isinstance(e, cls))}") from e
+        if p == "opencode" and getattr(e, "status_code", None) == 403:   # here it is about the list, not about a model
+            raise Unavailable(f"llm: {PROVIDERS[p]} key cannot list models (it needs the Models › Read permission)") from e
+        raise Unavailable(f"llm: {_reason(p, e)}") from e

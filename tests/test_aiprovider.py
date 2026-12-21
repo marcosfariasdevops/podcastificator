@@ -122,15 +122,14 @@ def test_opencode_answers_through_its_openai_endpoint(monkeypatch):
 
 
 def _opencode_server(monkeypatch, status, body):
-    """The real OpenAI SDK on a transport that answers every request with body; the requests it got."""
+    """The real client on a transport that answers every request with body; the requests it got."""
     seen = []
 
     def answer(request):
         seen.append(request)
         return httpx2.Response(status, json=body)
-    client = openai.OpenAI(api_key="k", base_url=f"{aiprovider.OPENCODE}/openai/v1", max_retries=0,
-                           http_client=openai.DefaultHttpxClient(transport=httpx2.MockTransport(answer)))
-    monkeypatch.setattr(aiprovider, "_client", lambda p: client)
+    real = openai.DefaultHttpxClient
+    monkeypatch.setattr(openai, "DefaultHttpxClient", lambda **kw: real(transport=httpx2.MockTransport(answer), **kw))
     return seen
 
 
@@ -157,6 +156,36 @@ def test_opencode_says_when_it_refuses_the_key(monkeypatch):
         aiprovider.models("opencode")
     with pytest.raises(contentorder.Unavailable, match="OpenCode API refused the API key"):
         aiprovider.ask("hi")
+
+
+def test_opencode_gets_nothing_the_environment_sets_for_openai(monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "openai-secret")
+    monkeypatch.setenv("OPENAI_ORG_ID", "org-secret")
+    monkeypatch.setenv("OPENAI_PROJECT_ID", "proj-secret")
+    monkeypatch.setenv("OPENAI_CUSTOM_HEADERS", "Authorization: Bearer other-secret\nX-Gateway-Token: gateway-secret")
+    aiprovider.save("opencode", {"opencode": "kimi-k3"}, {"opencode": "k"})
+    seen = _opencode_server(monkeypatch, 200, {"object": "list", "data": [], "id": "1", "created": 1, "model": "kimi-k3",
+                                               "choices": [{"index": 0, "finish_reason": "stop",
+                                                            "message": {"role": "assistant", "content": "hello"}}]})
+    assert aiprovider.models("opencode") == [] and aiprovider.ask("hi") == "hello"
+    assert [r.url.path for r in seen] == ["/inference/v1/models", "/inference/openai/v1/chat/completions"]
+    for r in seen:
+        assert r.headers["authorization"] == "Bearer k" and "secret" not in repr(r.headers.raw)
+
+
+@pytest.mark.parametrize("status, call, reason, pt", [
+    (403, lambda: aiprovider.models("opencode"), "OpenCode API key cannot list models (it needs the Models › Read permission)",
+     "a chave de OpenCode API não pode listar os modelos (ela precisa da permissão Models › Read)"),
+    (403, lambda: aiprovider.ask("hi"), "OpenCode API key lacks access to this model",
+     "a chave de OpenCode API não tem acesso a este modelo"),
+    (402, lambda: aiprovider.ask("hi"), "OpenCode API account is out of credits", "a conta de OpenCode API está sem créditos"),
+])
+def test_opencode_says_why_it_cannot_answer(monkeypatch, status, call, reason, pt):
+    _opencode_server(monkeypatch, status, {"error": {"message": "no"}})
+    aiprovider.save("opencode", {"opencode": "kimi-k3"}, {"opencode": "k"})
+    with pytest.raises(contentorder.Unavailable) as e:
+        call()
+    assert str(e.value) == f"llm: {reason}" and aiprovider.reason_text(reason, "pt-BR") == pt
 
 
 def test_ensure_starts_no_ollama_for_a_cloud_provider(monkeypatch):
