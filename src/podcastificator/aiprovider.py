@@ -156,7 +156,9 @@ def _client(p: str):
     import openai
     if p == "opencode":
         return openai.OpenAI(api_key=api_key(p), base_url=f"{OPENCODE}/openai/v1", timeout=TIMEOUT,
-                             http_client=openai.DefaultHttpxClient(event_hooks={"request": [_opencode_headers]}))
+                             # the hook runs on every hop, so a redirect would take the key to another host
+                             http_client=openai.DefaultHttpxClient(event_hooks={"request": [_opencode_headers]},
+                                                                   follow_redirects=False))
     return openai.OpenAI(api_key=api_key(p), base_url=base_url(), timeout=TIMEOUT)
 
 

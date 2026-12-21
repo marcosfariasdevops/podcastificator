@@ -121,13 +121,13 @@ def test_opencode_answers_through_its_openai_endpoint(monkeypatch):
     assert contentorder.default_ask("hi") == "hello" and fake.calls[0]["model"] == "kimi-k3"
 
 
-def _opencode_server(monkeypatch, status, body):
+def _opencode_server(monkeypatch, status, body, headers=None):
     """The real client on a transport that answers every request with body; the requests it got."""
     seen = []
 
     def answer(request):
         seen.append(request)
-        return httpx2.Response(status, json=body)
+        return httpx2.Response(status, json=body, headers=headers)
     real = openai.DefaultHttpxClient
     monkeypatch.setattr(openai, "DefaultHttpxClient", lambda **kw: real(transport=httpx2.MockTransport(answer), **kw))
     return seen
@@ -171,6 +171,15 @@ def test_opencode_gets_nothing_the_environment_sets_for_openai(monkeypatch):
     assert [r.url.path for r in seen] == ["/inference/v1/models", "/inference/openai/v1/chat/completions"]
     for r in seen:
         assert r.headers["authorization"] == "Bearer k" and "secret" not in repr(r.headers.raw)
+
+
+@pytest.mark.parametrize("call", [lambda: aiprovider.models("opencode"), lambda: aiprovider.ask("hi")])
+def test_a_redirect_does_not_take_the_opencode_key_elsewhere(monkeypatch, call):
+    seen = _opencode_server(monkeypatch, 307, {}, {"location": "https://other.example/v1"})
+    aiprovider.save("opencode", {"opencode": "kimi-k3"}, {"opencode": "k"})
+    with pytest.raises(contentorder.Unavailable, match=r"OpenCode API error \(307\)"):
+        call()
+    assert [r.url.host for r in seen] == ["opencode.ai"]
 
 
 @pytest.mark.parametrize("status, call, reason, pt", [
