@@ -34,13 +34,20 @@ uv run podcastificator edit episodes/bdc-2026-11-06       # opens http://localho
 **Settings → AI → Local AI** chooses the Ollama instance (the app's own, started on a free port; the system's, `127.0.0.1:11434`; or another URL, with a **Save and test** button that saves the choice and shows the version) and the model: the instance's models are listed with their size, any model can be pulled by name (progress in the log) and a model the app pulled can be removed (the **Remove** button is greyed while the AI is off in **Use the AI features**, since removing starts Ollama). A note says when the model is small or large for the features. The choice applies to the next AI job with no restart; `PODCASTIFICATOR_OLLAMA` and `PODCASTIFICATOR_LLM` still override it and are shown as such. The AI buttons ask the provider chosen under **Settings → AI → AI provider**: the local Ollama model, or the Claude,
 OpenAI or OpenCode API (see the README). With OpenCode, the model is picked from a list of the paid chat models the account has enabled, which the page asks OpenCode for whenever **Settings → AI** opens with that provider and a key.
 
-**Settings → AI** has a switch per AI feature (order check, retakes, cuts to fit, episode text, proper names), all on by default, and a **Use the AI features** switch for the whole AI. The switches are about the feature, so they hold for every provider (local, Claude, OpenAI, OpenCode). A feature that is off has no button in the episode page and its endpoint (`/api/order`, `/api/retakes`, `/api/fit-cuts`, `/api/episode-text`, `/api/names`) answers 403 with the reason; `prepare` skips the order check, with no "AI not available" note, and still orders by the heuristic. Turning the whole AI off also stops the app's own `ollama serve` and keeps it from starting (the system's Ollama or a URL is left alone, as are the cloud providers' keys); it is refused while a job runs. While the AI is off the Local AI setup and the model pull are refused (their buttons are greyed) rather than starting Ollama, and Sorting offers no "Content (local model)" order. They are the `ai_on` and `ai_features` keys of `settings.json`.
+**Settings → AI** has a switch per AI feature (order check, retakes, cuts to fit, episode text, proper names, transcript corrections, split by topic, filler words by context), all on by default, and a **Use the AI features** switch for the whole AI. The switches are about the feature, so they hold for every provider (local, Claude, OpenAI, OpenCode). A feature that is off has no button in the episode page and its endpoint (`/api/order`, `/api/retakes`, `/api/fit-cuts`, `/api/episode-text`, `/api/names`, `/api/review`, `/api/topics`, `/api/fillers`) answers 403 with the reason; `prepare` skips the order check, with no "AI not available" note, and still orders by the heuristic. Turning the whole AI off also stops the app's own `ollama serve` and keeps it from starting (the system's Ollama or a URL is left alone, as are the cloud providers' keys); it is refused while a job runs. While the AI is off the Local AI setup and the model pull are refused (their buttons are greyed) rather than starting Ollama, and Sorting offers no "Content (local model)" order. They are the `ai_on` and `ai_features` keys of `settings.json`; `ai_after_prepare` is the search for retakes after Prepare.
+
+**Settings → AI → Instructions** shows what each feature is asked and lets you rewrite it (up to 2,000 characters), with
+**Restore default**. Only the instruction is yours: the app always adds what it needs around it, so there are no
+placeholders to keep. That is the transcript, the episode's title or the seconds to cut, and the answer format, which is
+shown read-only. An instruction equal to the default is not stored (`ai_prompts` in `settings.json`), and a show can set
+its own in its [format](formats.md), which wins. After a change to the order check's instruction, **Check order with
+AI** (and **Prepare**, for files that came numbered) asks again.
 
 Which model an AI button asks, and when it answers no:
 
 ```mermaid
 flowchart TD
-    btn["an AI button or prepare's order check"] --> on{"Use the AI features on,<br/>and this feature's switch?"}
+    btn["an AI button, prepare's order check<br/>or its search for retakes"] --> on{"Use the AI features on,<br/>and this feature's switch?"}
     on -- no --> off["403 with the reason,<br/>no button in the page"]
     on -- yes --> prov{"provider:<br/>PODCASTIFICATOR_AI, else ai.yaml,<br/>else ollama"}
     prov -- ollama --> inst["Ollama instance from Settings → AI → Local AI<br/>PODCASTIFICATOR_OLLAMA wins"]
@@ -52,15 +59,42 @@ flowchart TD
     key -- yes --> cloud["cloud API answers,<br/>the transcripts are sent to it"]
 ```
 
-**Find retakes** (Edit step) asks the AI for false starts and production talk inside clips, shown underlined
-and listed with **Cut** / **Cut all**; nothing is cut until you accept, and the button is greyed with the reason when
-the AI is not set up.
+**Find retakes** and **Suggest cuts to fit** propose whole sentences: they end at punctuation or a pause of 1.5 s, not where
+a line of the transcript does.
 
-**Suggest names** (Prepare step) lists proper names the local model finds in the transcripts with checkboxes; checked
+The app asks Ollama for a context of 4k, 8k or 16k tokens, the smallest that holds the transcript and the answer. A longer
+episode is sent in parts for **Suggest cuts to fit** and **Generate episode text**; the order check needs all clips at
+once and says when they are too long. These sizes replace the default of the Ollama instance, also a larger one, and a
+larger context takes more memory. A cloud provider gets everything in one request. A part of the transcript that gets no
+usable answer from **Suggest cuts to fit** is named in a note with the reason, and the others still count; when the server
+is gone or takes too long, the remaining parts (or clips) are not asked.
+
+The **Assistant** tab, beside **Steps** and **Issues**, holds every AI feature that is on: what it does, its button, its
+results and a link to its instruction in Settings. With no AI set up it says so once, with the link to set it up. The
+number on the tab counts the proposals waiting for you. Over the limit, the Edit step links to it. In the page of
+`podcastificator edit`, which has no Settings, the instruction links are left out.
+
+**Find retakes** asks the AI for false starts and production talk inside clips, shown underlined
+and listed with **Cut** / **Cut all**; nothing is cut until you accept, and the button is greyed with the reason when
+the AI is not set up. **Settings → AI → Find retakes after Prepare** (off by default) runs the same search, over what
+`edit.md` keeps, at the end of **Prepare** and of `podcastificator prepare`; the proposals wait in the Assistant. They are kept in `work/retakes.json`, a
+clip is asked about again only when its transcript, the instruction, the provider or the model changes, and **Dismiss**
+drops them. When the AI fails, Prepare still finishes and says so.
+
+**Find filler words** proposes words such as "tipo", "né" or "like" where they only fill time, each in its sentence. The
+fixed list of the format (`check.fillers`), its count and the score do not change.
+
+**Review transcript** lists words the transcription misheard as heard → suggested, to **Correct**, leave or hear. The AI gets the
+vocabulary of the show and the episode. Accepting uses the word corrections below, so the audio does not change. A
+suggestion that does not match the words at its place is not shown, and neither is one that would turn two words into one.
+
+**Split by topic** is in the **Split…** dialog of a clip: see [Ordering and splitting clips](ordering.md).
+
+**Suggest names** lists proper names the local model finds in the transcripts with checkboxes; checked
 ones are appended to `vocabulary` in episode.yaml, and Whisper uses them from the next **Prepare…**, which is not
 started for you.
 
-**Generate episode text** (Steps tab) asks the local model for a title, a short description and topic bullets from the
+**Generate episode text** asks the local model for a title, a short description and topic bullets from the
 text you kept, writes them to `out/<name>-notes.md` and shows them in an editable box with **Copy**; generating again
 keeps the previous file as `.bak`.
 
@@ -68,10 +102,50 @@ The same `edit.md`, as a page: click a word or drag across words to cut them (cl
 on hover, **Drop clip** per clip, drag ⠿ to reorder, and **Listen as edited** or click a timestamp to hear a clip
 with its cuts skipped. The header shows the episode length against the format's max as you go. **Save** (Ctrl+S)
 writes `edit.md` with cuts as `~~text~~` and the old file kept as `edit.md.bak`; Ctrl+Z undoes. Saving refuses if
-`edit.md` changed on disk since the page loaded. Words you corrected by hand in `edit.md` are flagged on load,
-because saving from the page writes the transcript's spelling back. **Renders** opens a drawer listing every file
+`edit.md` changed on disk since the page loaded. **Renders** opens a drawer listing every file
 in `out/`, newest first, to play in the page, each with the cut list it was made from. **Load these cuts** brings
 a render's cuts back into the page as unsaved changes (Ctrl+Z undoes); Save writes them to `edit.md`.
+
+The transcript works without a mouse. It is one tab stop: Tab reaches the current word (underlined, also the last one
+clicked), and a screen reader hears each word you move to and whether it is cut. **Keyboard shortcuts** above the
+transcript lists the same keys:
+
+| Key | What it does |
+| --- | --- |
+| ← → | previous or next word, on into the next line or clip |
+| ↑ ↓ | the line above or below |
+| Home, End | start or end of the line |
+| Shift + a key above | select words, within the clip |
+| Delete, Enter | cut the word or the selection, or restore it when all of it is cut; one Ctrl+Z undoes it |
+| F2 | correct the word's text; Enter or Esc goes back to the word |
+| Space | play the episode as edited, or pause |
+| Esc | clear the selection, or stop playing |
+| Ctrl+F | find words in every clip |
+| Ctrl+Z | undo |
+| Ctrl+Shift+Z, Ctrl+Y | redo |
+| Ctrl+S | save |
+
+**▶ Listen to episode** above the transcript, or Space, plays the episode in its order as edited: it skips the cuts and
+the dropped clips, waits the format's gap between clips, lights up the word playing and scrolls along until you scroll
+away. It starts from the current word when that is in view, else from the clip at the top, and a pause leaves the current
+word where the sound stopped, ready to cut. An edit made while it plays counts from the next word. It is a preview:
+loudness, auto fix, speed to fit, shortened pauses, intro and outro need a render. Space keeps its usual meaning in a text
+field or on a button.
+
+**⌕ Find**, or Ctrl+F, looks for words in the text as shown, corrections included. Case and accents do not matter, nor does
+punctuation unless you type some, and a phrase is found across lines but not across clips. Matches are marked, also in
+struck text, with a count such as "3 of 12"; a dropped clip shows no text, so it is not searched. Enter goes to the next
+match and Shift+Enter to the previous one. Esc closes the bar and leaves you on the word found, ready to cut.
+
+**Undo** has a **Redo** beside it: it repeats what was undone, until you make another change.
+
+To correct a misheard word, double-click it, or turn on **✎ Correct words** above the transcript, where a click corrects
+instead of cutting (Esc turns it off). Enter applies the text, Esc leaves it; empty text, or **Use the transcript's**,
+goes back to the original. It can be several words, needs a letter or digit, and cannot hold `~ { } < >`. A corrected
+word has a dotted line under it and shows the transcript's on hover. Only the text changes: the audio, the times and the
+cuts stay. The AI features read the corrected text, saved or not; the checks of a render count fillers in the
+transcript as it was. Words corrected by hand in `edit.md` show up the same way, and Save keeps them (see
+[Making an episode](episodes.md)). **Load these cuts** keeps your corrections and adds the render's for other words.
 
 The page runs the other steps too, one at a time, with progress and results in a strip under the length:
 **Render** (in the header and the Renders drawer) writes the saved `edit.md` as the next version in `out/` and
@@ -137,7 +211,7 @@ sequenceDiagram
 
 - It follows the desktop's light or dark style and accent colour, and the page gets the style as
   `prefers-color-scheme`.
-- **Settings → General → Language** picks System, English or Português (Brasil). Every string of the pages is a key in `src/podcastificator/i18n/en.json` and `pt-BR.json`: static text is written `{{key}}` in the HTML and filled in by the server (escaped) before the first paint, which also sets `lang` on `<html>` and injects the catalogue; scripts call `t(key, {vars})` and `tn(key, n, {vars})` (plurals are `key.one` / `key.other`) and format dates with `LANG` and numbers with `nf(x, digits)` (`Intl.NumberFormat`), so pt-BR shows a decimal comma; the pt-BR engine notes do too (the values named in `i18n.NUMBERS`; clip ids such as `004.1` and times such as `0:22.3` keep their dot). System means `LANGUAGE`/`LANG` of the process in the app window and the browser's `Accept-Language` in a plain browser. Errors the server shows are `i18n.Invalid`, `Failed` or `Missing` with a key: the API answers `{"error": <translated>, "code": <key>, "values": {...}}`. A job's log and errors are worded in the language of the request that started it. The engine's messages (check notes, plan notes, `edit.md` notes, clip warnings, prepare and render log lines, sorting reasons) are `i18n.Note`: a str whose text is the English and which also carries a catalogue key and values (`note.*`, `warn.*`, `log.*`, `sort.*`). What a cache, `score.json` or the auto-order record kept as plain English is found again by its text (`i18n.recognize`). The API answers each list `notes`, `warnings` and `log` worded in the language in use with a sibling `notesCodes`, `warningsCodes`, `logCodes` of keys (null for a text with none), which is what the editor filters on. The menu and tooltips of the app window are built once, so a language change reaches them the next time it opens; the page reloads at once. The window's own strings (menu, About, toasts, the quit question) are `_("...")` in `desktop.py`, translated by `po/pt_BR.po`, which `po.py` parses at run time, so the Flatpak needs no `msgfmt` step; the desktop file has `Comment[pt_BR]` and the metainfo `xml:lang="pt_BR"` text. To add a language: a catalogue, a `.po`, an entry in `i18n.LANGS`, and the desktop and metainfo text.
+- **Settings → General → Language** picks System, English or Português (Brasil). Every string of the pages is a key in `src/podcastificator/i18n/en.json` and `pt-BR.json`: static text is written `{{key}}` in the HTML and filled in by the server (escaped) before the first paint, which also sets `lang` on `<html>` and injects the catalogue; scripts call `t(key, {vars})` and `tn(key, n, {vars})` (plurals are `key.one` / `key.other`) and format dates with `LANG` and numbers with `nf(x, digits)` (`Intl.NumberFormat`), so pt-BR shows a decimal comma; the pt-BR engine notes do too (the values named in `i18n.NUMBERS`; clip ids such as `004.1` and times such as `0:22.3` keep their dot). System means `LANGUAGE`/`LANG` of the process in the app window and the browser's `Accept-Language` in a plain browser. Errors the server shows are `i18n.Invalid`, `Failed` or `Missing` with a key: the API answers `{"error": <translated>, "code": <key>, "values": {...}}`. A job's log and errors are worded in the language of the request that started it. The engine's messages (check notes, plan notes, `edit.md` notes, clip warnings, prepare and render log lines, sorting reasons) are `i18n.Note`: a str whose text is the English and which also carries a catalogue key and values (`note.*`, `warn.*`, `log.*`, `sort.*`). What a cache, `score.json` or the auto-order record kept as plain English is found again by its text (`i18n.recognize`). The API answers each list `notes`, `warnings` and `log` worded in the language in use with a sibling `notesCodes`, `warningsCodes`, `logCodes` of keys (null for a text with none), which is what the editor filters on and groups by. A score's grade, metric labels and measured values are worded the same way (`score.*` keys), while `score.json` and the command line keep the English of `score.py`. The menu and tooltips of the app window are built once, so a language change reaches them the next time it opens; the page reloads at once. The window's own strings (menu, About, toasts, the quit question) are `_("...")` in `desktop.py`, translated by `po/pt_BR.po`, which `po.py` parses at run time, so the Flatpak needs no `msgfmt` step; the desktop file has `Comment[pt_BR]` and the metainfo `xml:lang="pt_BR"` text. To add a language: a catalogue, a `.po`, an entry in `i18n.LANGS`, and the desktop and metainfo text.
 - **Settings → General → Appearance** picks System, Light or Dark. The server writes the choice into each page (`data-theme` on `<html>` and the `theme-color` meta) so a browser shows it from the first paint; System leaves it to `prefers-color-scheme`. The window follows the setting within a second through `Adw.StyleManager`.
 - The header bar has Back (Alt+←) and the main menu: **Settings** (Ctrl+,), **About** and **Quit** (Ctrl+Q). The projects page hides its own Settings and Quit buttons there: the server marks a page it serves to the window with `data-shell="window"` on `<html>`.
   F5 reloads the page.

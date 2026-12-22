@@ -36,7 +36,8 @@ flowchart TD
 | `contentorder.py` | propose a play order from transcripts: heuristic, optional AI model; `default_ask` asks the chosen provider |
 | `aiprovider.py` | the AI provider (Ollama, Anthropic, OpenAI, OpenCode): `ai.yaml` settings, keys, cloud asks |
 | `localai.py` | the local AI setup: the first-run question, the app's own Ollama (download, `ollama serve`, pulls, removals) |
-| `aiassist.py` | the local model's suggestions on an edit: retakes to cut, cuts to fit max_duration, episode text, vocabulary names (more in later features) |
+| `prompts.py` | what each AI feature is asked: the default instructions, the fixed answer formats, and the check of an edited one |
+| `aiassist.py` | the local model's suggestions on an edit: retakes to cut, cuts to fit max_duration, episode text, vocabulary names, misheard words, filler words, topics to split at |
 | `audio.py` | all ffmpeg calls: enhance chain, decode, loudness measurement, two-pass master |
 | `transcribe.py` | the transcriber interface and its faster-whisper adapter |
 | `whispermodels.py` | the Whisper models Settings offers, which are downloaded (Hugging Face cache) and their removal |

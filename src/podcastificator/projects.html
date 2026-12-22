@@ -133,6 +133,8 @@
   .x-body { padding:0 14px 12px; }
   .x-body input, .x-body select { width:100%; }
   .x-body p { margin:8px 0 0; }
+  .x-body textarea { width:100%; font:14px/1.5 var(--ui); color:var(--ink); background:var(--paper); border:1px solid var(--line); border-radius:6px; padding:8px 10px; resize:vertical; }
+  .x-body code { font-size:12px; overflow-wrap:anywhere; }
   #ol-list .prow + .prow { border-top:1px solid var(--line); }
   @media (max-width:720px) { .prefs { grid-template-columns:minmax(0,1fr); gap:14px; } .prefs-nav { flex-direction:row; overflow-x:auto; gap:4px; } .prow { flex-wrap:wrap; } .prow-t { flex:1 1 180px; }
     .prow-c select, .prow-c input:not([type=checkbox]):not([type=radio]) { min-width:0; width:100%; max-width:none; } }
@@ -570,7 +572,8 @@ function wireOllama(s) {
 function aiFeaturesForm(g) {
   const off = g.saved.ai_features || {};
   const rows = prow(esc(t("settings.ai.use")), "", sw('id="aif-on"', g.saved.ai_on), "aif-on")
-    + Object.entries(g.aiFeatures).map(([k, label]) => prow(esc(label), "", sw(`id="aif-${esc(k)}" data-aif="${esc(k)}"`, off[k] !== false, !g.saved.ai_on), `aif-${esc(k)}`)).join("");
+    + Object.entries(g.aiFeatures).map(([k, label]) => prow(esc(label), "", sw(`id="aif-${esc(k)}" data-aif="${esc(k)}"`, off[k] !== false, !g.saved.ai_on), `aif-${esc(k)}`)).join("")
+    + prow(esc(t("settings.ai.after_prepare")), esc(t("settings.ai.after_prepare_sub")), sw('id="aif-after"', g.saved.ai_after_prepare, !g.saved.ai_on || off.retakes === false), "aif-after");
   return group(esc(t("settings.ai.title")), rows, { desc: esc(t("settings.ai.hint")) }) + `<p class="err" id="aif-err"></p>`;
 }
 function wireAiFeatures(g) {
@@ -581,8 +584,46 @@ function wireAiFeatures(g) {
     catch (e) { $("aif-err").textContent = e.message; undo(); }
   };
   $("aif-on").onchange = e => put({ ai_on: e.target.checked }, () => { e.target.checked = !e.target.checked; });
+  $("aif-after").onchange = e => put({ ai_after_prepare: e.target.checked }, () => { e.target.checked = !e.target.checked; });
   boxes().forEach(b => b.onchange = () =>
     put({ ai_features: Object.fromEntries(boxes().map(x => [x.dataset.aif, x.checked])) }, () => { b.checked = !b.checked; }));
+}
+
+// The instruction of each AI feature, which the user can change; the answer format is shown but fixed (prompts.py).
+const drafts = {};   // {feature: text} typed and not saved: a redraw keeps it
+let shownPrompt = "";   // the address whose instruction was scrolled to, so a redraw does not scroll again
+function promptsForm(g) {
+  const open = location.hash.split("/")[2];   // #settings/ai/<feature> opens the one of that feature
+  return group(esc(t("settings.prompts.title")), Object.entries(g.aiPrompts).map(([k, p]) => expander(
+    `<span id="prompt-${esc(k)}">${esc(g.aiFeatures[k])}</span> <small class="mute" data-changed="${esc(k)}" ${p.text === p.default ? "hidden" : ""}>${esc(t("settings.prompts.changed"))}</small>`,
+    `<textarea rows="6" data-prompt="${esc(k)}" aria-labelledby="prompt-${esc(k)}">${esc(drafts[k] ?? p.text)}</textarea>
+     <p class="mute">${esc(t("settings.prompts.fixed"))}</p><p class="mute"><code>${esc(p.answer)}</code></p>
+     <p><button type="button" data-prompt-save="${esc(k)}">${esc(t("settings.prompts.save"))}</button>
+       <button type="button" class="quiet" data-prompt-reset="${esc(k)}">${esc(t("settings.prompts.restore"))}</button>
+       <span class="mute" role="status" data-prompt-msg="${esc(k)}">${k in drafts ? esc(t("settings.prompts.unsaved")) : ""}</span></p>`, k === open || k in drafts)).join(""), { desc: esc(t("settings.prompts.hint")) });
+}
+function wirePrompts(g) {
+  const at = (attr, k) => document.querySelector(`[data-${attr}="${k}"]`);
+  const put = async (k, text) => {   // the others are sent as saved, so what is typed in them stays unsaved
+    const msg = at("prompt-msg", k);
+    try {
+      const all = Object.fromEntries(Object.entries(g.aiPrompts).filter(([, p]) => p.text !== p.default).map(([n, p]) => [n, p.text]));
+      all[k] = text;
+      const got = await api("/api/settings", { method: "PUT", body: JSON.stringify({ ai_prompts: all }) });
+      g.aiPrompts = got.aiPrompts; delete drafts[k]; at("prompt", k).value = got.aiPrompts[k].text;
+      at("changed", k).hidden = got.aiPrompts[k].text === got.aiPrompts[k].default;
+      msg.className = "mute"; msg.textContent = t("settings.prompts.saved");
+    } catch (e) { msg.className = "err"; msg.textContent = e.message; }
+  };
+  document.querySelectorAll("[data-prompt]").forEach(a => a.oninput = () => {
+    const k = a.dataset.prompt, msg = at("prompt-msg", k);
+    drafts[k] = a.value; msg.className = "mute"; msg.textContent = t("settings.prompts.unsaved");
+  });
+  document.querySelectorAll("[data-prompt-save]").forEach(b => b.onclick = () => put(b.dataset.promptSave, at("prompt", b.dataset.promptSave).value));
+  document.querySelectorAll("[data-prompt-reset]").forEach(b => b.onclick = () => put(b.dataset.promptReset, null));
+  if (shownPrompt === location.hash) return;
+  shownPrompt = location.hash;
+  at("prompt", location.hash.split("/")[2])?.closest("details").scrollIntoView({ block: "center" });
 }
 
 async function settings(setup) {
@@ -605,8 +646,9 @@ async function settings(setup) {
     return;
   }
   if (sec === "ai") {
-    main.innerHTML = prefs(sec, aiFeaturesForm(g) + providerForm(a) + (a.provider === "ollama" ? ollamaForm(s) : ""));
+    main.innerHTML = prefs(sec, aiFeaturesForm(g) + providerForm(a) + (a.provider === "ollama" ? ollamaForm(s) : "") + promptsForm(g));
     wireAiFeatures(g);
+    wirePrompts(g);
     wireProvider(a);
     if (a.provider !== "ollama") return;   // the local page is only for the local provider
     wireOllama(s);
@@ -709,7 +751,7 @@ document.addEventListener("submit", async e => {
     setProject(p); document.getElementById("dlg").close(); location.hash = enc(p.name);
   } catch (err) { document.getElementById("create-err").textContent = err.message; }
 });
-addEventListener("hashchange", () => { warnings = []; error = ""; render(); const p = P(); if (p?.busy) poll(p.name); });
+addEventListener("hashchange", () => { shownPrompt = ""; warnings = []; error = ""; render(); const p = P(); if (p?.busy) poll(p.name); });
 load().catch(e => document.getElementById("main").innerHTML = `<p class="err">${esc(e.message)}</p>`);
 </script>
 </body>

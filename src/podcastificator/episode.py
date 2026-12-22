@@ -13,16 +13,16 @@
 from __future__ import annotations
 
 import hashlib
-
 import json
 import re
 import shutil
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 
 import yaml
 
-from . import audio, autocut, autoorder, check, contentorder, editdoc, fix, i18n, render, settings
+from . import aiassist, aiprovider, audio, autocut, autoorder, check, contentorder, editdoc, fix, i18n, localai, render, settings
 from .clips import Clip, clip_key, discover, duplicates
 from .config import CODECS, Format, load_format, safe_join
 from .editdoc import mmss
@@ -142,8 +142,11 @@ class Episode:
                              self.allow_stale)
 
     def prepare(self, log=print, rebuild: bool = False, reset_edit: bool = False,
-                transcriber: Transcriber | None = None, ask=None) -> list[str]:
-        """Bring every prepared clip up to date, check them, then write edit.md if missing (or when reset_edit)."""
+                transcriber: Transcriber | None = None, ask=None, text: dict[str, dict[int, str]] | None = None,
+                retakes: bool = True) -> list[str]:
+        """Bring every prepared clip up to date, check them, then write edit.md if missing (or when reset_edit).
+        text: the corrected words for the order check (default: the saved edit.md's). retakes: False skips the search for
+        retakes that Settings can turn on (ai_after_prepare)."""
         clips, warnings = self.clips()
         unknown = [c.src.name for c in clips if c.speaker == autoorder.UNKNOWN]
         if unknown:
@@ -153,7 +156,7 @@ class Episode:
         warnings += [n for p in ready for n in p.raw_notes] + check.clip_notes(ready, self.fmt.check)
         warnings += check.order_notes(clips)
         if not (self.auto_order and self.auto_order.uncertain):   # uncertain orders are content-ordered below
-            warnings += self.check_order(ready, ask)
+            warnings += self.check_order(ready, ask, {} if reset_edit else text)
         if self.edit_md.exists() and not reset_edit:
             warnings.append(i18n.Note("warn.edit_exists", doc="edit.md"))
         else:
@@ -169,8 +172,11 @@ class Episode:
                            and p.method in (autoorder.ALTERNATION, autoorder.RECEIVED, autoorder.CONTENT)}
                 items = [contentorder.Item(cid, spk, " ".join(w.text.strip() for w in words))
                          for cid, spk, words, _ in rows]
-                prop = contentorder.propose(items, movable, ask=ask)
-                method = "llm" if "llm" in prop.orders else "heuristic"
+                sequenced = auto.sequenced()
+                prop = contentorder.propose(items, movable, ask=ask, sequenced=sequenced,
+                                            host=next(iter(self.fmt.speakers), None), instruction=self.instruction("order"))
+                # why: the model orders from scratch and ignores the recording times; its order stays under Sorting
+                method = "llm" if "llm" in prop.orders and not movable <= sequenced else "heuristic"
                 auto.orders.pop("heuristic", None)
                 auto.orders.pop("llm", None)
                 auto.orders.update(prop.orders)
@@ -191,33 +197,128 @@ class Episode:
                     warnings.append(i18n.Note("warn.llm_unused", reason=i18n.Reason(prop.unavailable["llm"])))
             provenance = auto.comments() if auto else None
             self.edit_md.write_text(editdoc.write(self.title, rows, provenance=provenance, note=note))
+        if retakes:
+            warnings += self.find_retakes({p.clip.id: p.words for p in ready}, log, ask)
         return warnings
 
-    def check_order(self, ready: list, ask=None) -> list[str]:
+    @property
+    def retakes_file(self) -> Path:
+        return self.work / "retakes.json"   # {clip id: {"words": fingerprint, "asked": what was asked of what, "cuts": [...]}}
+
+    def _retakes(self) -> dict:
+        try:
+            data = json.loads(self.retakes_file.read_text())
+            return {cid: v for cid, v in data.items() if isinstance(v, dict) and isinstance(v.get("cuts"), list)}
+        except (OSError, ValueError, AttributeError):
+            return {}
+
+    def find_retakes(self, words: dict[str, list], log=print, ask=None) -> list[str]:
+        """Look for retakes and production talk after prepare, when Settings says so, and keep the proposals for the
+        editor (kept_retakes). Like the button in the page, it reads what the saved edit.md keeps. A clip already read is asked about again only when its transcript, the instruction, the provider or
+        the model changed. Never fails prepare: what went wrong is a warning."""
+        if not settings.load()["ai_after_prepare"] or not settings.ai_enabled("retakes"):
+            return []
+        own = self.instruction("retakes")
+        provider = aiprovider.provider()
+        asked = hashlib.sha256(repr((provider, aiprovider.base_url() if provider == "openai" else None,
+                                     contentorder.model_label(), own)).encode()).hexdigest()[:16]
+        have, sel = self._retakes(), self._saved(words) or editdoc.Selection(list(words), set(), {})
+        kept = {cid: have[cid] for cid, ws in words.items()
+                if cid in have and (have[cid].get("words"), have[cid].get("asked")) == (editdoc.fingerprint(ws), asked)}
+        due = [(cid, editdoc.corrected(ws, sel.text.get(cid)), set(range(len(ws))) - sel.cut.get(cid, set()))
+               for cid, ws in words.items() if cid not in kept and cid not in sel.dropped]
+        if due and ask is None:
+            try:
+                reason = localai.ensure(log)   # starts the app's own Ollama
+            except i18n.Failed as e:
+                return [i18n.Note("warn.retakes_skipped", reason=e)]
+            except OSError as e:
+                reason = str(e)
+            if reason:
+                return [i18n.Note("warn.retakes_skipped", reason=i18n.Reason(reason))]
+        new = {}
+
+        def read(cid, ws, keep):
+            log(i18n.Note("log.asking", cid=cid, model=contentorder.model_label()))
+            cuts = [c.dump() for c in aiassist.retakes(cid, ws, keep, ask or contentorder.default_ask, own)]
+            new[cid] = {"words": editdoc.fingerprint(words[cid]), "asked": asked, "cuts": cuts}
+            return cuts
+        found, failed = aiassist.per_clip(due, read)
+        now = self._retakes()   # Dismiss may have emptied them meanwhile
+        try:
+            self._keep_retakes({**{cid: now.get(cid, v) for cid, v in kept.items()}, **new})
+        except OSError as e:
+            return [i18n.Note("warn.retakes_skipped", reason=str(e))]
+        return [i18n.Note("note.not_checked", cid=cid, detail=i18n.Reason(why)) for cid, why in failed] + (
+            [i18n.Note("warn.retakes_waiting", n=len(found))] if found else [])
+
+    def _keep_retakes(self, data: dict) -> None:
+        self.work.mkdir(parents=True, exist_ok=True)
+        tmp = self.retakes_file.with_suffix(f".{threading.get_ident()}.tmp")   # prepare and Dismiss may both write
+        tmp.write_text(json.dumps(data, ensure_ascii=False))
+        tmp.replace(self.retakes_file)
+
+    def kept_retakes(self, words: dict[str, list], cut: dict[str, set[int]]) -> list[dict]:
+        """The proposals prepare left for the editor, without those for another transcript or already cut in edit.md."""
+        if not settings.ai_enabled("retakes"):
+            return []
+        out = []
+        for cid, v in self._retakes().items():
+            if cid in words and v.get("words") == editdoc.fingerprint(words[cid]):
+                out += [c for c in v["cuts"] if not set(c["words"]) <= cut.get(cid, set())]
+        return out
+
+    def forget_retakes(self) -> None:
+        """The user dismissed the proposals: they do not come back until the clip or the question changes."""
+        if data := self._retakes():
+            self._keep_retakes({cid: {**v, "cuts": []} for cid, v in data.items()})
+
+    def corrections(self, words: dict[str, list]) -> dict[str, dict[int, str]]:
+        """The words corrected in the saved edit.md (Selection.text)."""
+        sel = self._saved(words)
+        return sel.text if sel else {}
+
+    def _saved(self, words: dict[str, list]) -> editdoc.Selection | None:
+        """The saved edit.md; None when it is missing or names a clip that is gone."""
+        try:
+            return editdoc.selection(self.edit_md.read_text(), words) if self.edit_md.exists() else None
+        except ValueError:
+            return None
+
+    def instruction(self, feature: str) -> str:
+        """What the AI is asked for `feature` in this show: the format's own instruction, else the one in Settings."""
+        return self.fmt.prompts.get(feature) or settings.ai_prompt(feature)
+
+    def check_order(self, ready: list, ask=None, text: dict[str, dict[int, str]] | None = None) -> list[str]:
         """Ask the local model to order the numbered clips; warn when it disagrees with the numbering. Its answer
-        is kept in auto_order (offered under Sorting) and asked again only when a clip or transcript changes."""
+        is kept in auto_order (offered under Sorting) and asked again only when the prompt (so a clip, a transcript or
+        the instruction), the provider, its base URL or the model changes. text: the corrected words (default: the saved edit.md's)."""
         if not settings.ai_enabled("order"):   # switched off in Settings: skipped, no note
             return []
-        items = [contentorder.Item(p.clip.id, p.clip.speaker, " ".join(w.text.strip() for w in p.words)) for p in ready]
+        text = self.corrections({p.clip.id: p.words for p in ready}) if text is None else text
+        items = [contentorder.Item(p.clip.id, p.clip.speaker, " ".join(
+            w.text.strip() for w in editdoc.corrected(p.words, text.get(p.clip.id)))) for p in ready]
         ids = [i.clip_id for i in items]
-        key = hashlib.sha256(repr(items).encode()).hexdigest()[:16]
+        provider = aiprovider.provider()
+        asked = (provider, aiprovider.base_url() if provider == "openai" else None, contentorder.model_label(),
+                 contentorder.order_prompt(items, set(ids), self.instruction("order")))
+        key = hashlib.sha256(repr(asked).encode()).hexdigest()[:16]
         auto = self.auto_order or autoorder.AutoOrder()
         got = auto.orders.get("llm")
         if self.meta.get("order_check") != key or got is None:
             if ask is None and contentorder.llm_unavailable():
                 return []
             try:
-                got = contentorder.llm(items, set(ids), ask or contentorder.default_ask)
+                got = contentorder.llm(items, set(ids), ask or contentorder.default_ask, self.instruction("order"))
             except contentorder.Unavailable as e:
-                return [f"numbering not checked by the local model: {e}"]
+                return [i18n.Note("note.order_unchecked", reason=i18n.Reason(str(e)))]
             auto.orders["llm"] = got
             self.meta["auto_order"], self.meta["order_check"] = auto.to_yaml(), key
             self.save_meta()
         if got == ids:
             return []
         moved = [c for c, g in zip(ids, got) if c != g]
-        return [f"the local model would order the clips {' '.join(got)} ({len(moved)} of {len(ids)} moved): check the "
-                "numbering, or pick 'Content (local model)' under Sorting"]
+        return [i18n.Note("note.order_differs", order=" ".join(got), moved=len(moved), total=len(ids))]
 
     def sources(self, transcriber: Transcriber | None = None
                 ) -> tuple[dict[str, tuple[str, Source]], Source | None, Source | None]:
@@ -318,7 +419,7 @@ class Episode:
             target = kept.get("target")
             cut = self.played(made_from.read_text() if made_from.exists() else None, on, speedup, transcriber, target)
         except ValueError as e:   # the render names clips that are gone (split, renamed)
-            return notes + [i18n.Note("warn.render_stale", name=out.name, detail=str(e))], None
+            return notes + [i18n.Note("warn.render_stale", name=out.name, detail=e)], None
         return self._check_render(out, cut, ready, notes, on, speedup, target)
 
 

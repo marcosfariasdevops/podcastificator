@@ -1,19 +1,20 @@
 """The AI features switched off in Settings: the episode page hides them, their endpoints refuse them with a reason,
 prepare skips the order check quietly, and off for the whole AI stops the app's own ollama serve. No model runs."""
 import json
+import re
 import threading
 import urllib.error
 import urllib.request
 
 import pytest
 
-from podcastificator import aiprovider, localai, settings, webui
+from podcastificator import aiprovider, i18n, localai, settings, webui
 from podcastificator.webui import FeatureOff, server
 
 from test_prepare_order import FakeTranscriber, make, meta
 from test_webui import finish, split_editor
 
-NO_ASK = {"retakes": "retakes", "fitcuts": "fit_cuts", "eptext": "episode_text", "names": "suggest_names", "order": "check_order"}
+NO_ASK = {"retakes": "retakes", "fitcuts": "fit_cuts", "eptext": "episode_text", "names": "suggest_names", "order": "check_order", "review": "review", "fillers": "find_fillers", "topics": "topics"}
 
 
 def ai_refusal(feature):
@@ -221,5 +222,7 @@ def test_turning_the_ai_off_is_refused_while_a_job_runs(tmp_path, monkeypatch):
 def test_the_pages_have_the_switches():
     editor_page, projects = webui.PAGE.read_text(), (webui.PAGE.parent / "projects.html").read_text()
     assert "const aiOn = kind" in editor_page and "aiFeatures:d.aiFeatures" in editor_page
-    assert editor_page.count("aiNote(") >= 4 and "aiOn('eptext')" in editor_page
+    assert "AI.filter(f => aiOn(f.k))" in editor_page and editor_page.count("aiOff()") == 2   # defined, and shown once at most
+    kinds = set(re.findall(r"^  \{ k:'(\w+)'", editor_page, re.M))
+    assert kinds == set(settings.AI_FEATURES) and all(f"editor.as.{k}" in i18n.catalogue("en") for k in kinds)
     assert 'id="aif-on"' in projects and "data-aif" in projects and "wireAiFeatures(g)" in projects

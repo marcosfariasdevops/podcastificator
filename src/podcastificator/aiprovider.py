@@ -38,6 +38,10 @@ class Unavailable(RuntimeError):
     pass
 
 
+class NoAnswer(Unavailable):
+    """The server is gone or too slow, so asking it for more is no use (another bad answer may be worth it)."""
+
+
 def load() -> dict:
     try:
         data = yaml.safe_load(SETTINGS.read_text())
@@ -114,7 +118,8 @@ def status() -> dict:
 REASONS = ("status.ollama_not_running", "status.ollama_unreachable", "status.model_not_pulled", "status.no_key",
            "status.no_model", "status.ai_off", "status.key_refused", "status.key_no_access", "status.no_such_model",
            "status.rate_limit", "status.api_error_code", "status.api_error", "status.cannot_reach_provider",
-           "status.declined", "status.key_no_list", "status.no_credits")
+           "status.declined", "status.too_long", "status.timeout", "status.no_topics", "status.topics_count", "status.topics_few",
+           "status.key_no_list", "status.no_credits")
 
 
 @cache
@@ -194,7 +199,8 @@ def ask(prompt: str, p: str | None = None) -> str:
         r = _client(p).chat.completions.create(model=model(p), messages=[{"role": "user", "content": prompt}])
         return r.choices[0].message.content or ""
     except tuple(e for e, _ in _errors(p)) as e:
-        raise Unavailable(f"llm: {_reason(p, e)}") from e
+        gone = isinstance(e, __import__(SDK[p]).APIConnectionError)   # also a timeout
+        raise (NoAnswer if gone else Unavailable)(f"llm: {_reason(p, e)}") from e
 
 
 def _ask_anthropic(client, prompt: str) -> str:

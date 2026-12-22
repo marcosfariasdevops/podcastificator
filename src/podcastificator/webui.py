@@ -37,7 +37,7 @@ from urllib.parse import parse_qs, quote, unquote
 import yaml
 
 from . import (aiassist, aiprovider, audio, autocut, autoorder, config, contentorder, editdoc, i18n, localai, notices,
-               portal, settings, split, waveform, whispermodels)
+               portal, prompts, settings, split, waveform, whispermodels)
 from .clips import AUDIO_EXT, clip_key
 from .episode import Episode, cut_list, read_score, renders
 from .config import EditSettings, Format, load_format
@@ -146,6 +146,10 @@ class Editor:
         self.auto = ep.auto_order
         self.outdated = ep.outdated(self.transcriber)
 
+    def _said(self, sel: Selection, cid: str) -> list:
+        """The clip's words as the page shows them, corrections in: what the AI features read."""
+        return editdoc.corrected(self.sources[cid].words, sel.text.get(cid))
+
     def _text(self) -> str:
         return self.edit_md.read_text() if self.edit_md.exists() else ""
 
@@ -159,7 +163,8 @@ class Editor:
             num = sorted(ids, key=clip_key)                    # guess, and the local model's check if prepare ran it
             items = [contentorder.Item(c, self.speakers[c], " ".join(w.text.strip() for w in self.sources[c].words))
                      for c in num]
-            orders = {"received": num, "heuristic": contentorder.heuristic(items, set(num)),
+            host = next(iter(self.episode.fmt.speakers), None) if self.episode else None
+            orders = {"received": num, "heuristic": contentorder.heuristic(items, set(num), host=host),
                       **(self.auto.orders if self.auto else {})}
             unavailable = {}
         else:
@@ -206,9 +211,10 @@ class Editor:
         """Everything the page starts from: clips with their words, the current selection, a version to save against."""
         text = self._text()
         sel = self._selection(text)
-        respelled = [e.clip_id for e in editdoc.read(text, self._words())[0] if e.respelled] if text else []
+        notes = editdoc.read(text, self._words())[1] if text else []
         return {
-            "title": self.title, "maxDuration": self.max_duration, "maxSpeedup": self.edit.max_speedup,
+            "retranscribed": [n.values["cid"] for n in notes if n.key == "note.transcript_changed"],   # until a save
+            "title": self.title, "maxDuration": self.max_duration, "maxSpeedup": self.edit.max_speedup, "gap": self.edit.gap,
             "version": _version(text), "savedAt": self.saved_at(), "outdated": self.outdated,
             "canSplit": self.episode is not None, "canRun": self.episode is not None,
             "aiUnavailable": aiprovider.reason_text(reason := contentorder.llm_unavailable() if self.episode else None),
@@ -217,8 +223,10 @@ class Editor:
             "vocabulary": (self.episode.meta.get("vocabulary") or "") if self.episode else "",
             "fillers": list(self.episode.fmt.check.fillers) if self.episode else [],
             "job": self.job.dump() if self.job else None,
+            "proposals": self.episode.kept_retakes(
+                {cid: w for cid, w in self._words().items() if cid not in sel.dropped}, sel.cut) if self.episode else [],
             "episodeText": f.read_text() if self.episode and (f := self.episode.notes_file).exists() else None,
-            "respelled": respelled, "renders": self.renders(), "sorting": self.sorting(),
+            "renders": self.renders(), "sorting": self.sorting(),
             "provenance": self.provenance(), **_dump(sel),
             "clips": {cid: {"speaker": self.speakers[cid], "duration": s.duration,
                             "words": [{"s": w.start, "e": w.end, "t": w.text.strip(), "line": w.line} for w in s.words]}
@@ -301,9 +309,10 @@ class Editor:
             old = self._current(version)
             sel = self._selection(old)
             sp, _ = self._split_plan(clip_id, pieces, at, fill)
+            said = {cid: v for cid, v in sel.text.items() if cid != clip_id}
             self.episode.split(sp)
-            try:
-                warnings = self.episode.prepare(log=log, transcriber=self.transcriber)
+            try:   # with the corrections: edit.md still names the clip that is gone, so prepare cannot read them there
+                warnings = self.episode.prepare(log=log, transcriber=self.transcriber, text=said, retakes=False)
                 self._reload()
             except Exception as e:
                 raise PrepareFailed("err.split_prepare_failed", detail=i18n.message(e)) from e
@@ -312,7 +321,7 @@ class Editor:
             cut = {cid: v for cid, v in sel.cut.items() if cid != clip_id}
             for cid in ids:
                 cut[cid] = autocut.suggest(self.sources[cid].words, list(self.edit.autocut_phrases), self.edit.edge_window)
-            text = self.preview(Selection(_place(sel.order, clip_id, ids, sp.fills_gaps), dropped, cut))["text"]
+            text = self.preview(Selection(_place(sel.order, clip_id, ids, sp.fills_gaps), dropped, cut, said))["text"]
             return {"version": self._write(old, text), "pieces": ids,
                     "warnings": [w for w in warnings if not _edit_exists(w)]}
 
@@ -396,40 +405,77 @@ class Editor:
             return work(log, ask or contentorder.default_ask)
         return self._start(kind, run)
 
-    def retakes(self, sel: Selection, ask=None) -> dict:
-        """Start the local model's search for retakes and production talk in each kept clip. Proposals only:
+    def _per_clip(self, feature: str, sel: Selection, read, ask=None, key: str = "proposals") -> dict:
+        """Start read(cid, words, keep, ask, instruction) over each kept clip, as the job of an AI feature. Proposals only:
         it never writes edit.md."""
-        self._allowed("retakes")
+        self._allowed(feature)
 
         def work(log, ask):
-            cuts, notes = [], []
-            for cid in sel.order:
-                if cid in sel.dropped:
-                    continue
-                words = self.sources[cid].words
-                keep = set(range(len(words))) - sel.cut.get(cid, set())
+            own = self.episode.instruction(feature)
+
+            def one(cid, words, keep):
                 log(i18n.t("log.asking", cid=cid, model=contentorder.model_label()))
-                try:
-                    cuts += aiassist.retakes(cid, words, keep, ask)
-                except contentorder.Unavailable as e:
-                    notes.append(i18n.t("note.not_checked", cid=cid, detail=aiprovider.reason_text(str(e))))
-            return {"proposals": [c.dump() for c in cuts], "notes": notes}
-        return self._ai("retakes", work, ask)
+                return read(cid, words, keep, ask, own)
+            clips = [(cid, words := self._said(sel, cid), set(range(len(words))) - sel.cut.get(cid, set()))
+                     for cid in sel.order if cid not in sel.dropped]
+            found, failed = aiassist.per_clip(clips, one)
+            return {key: found, "notes": [i18n.t("note.not_checked", cid=cid, detail=aiprovider.reason_text(why)) for cid, why in failed]}
+        return self._ai(feature, work, ask)
+
+    def retakes(self, sel: Selection, ask=None) -> dict:
+        """Start the search for retakes and production talk."""
+        return self._per_clip("retakes", sel, lambda cid, words, keep, ask, own: [
+            c.dump() for c in aiassist.retakes(cid, words, keep, ask, own)], ask)
+
+    def find_fillers(self, sel: Selection, ask=None) -> dict:
+        """Start the search for words that are fillers where they are, beyond the format's list (check.fillers)."""
+        known = {editdoc.tok(f) for f in self.episode.fmt.check.fillers} if self.episode else set()
+        return self._per_clip("fillers", sel, lambda cid, words, keep, ask, own: aiassist.fillers(
+            cid, words, keep, ask, known, own), ask)
+
+    def review(self, sel: Selection, ask=None) -> dict:
+        """Start the search for misheard words; the vocabulary of the show and the episode says how names are spelled."""
+        return self._per_clip("review", sel, lambda cid, words, keep, ask, own: aiassist.corrections(
+            cid, words, keep, ask, self._vocabulary(), own), ask, key="corrections")
+
+    def topics(self, clip_id: str, count: int | None = None, text: dict[str, dict[int, str]] | None = None, ask=None) -> dict:
+        """Start the search for where a clip's subject changes, for the split dialog, in `count` pieces when given."""
+        self._allowed("topics")
+        if clip_id not in self.sources:
+            raise i18n.Missing("err.no_clip", clip_id=clip_id)
+
+        def work(log, ask):
+            log(i18n.t("log.asking", cid=clip_id, model=contentorder.model_label()))
+            try:
+                cuts, labels = aiassist.topics(editdoc.corrected(self.sources[clip_id].words, (text or {}).get(clip_id)), ask,
+                                               count, self.episode.instruction("topics"))
+            except contentorder.Unavailable as e:
+                raise i18n.Failed("err.topics", detail=aiprovider.reason_text(str(e))) from e
+            return {"clip": clip_id, "cuts": cuts, "labels": labels, "notes": []}
+        return self._ai("topics", work, ask)
 
     def _vocabulary(self) -> str:
         return ", ".join(v for v in (self.episode.fmt.vocabulary, self.episode.meta.get("vocabulary")) if v)
 
-    def suggest_names(self, ask=None) -> dict:
-        """Start the local model's search for proper names in the transcripts that the vocabulary lacks. Proposals only."""
+    def suggest_names(self, ask=None, text: dict[str, dict[int, str]] | None = None) -> dict:
+        """Start the local model's search for proper names in the transcripts that the vocabulary lacks. Proposals only.
+        text: the corrected words (default: the saved edit.md's)."""
         self._allowed("names")
         def work(log, ask):
-            found, notes = [], []
+            found, notes, gone = [], [], None
+            said = self.episode.corrections(self._words()) if text is None else text
             for cid, src in self.sources.items():
+                if gone:
+                    notes.append(i18n.t("note.not_read", cid=cid, detail=gone))
+                    continue
                 log(i18n.t("log.asking", cid=cid, model=contentorder.model_label()))
                 try:
-                    found += aiassist.names(" ".join(w.text.strip() for w in src.words), ask)
+                    said_text = " ".join(w.text.strip() for w in editdoc.corrected(src.words, said.get(cid)))
+                    found += aiassist.names(said_text, ask, self.episode.instruction("names"))
                 except contentorder.Unavailable as e:
-                    notes.append(i18n.t("note.not_read", cid=cid, detail=aiprovider.reason_text(str(e))))
+                    why = aiprovider.reason_text(str(e))
+                    notes.append(i18n.t("note.not_read", cid=cid, detail=why))
+                    gone = why if isinstance(e, aiprovider.NoAnswer) else None
             return {"names": aiassist.new_names(found, self._vocabulary()), "notes": notes}
         return self._ai("names", work, ask)
 
@@ -451,8 +497,13 @@ class Editor:
         finally:
             self._busy.release()
 
+    @staticmethod
+    def _part_log(log):
+        """A long transcript is asked for in parts: say which one, since each can take minutes on a CPU."""
+        return lambda n, total: log(i18n.t("log.asking_part", n=n, total=total))
+
     def fit_cuts(self, sel: Selection, ask=None) -> dict:
-        """Start the local model's picks of whole lines to cut so the edit fits max_duration. Proposals only."""
+        """Start the local model's picks of whole sentences to cut so the edit fits max_duration. Proposals only."""
         self._allowed("fitcuts")
         if not self.max_duration:
             raise i18n.Invalid("err.no_max_duration")
@@ -462,17 +513,19 @@ class Editor:
 
         def work(log, ask):
             log(i18n.t("log.asking_cuts", model=contentorder.model_label(), over=f"{over:.0f}"))
-            clips = [(cid, self.sources[cid].words, set(range(len(self.sources[cid].words))) - sel.cut.get(cid, set()))
+            clips = [(cid, self._said(sel, cid), set(range(len(self.sources[cid].words))) - sel.cut.get(cid, set()))
                      for cid in sel.order if cid not in sel.dropped]
-            cuts, saved = aiassist.fit_cuts(clips, over, ask)
-            notes = [i18n.t("note.fit_saves", saved=f"{saved:.0f}", over=f"{over:.0f}")] if saved < over else []
+            own = self.episode.instruction("fitcuts")
+            cuts, saved, failed = aiassist.fit_cuts(clips, over, ask, contentorder.prompt_limit(own), self._part_log(log), own)
+            notes = [i18n.t("note.part_failed", n=n, total=total, detail=aiprovider.reason_text(why)) for n, total, why in failed]
+            notes += [i18n.t("note.fit_saves", saved=f"{saved:.0f}", over=f"{over:.0f}")] if saved < over else []
             return {"proposals": [c.dump() for c in cuts], "notes": notes, "over": over}
         return self._ai("fitcuts", work, ask)
 
     def episode_text(self, sel: Selection, ask=None) -> dict:
         """Start the local model's title, description and topics from the kept text; written to out/<name>-notes.md."""
         self._allowed("eptext")
-        text = aiassist.kept_text([(self.speakers[c], self.sources[c].words,
+        text = aiassist.kept_text([(self.speakers[c], self._said(sel, c),
                                     set(range(len(self.sources[c].words))) - sel.cut.get(c, set()))
                                    for c in sel.order if c not in sel.dropped])
         if not text:
@@ -480,7 +533,8 @@ class Editor:
 
         def work(log, ask):
             log(i18n.t("log.asking_text", model=contentorder.model_label()))
-            md = aiassist.episode_text(self.title, text, ask)
+            own = self.episode.instruction("eptext")
+            md = aiassist.episode_text(self.title, text, ask, contentorder.prompt_limit(own), self._part_log(log), own)
             f = self.episode.notes_file
             f.parent.mkdir(exist_ok=True)
             if f.exists():
@@ -489,7 +543,7 @@ class Editor:
             return {"name": f.name, "text": md}
         return self._ai("eptext", work, ask)
 
-    def check_order(self, ask=None) -> dict:
+    def check_order(self, ask=None, text: dict[str, dict[int, str]] | None = None) -> dict:
         """Start the local model's order check (see Episode.check_order): notes when it disagrees with the
         numbering, and the Sorting options with its order added. Fails when the local AI is not set up."""
         self._allowed("order")
@@ -500,7 +554,7 @@ class Editor:
                 raise i18n.Invalid("err.ai_unavailable", reason=aiprovider.reason_text(reason))
             log(i18n.t("log.asking_order", model=contentorder.model_label()))
             store = ep.prepared(self.transcriber)
-            notes = ep.check_order([store.get(c, build=False) for c in ep.clips()[0]], ask)
+            notes = ep.check_order([store.get(c, build=False) for c in ep.clips()[0]], ask, text)
             self.auto = ep.auto_order
             return {"notes": notes, "sorting": self.sorting()}
         return self._start("order", work)
@@ -551,12 +605,12 @@ class Editor:
             sel = editdoc.selection(text, self._words())
         except ValueError as e:
             raise i18n.Invalid("err.cut_list_stale", name=cut_list(f).name, detail=i18n.message(e)) from None
-        edits, notes = editdoc.read(text, self._words())
+        _, notes = editdoc.read(text, self._words())
         notes = [n.with_values(doc=cut_list(f).name) for n in notes if n.key != "note.clip_not_in_doc"]
         if m := editdoc.STAMPS_RE.search(text):   # clips prepared after this render
             stamped = {kv.split("=", 1)[0] for kv in m[1].split()}
             notes += [i18n.Note("note.clip_newer", cid=cid, name=name) for cid in self.sources if cid not in stamped]
-        return {**_dump(sel), "notes": notes, "respelled": [e.clip_id for e in edits if e.respelled]}
+        return {**_dump(sel), "notes": notes}
 
     def _render(self, name: str) -> Path:
         """Render `name` in out/. Raises LookupError unless it is one with a cut list."""
@@ -916,7 +970,29 @@ def _split_args(body: dict) -> dict:
 
 
 def _dump(sel: Selection) -> dict:
-    return {"order": sel.order, "dropped": sorted(sel.dropped), "cut": {k: sorted(v) for k, v in sel.cut.items()}}
+    return {"order": sel.order, "dropped": sorted(sel.dropped), "cut": {k: sorted(v) for k, v in sel.cut.items()},
+            "text": sel.text}
+
+
+def _load_text(body: dict, clips) -> dict[str, dict[int, str]]:
+    """The corrected words the page sent, {clip id: {word index: text}}; one that says what the transcript says is none."""
+    out = {}
+    try:
+        for cid, said in (body.get("text") or {}).items():
+            words = clips[cid].words if cid in clips else []
+            for i, text in said.items() if words else ():
+                i, text = int(i), " ".join(str(text).split())
+                if not 0 <= i < len(words):
+                    raise i18n.Invalid("err.text_map")
+                own = words[i].text.strip()
+                if text == own:
+                    continue
+                if text != editdoc.clean(text) or not editdoc.tok(text) or not editdoc.tok(own):
+                    raise i18n.Invalid("err.word_text", word=repr(own), text=repr(text), chars=" ".join(editdoc.UNSAFE))
+                out.setdefault(cid, {})[i] = text
+    except AttributeError:   # not a map of maps
+        raise i18n.Invalid("err.text_map") from None
+    return out
 
 
 def _load(body: dict, clips) -> Selection:
@@ -924,7 +1000,7 @@ def _load(body: dict, clips) -> Selection:
     if sorted(order) != sorted(clips):
         raise i18n.Invalid("err.order_all")
     return Selection(order, set(body["dropped"]) & set(clips),
-                     {cid: {int(i) for i in body["cut"].get(cid, [])} for cid in clips})
+                     {cid: {int(i) for i in body["cut"].get(cid, [])} for cid in clips}, _load_text(body, clips))
 
 
 def _handler(editor: Editor | None = None, ws: Workspace | None = None):
@@ -1113,13 +1189,19 @@ def _handler(editor: Editor | None = None, ws: Workspace | None = None):
                 if self.path == "/api/check":
                     return self._json(editor.check(body.get("name") or None))
                 if self.path == "/api/order":
-                    return self._json(editor.check_order())
+                    return self._json(editor.check_order(text=_load_text(body, editor.sources) if "text" in body else None))
                 if self.path == "/api/prepare":
                     vocab = body.get("vocabulary")
                     return self._json(editor.prepare(str(body.get("version", "")), bool(body.get("rebuild")),
                                                      bool(body.get("resetEdit")), None if vocab is None else str(vocab)))
                 if self.path == "/api/names":
-                    return self._json(editor.suggest_names())
+                    return self._json(editor.suggest_names(text=_load_text(body, editor.sources) if "text" in body else None))
+                if self.path == "/api/topics":
+                    n = body.get("pieces")
+                    return self._json(editor.topics(str(body.get("clip", "")), None if n is None else int(n), _load_text(body, editor.sources)))
+                if self.path == "/api/proposals/forget":
+                    editor.episode.forget_retakes() if editor.episode else None
+                    return self._json({"ok": True})
                 if self.path == "/api/vocabulary":
                     return self._json(editor.add_vocabulary(body.get("names")))
                 sel = _load(body, editor.sources)
@@ -1129,6 +1211,10 @@ def _handler(editor: Editor | None = None, ws: Workspace | None = None):
                     return self._json(editor.episode_text(sel))
                 if self.path == "/api/retakes":
                     return self._json(editor.retakes(sel))
+                if self.path == "/api/fillers":
+                    return self._json(editor.find_fillers(sel))
+                if self.path == "/api/review":
+                    return self._json(editor.review(sel))
                 if self.path == "/api/preview":
                     return self._json(editor.preview(sel, bool(body.get("speed")), _target(body)))
                 if self.path == "/api/save":
@@ -1214,6 +1300,8 @@ def settings_status(ws: Workspace) -> dict:
             "episodesFixedText": None if not ws.fixed else i18n.t("settings.set_by_cli") if ws.fixed == settings.COMMAND_LINE
             else i18n.t("settings.set_by", name=ws.fixed),
             "aiFeatures": {k: i18n.t(f"ai_feature.{k}") for k in settings.AI_FEATURES},
+            "aiPrompts": {k: {"text": settings.ai_prompt(k), "default": prompts.DEFAULTS[k], "answer": prompts.ANSWER[k]}
+                          for k in settings.AI_FEATURES},
             "transcription": {"model": (d := config.defaults())["transcription"]["model"], "language": d["language"]},
             "window": notices.BUS.attached, "picker": portal.available(), "flatpak": bool(os.environ.get("FLATPAK_ID"))}
 

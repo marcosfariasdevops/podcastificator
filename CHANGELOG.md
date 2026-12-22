@@ -6,6 +6,39 @@ formats, commands and files.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-22
+
+### Added
+
+- **Find** (Ctrl+F) looks for a word or a phrase in every clip, ignoring case, accents and punctuation, with a count and next and previous. **Redo** (Ctrl+Shift+Z or Ctrl+Y) repeats an undone change.
+- **Listen to episode** plays the whole episode as edited without a render: cuts and dropped clips are skipped, clips are apart by the format's gap, and the transcript follows. Space plays and pauses.
+- The transcript can be edited with the keyboard: arrow keys move by word and by line, Shift selects, Delete or Enter cuts or restores, F2 corrects the word. It is one tab stop, and a screen reader hears each word and whether it is cut. **Keyboard shortcuts** above the transcript lists the keys.
+- **Review transcript**: the AI lists words the transcription misheard, to accept one by one or all together. It knows the vocabulary of the show and the episode.
+- **By topic (AI)** in the split dialog places the cuts where the subject changes, with a label per piece.
+- **Find filler words**: the AI proposes words such as "tipo" or "like" where they only fill time. The fixed list, its count and the score do not change.
+- **Settings → AI → Find retakes after Prepare** (off by default) searches for retakes and production talk at the end of Prepare; the proposals wait in the Assistant.
+- The editor has an **Assistant** tab with every AI feature, its results and a link to its instruction. They were spread over four places, each with its own "AI not set up" note.
+- A word's text can be corrected in the editor: **Correct words** above the transcript, or a double click on the word. Its audio, its times and the cuts do not change, Ctrl+Z undoes it, and the AI features read the corrected text. `edit.md` keeps it as `Cuité<!--was quiter-->`.
+- **Settings → AI → Instructions**: what each AI feature is asked can be rewritten, with **Restore default**. A show can have its own under `ai.prompts` in its format.
+
+### Changed
+
+- An `edit.md` with corrected words, or a show format with `ai.prompts`, needs this version or a newer one: 0.5.0 can cut a word corrected to several, and it refuses the format.
+- Clips without numbers are ordered by what they say: each answer goes after the question it shares the most telling words with, and Portuguese and English greetings and goodbyes mark the start and the end.
+- A warning says when every file was taken for the same speaker in a format with two or more.
+
+### Fixed
+
+- Saving from the page keeps the words corrected by hand in `edit.md`; it wrote the transcript's spelling back.
+- The AI order check asks again after the provider or the model changes; it kept returning the previous model's order.
+- Host and guest files recorded in separate sessions were placed as every question, then every answer (or the reverse), and the order was called certain. The speakers are now interleaved, each in recording order, then matched by content in `prepare`, with a warning to check the order.
+- **Find retakes** and **Suggest cuts to fit** propose whole sentences. They took each Whisper segment for a sentence, and an accepted cut could leave half of one.
+- The local model gets a context that holds the whole transcript: Ollama's default of 4096 tokens cut longer episodes short without a word. Cuts to fit and the episode text of a longer episode are asked for in parts, and what still does not fit is reported instead of answered from half the text.
+- **Suggest cuts to fit** says which parts of a long transcript got no answer, and why. When the model's server is gone or too slow, the AI jobs stop instead of waiting once per part or clip.
+- The notes of the AI order check are translated.
+- Clipping, dropouts and other findings of one kind about the recordings show as one item that opens to list each clip, and what the edit can fix comes first; one clipping note per clip hid the rest.
+- In Portuguese, the score's grade and breakdown, the "+N more" of a list of times and the reason an old render can no longer be checked are no longer in English.
+
 ## [0.5.0] - 2026-12-21
 
 ### Added
@@ -86,7 +119,8 @@ The first release: what the project does before it had releases.
 - Optional local AI with its own Ollama: retakes, cuts to fit, order check, proper names and episode text.
 - `podcastifiator --version`.
 
-[Unreleased]: https://github.com/marcosfariasdevops/podcastificator/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/marcosfariasdevops/podcastificator/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/marcosfariasdevops/podcastificator/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/marcosfariasdevops/podcastificator/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/marcosfariasdevops/podcastificator/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/marcosfariasdevops/podcastificator/compare/v0.2.0...v0.3.0

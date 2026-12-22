@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from podcastificator import editdoc, webui
+from podcastificator import aiprovider, contentorder, editdoc, i18n, settings, webui
 from podcastificator.cutlist import Source, plan
 from podcastificator.editdoc import Selection
 from podcastificator.episode import Episode
@@ -46,12 +46,6 @@ def test_written_selection_plays_what_was_picked_without_notes():
     assert heard(cut, c) == [("003", "cinco"), ("001", "bom dia")]
     assert cut.notes == ()                                   # a dropped clip is not "missing from edit.md"
     assert editdoc.selection(md, words_of(c)) == sel
-
-
-def test_hand_corrections_are_flagged():
-    c = clips3()
-    edits, _ = editdoc.read(doc(c).replace("cinco", "Cinko"), words_of(c))
-    assert [e.clip_id for e in edits if e.respelled] == ["003"]
 
 
 @pytest.fixture
@@ -217,7 +211,7 @@ def test_a_renders_cut_list_loads_back_as_a_selection(editor, tmp_path):
     editor.out_dir = out
     got = editor.cuts_of("ep-v1.mp3")
     assert (got["order"], got["dropped"], got["cut"]["001"]) == (old.order, ["003"], [0, 1])
-    assert got["notes"] == [] and got["respelled"] == []
+    assert got["notes"] == [] and got["text"] == {}
     assert editor.edit_md.read_text() == doc(c)                                 # loading never writes
     for bad in ("ep-v2.mp3", "ep-v1.edit.md", "../edit.md"):
         with pytest.raises(LookupError):
@@ -529,6 +523,57 @@ def test_order_check_job_offers_the_models_order_or_says_why_it_cannot(tmp_path,
     assert by["llm"] == ids[::-1] and ed.state()["sorting"] == j["result"]["sorting"]
 
 
+def test_order_check_asks_again_only_when_the_model_or_provider_changes(tmp_path, prepared_guest):
+    ep, ed = split_editor(tmp_path, prepared_guest)
+    ids, asked = sorted(ed.sources), []
+
+    def check():
+        asked.append(0)
+        def ask(p):
+            asked[-1] += 1
+            return json.dumps(ids[::-1])
+        assert finish(ed, ed.check_order(ask=ask))["error"] is None
+        return asked[-1]
+    assert [check(), check()] == [1, 0]
+    settings.save({"ollama_model": "qwen2.5:7b"})
+    assert [check(), check()] == [1, 0]
+    aiprovider.save("anthropic")
+    assert [check(), check()] == [1, 0]
+    ep.meta["order_check"] = "0123456789abcdef"      # a key from before it covered the model
+    assert [check(), check()] == [1, 0]
+    aiprovider.save("openai", {"openai": "m"}, base_url="http://127.0.0.1:1/v1")
+    assert [check(), check()] == [1, 0]
+    aiprovider.save("openai", base_url="http://127.0.0.1:2/v1")
+    assert [check(), check()] == [1, 0]
+
+
+def test_order_check_keeps_the_stored_order_while_the_new_model_is_not_available(tmp_path, prepared_guest):
+    ep, ed = split_editor(tmp_path, prepared_guest)
+    ids = sorted(ed.sources)
+    finish(ed, ed.check_order(ask=lambda p: json.dumps(ids[::-1])))
+    settings.save({"ollama_model": "qwen2.5:7b"})
+    store = ep.prepared(ed.transcriber)
+    assert ep.check_order([store.get(c, build=False) for c in ep.clips()[0]]) == []   # conftest: no local model
+    assert ep.auto_order.orders["llm"] == ids[::-1]
+
+
+def test_a_transcript_over_the_limit_is_asked_in_parts_or_refused_with_a_reason(tmp_path, prepared_guest, monkeypatch):
+    ep, ed = split_editor(tmp_path, prepared_guest)
+    sel = ed._selection(ed._text())
+    monkeypatch.setattr(contentorder, "prompt_limit", lambda *a: 12)
+    ed.max_duration = 1
+    j = finish(ed, ed.fit_cuts(sel, ask=lambda p: "[]"))
+    assert j["error"] is None and any(x.startswith("part 2 of") for x in j["log"])
+    j = finish(ed, ed.episode_text(sel, ask=lambda p: '{"title": "T", "description": "d", "topics": []}'))
+    assert any(x.startswith("part 2 of") for x in j["log"])
+
+    def too_long(p):
+        raise contentorder.Unavailable("llm: the transcript is too long for the local model")
+    j = finish(ed, ed.check_order(ask=too_long))
+    note, = i18n.localize(j["result"], "pt-BR")["notes"]
+    assert note == "ordem dos clipes não verificada pela IA: llm: a transcrição é longa demais para o modelo local"
+
+
 def test_retakes_job_proposes_without_writing_and_needs_the_local_ai(tmp_path, prepared_guest):
     ep, ed = split_editor(tmp_path, prepared_guest)
     sel = ed._selection(ed._text())
@@ -573,7 +618,7 @@ def test_fit_cuts_job_proposes_without_writing(tmp_path, prepared_guest):
     assert j["error"] is None and len(r["proposals"]) == 1 and r["over"] > 0
     assert ep.edit_md.read_bytes() == before
     page = webui.PAGE.read_text()
-    assert "data-ai-fit" in page and "function fitCuts" in page
+    assert "data-ai-fit" in page and "editor.ai.fit.fits" in page
 
 
 def test_episode_text_job_writes_notes_and_keeps_a_bak(tmp_path, prepared_guest):
