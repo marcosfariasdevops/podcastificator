@@ -547,6 +547,20 @@ def test_order_check_asks_again_only_when_the_model_or_provider_changes(tmp_path
     assert [check(), check()] == [1, 0]
     ep.meta["order_check"] = "0123456789abcdef"      # a key from before it covered the model
     assert [check(), check()] == [1, 0]
+    aiprovider.save("openai", {"openai": "m"}, base_url="http://127.0.0.1:1/v1")
+    assert [check(), check()] == [1, 0]
+    aiprovider.save("openai", base_url="http://127.0.0.1:2/v1")
+    assert [check(), check()] == [1, 0]
+
+
+def test_order_check_keeps_the_stored_order_while_the_new_model_is_not_available(tmp_path, prepared_guest):
+    ep, ed = split_editor(tmp_path, prepared_guest)
+    ids = sorted(ed.sources)
+    finish(ed, ed.check_order(ask=lambda p: json.dumps(ids[::-1])))
+    settings.save({"ollama_model": "qwen2.5:7b"})
+    store = ep.prepared(ed.transcriber)
+    assert ep.check_order([store.get(c, build=False) for c in ep.clips()[0]]) == []   # conftest: no local model
+    assert ep.auto_order.orders["llm"] == ids[::-1]
 
 
 def test_retakes_job_proposes_without_writing_and_needs_the_local_ai(tmp_path, prepared_guest):

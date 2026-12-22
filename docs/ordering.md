@@ -46,6 +46,9 @@ flowchart TD
     check --> edit
 ```
 
+The answer of the AI order check is kept in `episode.yaml`, and the AI is asked again only when the clips, their
+transcripts, the AI provider or the model change.
+
 Every guess prints a warning, for example `005_Guest.mp3 ← guest-a.mp3 (placed by alternation, check it)`.
 `new --dry-run` previews and writes nothing. The result is recorded under `auto_order:` in `episode.yaml`.
 The speaker comes from the format's `speaker_rules`; a file no rule matches is named `NNN_Unknown`, and `prepare`
