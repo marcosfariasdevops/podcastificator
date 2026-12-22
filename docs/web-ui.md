@@ -106,6 +106,39 @@ writes `edit.md` with cuts as `~~text~~` and the old file kept as `edit.md.bak`;
 in `out/`, newest first, to play in the page, each with the cut list it was made from. **Load these cuts** brings
 a render's cuts back into the page as unsaved changes (Ctrl+Z undoes); Save writes them to `edit.md`.
 
+The transcript works without a mouse. It is one tab stop: Tab reaches the current word (underlined, also the last one
+clicked), and a screen reader hears each word you move to and whether it is cut. **Keyboard shortcuts** above the
+transcript lists the same keys:
+
+| Key | What it does |
+| --- | --- |
+| ← → | previous or next word, on into the next line or clip |
+| ↑ ↓ | the line above or below |
+| Home, End | start or end of the line |
+| Shift + a key above | select words, within the clip |
+| Delete, Enter | cut the word or the selection, or restore it when all of it is cut; one Ctrl+Z undoes it |
+| F2 | correct the word's text; Enter or Esc goes back to the word |
+| Space | play the episode as edited, or pause |
+| Esc | clear the selection, or stop playing |
+| Ctrl+F | find words in every clip |
+| Ctrl+Z | undo |
+| Ctrl+Shift+Z, Ctrl+Y | redo |
+| Ctrl+S | save |
+
+**▶ Listen to episode** above the transcript, or Space, plays the episode in its order as edited: it skips the cuts and
+the dropped clips, waits the format's gap between clips, lights up the word playing and scrolls along until you scroll
+away. It starts from the current word when that is in view, else from the clip at the top, and a pause leaves the current
+word where the sound stopped, ready to cut. An edit made while it plays counts from the next word. It is a preview:
+loudness, auto fix, speed to fit, shortened pauses, intro and outro need a render. Space keeps its usual meaning in a text
+field or on a button.
+
+**⌕ Find**, or Ctrl+F, looks for words in the text as shown, corrections included. Case and accents do not matter, nor does
+punctuation unless you type some, and a phrase is found across lines but not across clips. Matches are marked, also in
+struck text, with a count such as "3 of 12"; a dropped clip shows no text, so it is not searched. Enter goes to the next
+match and Shift+Enter to the previous one. Esc closes the bar and leaves you on the word found, ready to cut.
+
+**Undo** has a **Redo** beside it: it repeats what was undone, until you make another change.
+
 To correct a misheard word, double-click it, or turn on **✎ Correct words** above the transcript, where a click corrects
 instead of cutting (Esc turns it off). Enter applies the text, Esc leaves it; empty text, or **Use the transcript's**,
 goes back to the original. It can be several words, needs a letter or digit, and cannot hold `~ { } < >`. A corrected

@@ -8,6 +8,9 @@ formats, commands and files.
 
 ### Added
 
+- **Find** (Ctrl+F) looks for a word or a phrase in every clip, ignoring case, accents and punctuation, with a count and next and previous. **Redo** (Ctrl+Shift+Z or Ctrl+Y) repeats an undone change.
+- **Listen to episode** plays the whole episode as edited without a render: cuts and dropped clips are skipped, clips are apart by the format's gap, and the transcript follows. Space plays and pauses.
+- The transcript can be edited with the keyboard: arrow keys move by word and by line, Shift selects, Delete or Enter cuts or restores, F2 corrects the word. It is one tab stop, and a screen reader hears each word and whether it is cut. **Keyboard shortcuts** above the transcript lists the keys.
 - **Review transcript**: the AI lists words the transcription misheard, to accept one by one or all together. It knows the vocabulary of the show and the episode.
 - **By topic (AI)** in the split dialog places the cuts where the subject changes, with a label per piece.
 - **Find filler words**: the AI proposes words such as "tipo" or "like" where they only fill time. The fixed list, its count and the score do not change.

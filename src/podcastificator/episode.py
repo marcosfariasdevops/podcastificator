@@ -245,7 +245,10 @@ class Episode:
             return cuts
         found, failed = aiassist.per_clip(due, read)
         now = self._retakes()   # Dismiss may have emptied them meanwhile
-        self._keep_retakes({**{cid: now.get(cid, v) for cid, v in kept.items()}, **new})
+        try:
+            self._keep_retakes({**{cid: now.get(cid, v) for cid, v in kept.items()}, **new})
+        except OSError as e:
+            return [i18n.Note("warn.retakes_skipped", reason=str(e))]
         return [i18n.Note("note.not_checked", cid=cid, detail=i18n.Reason(why)) for cid, why in failed] + (
             [i18n.Note("warn.retakes_waiting", n=len(found))] if found else [])
 

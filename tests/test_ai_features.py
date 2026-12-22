@@ -1,8 +1,5 @@
 """Transcript corrections, filler words by context, split by topic, and the search for retakes after prepare."""
 import json
-import re
-import shutil
-import subprocess
 from dataclasses import replace
 
 import pytest
@@ -12,6 +9,7 @@ from podcastificator.contentorder import NoAnswer, Unavailable
 from podcastificator.transcribe import Word
 
 from test_editing import words
+from test_editor_keyboard import KEYS, run
 from test_prepared import FakeTranscriber
 from test_webui import finish, split_editor
 
@@ -194,6 +192,18 @@ def test_ollama_that_does_not_start_is_a_warning_and_starts_only_when_needed(tmp
     assert len(started) == 2   # every clip was read already
 
 
+def test_proposals_that_cannot_be_written_are_a_warning(tmp_path, prepared_guest, monkeypatch):
+    ep, ed = split_editor(tmp_path, prepared_guest)
+    settings.save({"ai_after_prepare": True})
+
+    def full(data):
+        raise OSError("No space left on device")
+    monkeypatch.setattr(ep, "_keep_retakes", full)
+    ep.edit_md.unlink()
+    notes = ep.find_retakes({"001": words("um dois.")}, log=lambda m: None, ask=lambda p: "[]")
+    assert len(notes) == 1 and "No space left" in str(notes[0])
+
+
 def test_dismiss_while_prepare_asks_is_kept(tmp_path, prepared_guest):
     ep, ed = split_editor(tmp_path, prepared_guest)
     settings.save({"ai_after_prepare": True, "ai_features": {"order": False}})
@@ -207,22 +217,9 @@ def test_dismiss_while_prepare_asks_is_kept(tmp_path, prepared_guest):
 
 
 def test_accepting_corrections_in_the_page_is_one_undoable_change(tmp_path):
-    node = shutil.which("node")
-    if not node:
-        pytest.skip("no node")
-    page = webui.PAGE.read_text(encoding="utf-8")
-    cut = lambda a, b: re.search(rf"^{a}.*?(?=^{b})", page, re.S | re.M)[0]  # noqa: E731
-    script = (cut("const wt = ", "const norm") + cut(r"function change\(", "const setCut") + cut("const fixes = ", r"function fixesPanel")
-              + cut(r"function acceptFixes\(", r"function namesPanel")) + """
-const changed = () => {}, w = t => ({ t });
-const S = { order: ['001'], dropped: new Set(), cut: { '001': new Set() }, text: {}, undo: [],
-  clips: { '001': { words: ['em', 'quiter', 'e', 'neuiorque'].map(w) } },
-  fixes: [{ clip: '001', words: [1], heard: 'quiter', text: ['Cuité'] }, { clip: '001', words: [3], heard: 'neuiorque', text: ['New York'] }] };
-const out = [], see = () => out.push([fixes().length, S.undo.length, [0, 1, 2, 3].map(i => wt('001', i)).join(' ')]);
-see(); acceptFixes([fixes()[0]]); see(); undo(); see(); acceptFixes(fixes()); see(); undo(); see();
-console.log(JSON.stringify(out));
-"""
-    (tmp_path / "f.js").write_text(script)
-    out = json.loads(subprocess.run([node, str(tmp_path / "f.js")], capture_output=True, text=True, check=True).stdout)
-    heard = "em quiter e neuiorque"
-    assert out == [[2, 0, heard], [1, 1, "em Cuité e neuiorque"], [2, 0, heard], [0, 1, "em Cuité e New York"], [2, 0, heard]]
+    got = run(tmp_path, KEYS + " fixes acceptFixes", """
+S.fixes = [{ clip:'001', words:[2], heard:'Cuité.', text:['Quité.'] }, { clip:'001', words:[3], heard:'Hoje', text:['Ontem'] }];
+const see = () => out([fixes().length, S.undo.length, wt('001', 2), wt('001', 3)]);
+see(); acceptFixes([fixes()[0]]); see(); undo(); see(); acceptFixes(fixes()); see(); undo(); see();""")
+    heard = [2, 0, "Cuité.", "Hoje"]
+    assert got == [heard, [1, 1, "Quité.", "Hoje"], heard, [0, 1, "Quité.", "Ontem"], heard]

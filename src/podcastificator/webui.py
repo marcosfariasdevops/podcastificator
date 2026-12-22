@@ -214,7 +214,7 @@ class Editor:
         notes = editdoc.read(text, self._words())[1] if text else []
         return {
             "retranscribed": [n.values["cid"] for n in notes if n.key == "note.transcript_changed"],   # until a save
-            "title": self.title, "maxDuration": self.max_duration, "maxSpeedup": self.edit.max_speedup,
+            "title": self.title, "maxDuration": self.max_duration, "maxSpeedup": self.edit.max_speedup, "gap": self.edit.gap,
             "version": _version(text), "savedAt": self.saved_at(), "outdated": self.outdated,
             "canSplit": self.episode is not None, "canRun": self.episode is not None,
             "aiUnavailable": aiprovider.reason_text(reason := contentorder.llm_unavailable() if self.episode else None),
