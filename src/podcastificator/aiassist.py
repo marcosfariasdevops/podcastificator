@@ -7,6 +7,7 @@ asked for raises `contentorder.Unavailable`. Nothing is applied until the user a
 from __future__ import annotations
 
 import json
+import math
 import re
 from dataclasses import dataclass
 
@@ -102,17 +103,46 @@ def retakes(clip_id: str, words: list[Word], keep: set[int], ask) -> list[Cut]:
     return out
 
 
-def fit_cuts(clips: list[tuple[str, list[Word], set[int]]], over: float, ask) -> tuple[list[Cut], float]:
-    """Whole sentences to cut, least essential first, until their seconds reach `over`: (cuts, seconds taken)."""
-    # shortcut: one prompt for the whole episode, chunk it if long episodes give poor picks
+def _parts(items: list, limit: int | None, size) -> list[list]:
+    """`items` in runs whose `size` adds up to at most `limit` (one run without a limit)."""
+    out, room = [[]], limit
+    for x in items:
+        if limit is not None:
+            if out[-1] and size(x) > room:
+                out.append([])
+                room = limit
+            room -= size(x)
+        out[-1].append(x)
+    return out
+
+
+def fit_cuts(clips: list[tuple[str, list[Word], set[int]]], over: float, ask, limit: int | None = None
+             ) -> tuple[list[Cut], float]:
+    """Whole sentences to cut, least essential first, until their seconds reach `over`: (cuts, seconds taken). An
+    episode over `limit` bytes is asked for in parts, each to give up its share of the seconds."""
     flat = [(cid, idx, _seconds(words, idx), " ".join(words[i].text.strip() for i in idx))
             for cid, words, keep in clips for idx in sentences(words, keep)]
-    text = "\n".join(f"{n}. ({s:.0f}s) {t}" for n, (_, _, s, t) in enumerate(flat, 1))
+    rows = [(n, secs, f"{n}. ({secs:.0f}s) {t}\n") for n, (_, _, secs, t) in enumerate(flat, 1)]
+    left = sum(r[1] for r in rows) or 1.0
+    out, taken = [], 0.0
+    for part in _parts(rows, limit, lambda r: len(r[2].encode())):
+        if taken >= over:
+            break
+        length = sum(r[1] for r in part)
+        cuts, secs = _fit_part(flat, {r[0] for r in part}, "".join(r[2] for r in part), (over - taken) * length / left, ask)
+        out += cuts
+        taken += secs
+        left -= length   # what one part does not give up, the next ones share
+    return out, taken
+
+
+def _fit_part(flat: list, numbers: set[int], text: str, over: float, ask) -> tuple[list[Cut], float]:
+    asked = math.ceil(over)
     got = answer_json(ask(
-        f"This podcast episode is {over:.0f} seconds longer than allowed. Below is its transcript, one numbered "
+        f"This podcast episode is {asked} seconds longer than allowed. Below is its transcript, one numbered "
         "line per sentence with its length in seconds. Pick whole lines to cut, least essential to the conversation "
         "first (asides, repetition, digressions); never the greetings at the start or the goodbye at the end. Their "
-        f"seconds must add up to at least {over:.0f}. Answer with a JSON array of line numbers, least essential "
+        f"seconds must add up to at least {asked}. Answer with a JSON array of line numbers, least essential "
         f"first, and nothing else.\n\n{text}"))
     if not isinstance(got, list):
         raise Unavailable("llm: answer was not a list of lines")
@@ -120,7 +150,7 @@ def fit_cuts(clips: list[tuple[str, list[Word], set[int]]], over: float, ask) ->
     for n in got:
         if taken >= over:
             break
-        if isinstance(n, bool) or not isinstance(n, int) or not 1 <= n <= len(flat) or n in seen:
+        if isinstance(n, bool) or not isinstance(n, int) or n not in numbers or n in seen:
             continue
         seen.add(n)
         cid, idx, secs, _ = flat[n - 1]
@@ -136,10 +166,31 @@ def kept_text(clips: list[tuple[str, list[Word], set[int]]]) -> str:
     return "\n".join(f"{spk}: {t}" for spk, t in rows if t)
 
 
-def episode_text(title: str, text: str, ask) -> str:
-    # shortcut: the whole kept text goes in one prompt, chunk it if long episodes overflow a small model's context
+def _text_parts(text: str, limit: int) -> list[str]:
+    """`text` in parts of at most `limit` bytes, cut between lines (clips), or between words in a longer line."""
+    rows = [r for line in text.splitlines(keepends=True)
+            for r in ([line] if len(line.encode()) <= limit else re.findall(r"\S+\s*", line))]
+    return ["".join(p) for p in _parts(rows, limit, lambda r: len(r.encode()))]
+
+
+def episode_text(title: str, text: str, ask, limit: int | None = None) -> str:
+    """The title, description and topics as Markdown. A text over `limit` bytes is summed up in parts first, and the
+    episode text is written from those."""
+    what = "the edited transcript"
+    while limit is not None and len(text.encode()) > limit:
+        parts = _text_parts(text, limit)
+        shorter = "\n".join(f"{d} {'; '.join(topics)}" for _, d, topics in
+                            (_ask_text(title, f"part {n} of {len(parts)} of {what}", p, ask) for n, p in enumerate(parts, 1)))
+        if len(shorter) >= len(text):
+            raise Unavailable("llm: answer was not the episode text asked for")
+        text, what = shorter, "a summary, part by part,"
+    t, d, topics = _ask_text(title, what, text, ask)
+    return f"# {t}\n\n{d}\n\n" + "".join(f"- {x}\n" for x in topics)
+
+
+def _ask_text(title: str, what: str, text: str, ask) -> tuple[str, str, list[str]]:
     got = answer_json(ask(
-        f'Below is the edited transcript of a podcast episode titled "{title}". In the language the episode is '
+        f'Below is {what} of a podcast episode titled "{title}". In the language the episode is '
         "spoken in, write: a short title, a description of two or three sentences, and the topics discussed, in "
         'order. Answer with a JSON object {"title": "...", "description": "...", "topics": ["...", "..."]} and '
         f"nothing else.\n\n{text}"))
@@ -147,8 +198,7 @@ def episode_text(title: str, text: str, ask) -> str:
     d = got.get("description") if isinstance(got, dict) else None
     if not (isinstance(t, str) and t.strip() and isinstance(d, str) and isinstance(got.get("topics"), list)):
         raise Unavailable("llm: answer was not the episode text asked for")
-    return (f"# {t.strip()}\n\n{d.strip()}\n\n"
-            + "".join(f"- {x.strip()}\n" for x in got["topics"] if isinstance(x, str) and x.strip()))
+    return t.strip(), d.strip(), [x.strip() for x in got["topics"] if isinstance(x, str) and x.strip()]
 
 
 NAMES_PROMPT = (

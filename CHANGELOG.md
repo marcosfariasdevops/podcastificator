@@ -16,6 +16,8 @@ formats, commands and files.
 - The AI order check asks again after the provider or the model changes; it kept returning the previous model's order.
 - Host and guest files recorded in separate sessions were placed as every question, then every answer (or the reverse), and the order was called certain. The speakers are now interleaved, each in recording order, then matched by content in `prepare`, with a warning to check the order.
 - **Find retakes** and **Suggest cuts to fit** propose whole sentences. They took each Whisper segment for a sentence, and an accepted cut could leave half of one.
+- The local model gets a context that holds the whole transcript: Ollama's default of 4096 tokens cut longer episodes short without a word. Cuts to fit and the episode text of a longer episode are asked for in parts, and what still does not fit is reported instead of answered from half the text.
+- The notes of the AI order check are translated.
 
 ## [0.5.0] - 2026-12-21
 

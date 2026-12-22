@@ -1,3 +1,5 @@
+import json
+
 import pytest
 
 from podcastificator import aiassist
@@ -100,3 +102,44 @@ def test_names_cleans_the_answer_and_new_names_skips_known_ones():
     with pytest.raises(Unavailable):
         aiassist.names("x", ask=lambda p: '"nope"')
     assert aiassist.new_names(["Cuité", "palmas", "Palmas", "João"], "Cuité, Recife") == ["palmas", "João"]
+
+
+def test_fit_cuts_asks_a_long_episode_in_parts_that_share_the_overage():
+    w, prompts = words("a b. " * 40), []
+
+    def ask(p):
+        prompts.append(p)
+        numbers = [int(row.split(".")[0]) for row in p.split("\n\n", 1)[1].splitlines()]
+        return str([999, 1, *numbers])   # 1 is of the first part only
+    cuts, secs = aiassist.fit_cuts([("001", w, set(range(80)))], 9, ask, limit=200)
+    assert len(prompts) > 2 and all(len(p.split("\n\n", 1)[1].encode()) <= 200 for p in prompts)
+    assert 9 <= secs < 11 and len({c.words for c in cuts}) == len(cuts)
+    assert max(c.words[0] for c in cuts) > 40   # not all from the start
+    prompts.clear()
+    aiassist.fit_cuts([("001", w, set(range(80)))], 9, ask)
+    assert len(prompts) == 1
+
+
+def test_fit_cuts_later_parts_make_up_for_one_that_gives_nothing():
+    w, n = words("a b. " * 40), []
+
+    def ask(p):
+        n.append(0)
+        rows = p.split("\n\n", 1)[1].splitlines()
+        return "[]" if len(n) == 1 else str([int(r.split(".")[0]) for r in rows])
+    assert aiassist.fit_cuts([("001", w, set(range(80)))], 9, ask, limit=200)[1] >= 9
+
+
+def test_episode_text_sums_up_a_long_transcript_in_parts_first():
+    prompts = []
+
+    def ask(p):
+        prompts.append(p)
+        return '{"title": "T", "description": "short", "topics": ["x"]}'
+    text = "Host: " + "olá mundo " * 100 + "\nGuest: fim"
+    assert aiassist.episode_text("E", text, ask, limit=300) == "# T\n\nshort\n\n- x\n"
+    bodies = [p.split("\n\n", 1)[1] for p in prompts]
+    assert "".join(bodies[:-1]) == text and all(len(b.encode()) <= 300 for b in bodies)
+    assert "part 1 of" in prompts[0] and "a summary, part by part," in prompts[-1] and "short x" in bodies[-1]
+    with pytest.raises(Unavailable):   # summaries that do not get shorter must not loop for ever
+        aiassist.episode_text("E", text, lambda p: json.dumps({"title": "T", "description": "d" * 999, "topics": []}), limit=300)

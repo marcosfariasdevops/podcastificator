@@ -41,6 +41,10 @@ GOODBYE = [
     for p in (r"\btchau\b", r"\bate (a proxima|mais|logo|amanha)\b", r"\bobrigad[oa]\b", r"\bum abraco\b", r"\bfui\b",
               r"\bfoi mais um", r"\b(good)?bye\b", r"\bsee you\b", r"\bthanks? (you )?for (listening|joining)\b")
 ]
+CONTEXTS = (4096, 8192, 16384)   # tokens; few sizes, since Ollama loads the model again for each new one, and 16k of
+                                 # llama3.2:3b still fits the memory of a machine without a GPU
+ANSWER = 1024         # tokens kept free for the answer
+INSTRUCTIONS = 512    # tokens kept free for what a prompt says around the transcript
 EDGE = 15        # words at a clip's start and end where a greeting or a goodbye counts
 STEM = 6         # letters of a word compared, so "exame" and "exames" or "prevenir" and "prevenção" meet
 STARTS = 4       # orders the search starts from: the one given and shuffles of it
@@ -245,8 +249,27 @@ def ollama_unavailable() -> str | None:
     return None
 
 
+def _tokens(text: str) -> int:
+    """About how many tokens text takes, on the high side: 3 bytes each (Portuguese measures about 3.4)."""
+    return len(text.encode()) // 3 + 1
+
+
+def _num_ctx(prompt: str) -> int:
+    """The context to ask Ollama for. Its own default is 4096 tokens without a large GPU, and it drops what does not
+    fit without a word. Raises Unavailable when not even the largest size holds the prompt and its answer."""
+    for size in CONTEXTS:
+        if _tokens(prompt) + ANSWER <= size:
+            return size
+    raise Unavailable("llm: the transcript is too long for the local model")
+
+
+def prompt_limit() -> int | None:
+    """Bytes of transcript that fit in one request to the provider in use; None for a cloud one (sent whole)."""
+    return (CONTEXTS[-1] - ANSWER - INSTRUCTIONS) * 3 if aiprovider.provider() == "ollama" else None
+
+
 def _ollama_ask(prompt: str) -> str:
-    body = {"model": model(), "stream": False, "options": {"temperature": 0},
+    body = {"model": model(), "stream": False, "options": {"temperature": 0, "num_ctx": _num_ctx(prompt)},
             "messages": [{"role": "user", "content": prompt}]}
     req = urllib.request.Request(f"{ollama_url()}/api/chat", json.dumps(body).encode(), {"Content-Type": "application/json"})
     try:

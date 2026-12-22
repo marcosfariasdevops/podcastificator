@@ -465,7 +465,7 @@ class Editor:
             log(i18n.t("log.asking_cuts", model=contentorder.model_label(), over=f"{over:.0f}"))
             clips = [(cid, self.sources[cid].words, set(range(len(self.sources[cid].words))) - sel.cut.get(cid, set()))
                      for cid in sel.order if cid not in sel.dropped]
-            cuts, saved = aiassist.fit_cuts(clips, over, ask)
+            cuts, saved = aiassist.fit_cuts(clips, over, ask, contentorder.prompt_limit())
             notes = [i18n.t("note.fit_saves", saved=f"{saved:.0f}", over=f"{over:.0f}")] if saved < over else []
             return {"proposals": [c.dump() for c in cuts], "notes": notes, "over": over}
         return self._ai("fitcuts", work, ask)
@@ -481,7 +481,7 @@ class Editor:
 
         def work(log, ask):
             log(i18n.t("log.asking_text", model=contentorder.model_label()))
-            md = aiassist.episode_text(self.title, text, ask)
+            md = aiassist.episode_text(self.title, text, ask, contentorder.prompt_limit())
             f = self.episode.notes_file
             f.parent.mkdir(exist_ok=True)
             if f.exists():
