@@ -1,4 +1,4 @@
-"""The editor by keyboard: the current word and the selection, and listening to the whole episode. The page's own
+"""The editor by keyboard: the current word and the selection, listening to the whole episode, find and redo. The page's own
 functions run in node, over two clips and a dropped one."""
 import json
 import re
@@ -48,7 +48,7 @@ def run(tmp_path, names: str, script: str) -> list:
     return [json.loads(line) for line in done.stdout.splitlines()]
 
 
-KEYS = "isCut wt range lines hasWords checkAt sayWord nextWord moveAt cutAt wordKey setCut change undo snapshot"
+KEYS = "isCut wt range lines hasWords checkAt sayWord nextWord moveAt cutAt wordKey setCut editNow change swap undo snapshot"
 
 
 def test_the_arrows_move_by_word_and_line_across_lines_and_clips(tmp_path):
@@ -92,7 +92,7 @@ def test_the_page_has_one_tab_stop_for_the_words_and_lists_its_shortcuts():
     assert 'id="say" class="sr" role="status" aria-live="polite"' in PAGE
     assert 'popovertarget="keys"' in PAGE
     listed = re.search(r'<div id="keys" popover.*?</dl></div>', PAGE, re.S)[0]
-    for key in ("← →", "↑ ↓", "edges_k", "extend_k", "cut_k", "F2", "space_k", "esc_k", "Ctrl+Z", "Ctrl+S"):
+    for key in ("← →", "↑ ↓", "edges_k", "extend_k", "cut_k", "F2", "space_k", "esc_k", "Ctrl+F", "Ctrl+Z", "redo_keys", "Ctrl+S"):
         assert key in listed
 
 
@@ -143,3 +143,37 @@ def test_the_page_is_told_the_gap_and_says_what_the_preview_leaves_out(tmp_path,
     for lang, words in {"en": ("loudness", "auto fix", "speed to fit"), "pt-BR": ("volume", "correção automática", "acelera")}.items():
         assert all(w in i18n.t("editor.play.episode_title", lang) for w in words)
     assert 'id="playall" title="${th(\'editor.play.episode_title\')}"' in PAGE
+
+
+FIND = "wt hasWords fold bare search"
+
+
+def test_a_phrase_is_found_over_two_lines_whatever_its_case_and_accents_but_not_over_two_clips(tmp_path):
+    got = run(tmp_path, FIND, """
+const at = q => search(q).map(h => [h.cid, h.a, h.b]);
+S.cut['001'].add(3);                                              // struck text counts too
+out(at('cuite hoje')); out(at('  DIA   CUITÉ ')); out(at('é até')); out(at('hoje'));
+out(at('dia, c')); out(at('dia; c')); out(at('fora')); out(at('  ')); out(at('?'));
+S.text = { '001':{ 0:'Xique-Xique da Serra' } }; out(at('serra dia')); out(at('xique-x')); out(at('xique')); out(at('bom'));""")
+    assert got == [[["001", 2, 3]], [["001", 1, 2]], [], [["001", 3, 3], ["003", 2, 2]],
+                   [["001", 1, 2]], [], [], [], [],
+                   [["001", 0, 1]], [["001", 0, 0]], [["001", 0, 0]], []]
+
+
+def test_undo_and_redo_return_to_the_same_saved_state_and_a_new_change_clears_redo(tmp_path):
+    got = run(tmp_path, "isCut wt norm badText setText setCut toggleDrop moveTo editNow change swap undo snapshot dirty", """
+const states = [snapshot()], step = f => { f(); states.push(snapshot()); };
+step(() => setCut('001', [1, 2], true)); step(() => setText('001', 0, 'Boa')); step(() => toggleDrop('002')); step(() => moveTo('003', 0));
+S.saved = snapshot();
+const back = states.slice(0, -1).reverse().every(s => { undo(); return snapshot() === s; }); undo();
+out([back, S.undo.length, S.redo.length, dirty()]);
+const again = states.slice(1).every(s => { redo(); return snapshot() === s; }); redo();
+out([again, S.undo.length, S.redo.length, dirty(), said]);
+undo(); setCut('003', [0], true); out([S.redo.length]); const s = snapshot(); redo(); out(snapshot() === s);""")
+    assert got == [[True, 0, 4, True], [True, 4, 0, False, "Redone"], [0], True]
+
+
+def test_find_and_redo_have_a_button_and_the_find_field_keeps_the_shortcuts_out():
+    assert 'id="findb" title="Ctrl+F"' in PAGE and 'id="redo"' in PAGE and '<form id="fb" role="search" hidden>' in PAGE
+    keys = PAGE.split("fb.addEventListener('keydown'")[1].split("\n});")[0]
+    assert "e.stopPropagation();" in keys

@@ -207,6 +207,8 @@
   .w { scroll-margin:calc(var(--under, 130px) + 12px) 0 70px; }   /* the timeline covers the top of the transcript */
   .w[tabindex] { border-bottom:2px solid var(--s0); }
   .w.sel { background:color-mix(in srgb, var(--s0) 28%, transparent); }
+  .w.hit { background:color-mix(in srgb, var(--warn) 30%, transparent); }
+  .w.hit.on { background:var(--warn); color:var(--sheet); }
   .sr { position:absolute; width:1px; height:1px; margin:0; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
   a.spot { color:inherit; text-decoration:underline dotted 1.5px; text-underline-offset:2px; white-space:nowrap; }
   a.spot:hover { text-decoration-style:solid; color:var(--ink); }
@@ -223,6 +225,13 @@
   #we input { width:100%; font:16px var(--read); color:var(--ink); background:var(--paper); border:1px solid var(--line); border-radius:6px; padding:5px 9px; }
   #we p { margin:6px 0 0; color:var(--mute); overflow-wrap:anywhere; } #we p.we-err { color:var(--cut); } #we p.we-err:empty { display:none; }
   #we div { display:flex; justify-content:flex-end; gap:6px; margin-top:10px; }
+
+  /* find: outside #app like the box above, so a redraw does not take what is being typed */
+  #fb { position:fixed; z-index:4; bottom:16px; left:calc(50% - 50px); transform:translateX(-50%); display:flex; align-items:center; gap:6px; padding:8px 10px;
+        border:1px solid var(--line); border-radius:999px; background:var(--sheet); box-shadow:0 8px 28px #0000002e; font-size:13px; }
+  #fb[hidden] { display:none; }
+  #fb input { width:min(240px, 40vw); font:14px var(--ui); color:var(--ink); background:var(--paper); border:1px solid var(--line); border-radius:999px; padding:6px 12px; }
+  #fb output { min-width:6em; text-align:center; color:var(--mute); white-space:nowrap; }
 
   #keys { width:min(480px, calc(100vw - 32px)); border:1px solid var(--line); border-radius:10px; background:var(--sheet); color:var(--ink);
           padding:18px 22px; box-shadow:0 18px 48px #00000033; font-size:13px; }
@@ -354,6 +363,9 @@
 <div class="wrap" id="app"><p class="hint">{{editor.loading}}</p></div>
 <pre id="md"></pre>
 <form id="we" aria-label="{{editor.word.title}}" hidden></form>
+<form id="fb" role="search" hidden><input id="fb-in" autocomplete="off" aria-label="{{editor.find.label}}" placeholder="{{editor.find.label}}"><output></output>
+  <button type="button" class="quiet" data-find="-1" aria-label="{{editor.find.prev}}" title="{{editor.find.prev}}">↑</button><button type="button" class="quiet" data-find="1" aria-label="{{editor.find.next}}" title="{{editor.find.next}}">↓</button>
+  <button type="button" class="quiet" data-find="0" aria-label="{{editor.close}}" title="{{editor.close}}">✕</button></form>
 <p id="say" class="sr" role="status" aria-live="polite"></p>
 <div id="keys" popover aria-label="{{editor.keys.title}}"><h2>{{editor.keys.title}}</h2><dl>
   <dt>← →</dt><dd>{{editor.keys.word}}</dd>
@@ -364,7 +376,9 @@
   <dt>F2</dt><dd>{{editor.keys.fix}}</dd>
   <dt>{{editor.keys.space_k}}</dt><dd>{{editor.keys.space}}</dd>
   <dt>{{editor.keys.esc_k}}</dt><dd>{{editor.keys.esc}}</dd>
+  <dt>Ctrl+F</dt><dd>{{editor.keys.find}}</dd>
   <dt>Ctrl+Z</dt><dd>{{editor.undo}}</dd>
+  <dt>{{editor.redo_keys}}</dt><dd>{{editor.redo}}</dd>
   <dt>Ctrl+S</dt><dd>{{editor.save}}</dd>
 </dl></div>
 <aside id="rd" aria-label="{{editor.renders.title}}"></aside>
@@ -372,7 +386,7 @@
 <dialog id="pp" aria-label="{{editor.prepare.title}}"></dialog>
 <audio id="au" preload="metadata"></audio>
 <script>
-const S = { clips:{}, order:[], dropped:new Set(), cut:{}, text:{}, fix:false, preview:null, now:null, version:'', saved:'', undo:[], msg:'', speakers:[], renders:[], sorting:null, provenance:{}, canSplit:false,
+const S = { clips:{}, order:[], dropped:new Set(), cut:{}, text:{}, fix:false, preview:null, now:null, version:'', saved:'', undo:[], redo:[], msg:'', speakers:[], renders:[], sorting:null, provenance:{}, canSplit:false,
             canRun:false, vocabulary:'', fillers:new Set(), job:null, flag:null, maxSpeedup:1, speed:false, target:null, props:null, names:null, openGroups:new Set(),
             at:null, from:null };   // at: { cid, i } of the current word, the transcript's one tab stop; from: where a selection with Shift started, in the same clip
 const fmt = t => `${Math.floor(t/60)}:${String(Math.floor(t%60)).padStart(2,'0')}`;
@@ -396,15 +410,17 @@ const snapshot = () => JSON.stringify([S.order, [...S.dropped].sort(), Object.va
 const dirty = () => S.saved !== snapshot();
 
 // ---- changes (each one undoable) ----
+const editNow = () => [ [...S.order], new Set(S.dropped), Object.fromEntries(Object.entries(S.cut).map(([k, v]) => [k, new Set(v)])), S.text ];   // S.text is replaced on a change, never written into
 function change(fn) {
-  S.undo.push([ [...S.order], new Set(S.dropped), Object.fromEntries(Object.entries(S.cut).map(([k, v]) => [k, new Set(v)])), S.text ]);   // S.text is replaced on a change, never written into
+  S.undo.push(editNow()); S.redo = [];
   if (S.undo.length > 200) S.undo.shift();
   fn(); S.msg = ''; changed();
 }
-function undo() {
-  const u = S.undo.pop(); if (!u) return;
-  [S.order, S.dropped, S.cut, S.text] = u; changed(); say(t('editor.say.undone'));
+function swap(from, to, text) {   // one step back or forward; the state it leaves goes on the other list
+  const u = from.pop(); if (!u) return;
+  to.push(editNow()); [S.order, S.dropped, S.cut, S.text] = u; changed(); say(text);
 }
+const undo = () => swap(S.undo, S.redo, t('editor.say.undone')), redo = () => swap(S.redo, S.undo, t('editor.say.redone'));
 const setCut = (cid, idxs, val) => change(() => { for (const i of idxs) val ? S.cut[cid].add(i) : S.cut[cid].delete(i); });
 const badText = s => !norm(s) || /[~{}<>]/.test(s);   // editdoc.UNSAFE
 function setText(cid, i, text) {   // a word's text as one undoable change, its audio and cuts untouched; '' is back to the transcript's. false: refused
@@ -560,6 +576,7 @@ function timeline(p, d) {
       <span>${t('editor.tl.raw', { time:`<b>${fmt(raw)}</b>` })}</span><span>${t('editor.tl.edited', { time:`<b>${fmt(d)}</b>` })}</span>${S.max ? `<span>${t('editor.tl.limit', { time:`<b>${fmt(S.max)}</b>` })}</span>` : ''}${
       S.max && d > S.max ? `<span class="over">${th('editor.tl.over', { time:fmt(d - S.max) })}</span>` : ''}
       <button id="playall" title="${th('editor.play.episode_title')}">${esc(wholeLabel())}</button>
+      <button id="findb" title="Ctrl+F">⌕ ${th('editor.find')}</button>
       <button id="fixw" aria-pressed="${S.fix}" title="${th('editor.word.mode_title')}">✎ ${th('editor.word.mode')}</button>
       <button id="keysb" popovertarget="keys">${th('editor.keys.title')}</button>${S.msg ? `<span class="msg">${esc(S.msg)}</span>` : ''}</div></div>`;
 }
@@ -730,6 +747,7 @@ function render() {
       <span class="state ${dirty() ? 'dirty' : ''}">${running() ? `${esc(verb(S.job.kind))}…` : dirty() ? th('editor.state.unsaved') : th('editor.state.saved')}</span><span class="sp"></span>
       <div class="acts">
         <button id="undo" class="quiet" ${S.undo.length ? '' : 'disabled'} title="Ctrl+Z">${th('editor.undo')}</button>
+        <button id="redo" class="quiet" ${S.redo.length ? '' : 'disabled'} title="${th('editor.redo_keys')}">${th('editor.redo')}</button>
         <button id="mdb" class="quiet" title="${th('editor.md.title')}">edit.md</button>${primary()}<button id="quit" class="quiet" title="${th('editor.quit.title')}">${th('editor.quit')}</button></div></header>
     <nav class="wb-l" aria-label="${th('editor.order.title')}"><p class="lbl">${th('editor.order.title')}</p>${sortSelect()}${S.order.map(cid => { const c = S.clips[cid], drop = S.dropped.has(cid);
       return `<section class="row ${drop ? 'off' : ''} ${cid === cur ? 'cur' : ''}" data-cid="${cid}" data-goto="${cid}" style="--spk:${spkVar(c.speaker)}">
@@ -761,6 +779,7 @@ function render() {
   if (had && !onWord) app.querySelector(had)?.focus({ preventScroll:true });
   scrollTo(0, y); markNow(); placeWord();
   const md = document.getElementById('md'); if (p) md.textContent = p.text;
+  if (FB) refind();
   spy();   // a redraw can change which clip is at the top with no scroll
   if (S.msg !== told) { told = S.msg; if (told) say(told); }
 }
@@ -1344,6 +1363,68 @@ function wordKey(e) {   // a key pressed on a word; true: it was one of ours
   e.preventDefault(); return true;
 }
 
+// ---- find: every clip that is not dropped, over the text as shown, one mark per run of words ----
+const fb = document.getElementById('fb');
+let FB = null;   // while the bar is open: { hits:[{ cid, a, b }], k } with the words from a to b of each match and the one shown
+const fold = s => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s+/g, ' ').trim();
+const bare = s => s.replace(/[^\p{L}\p{N}_\s]/gu, '');
+function search(text) {
+  const q = fold(text), plain = bare(q) === q, hits = [];   // plain: punctuation counts only when it was typed, since a phrase often runs over a comma or a full stop
+  if (q) for (const cid of S.order.filter(hasWords)) {
+    let all = ''; const at = [];   // at: [where the word starts in all, its index]
+    S.clips[cid].words.forEach((_, i) => {
+      const w = plain ? bare(fold(wt(cid, i))) : fold(wt(cid, i)); if (!w) return;
+      if (all) all += ' ';
+      at.push([all.length, i]); all += w;
+    });
+    let n = 0; const word = p => { while (at[n + 1]?.[0] <= p) n++; return at[n][1]; };
+    for (let p = all.indexOf(q); p >= 0; p = all.indexOf(q, p + q.length)) {
+      const a = word(p), b = word(p + q.length - 1), last = hits.at(-1);
+      if (last?.cid !== cid || last.a !== a || last.b !== b) hits.push({ cid, a, b });
+    }
+  }
+  return hits;
+}
+function refind(from = FB.hits[FB.k] ?? S.at) {   // searches again, and stays on the match at or after `from`
+  const pos = (cid, i) => S.order.indexOf(cid) * 1e6 + i, i = from?.a ?? from?.i;
+  FB.hits = search(fb.querySelector('input').value);
+  FB.k = from ? Math.max(0, FB.hits.findIndex(h => pos(h.cid, h.a) >= pos(from.cid, i))) : 0;
+  markHits();
+}
+function markHits() {
+  document.querySelectorAll('.w.hit').forEach(x => x.classList.remove('hit', 'on'));
+  const ws = {};
+  (FB?.hits ?? []).forEach((h, k) => {
+    ws[h.cid] ??= document.getElementById(`clip-${h.cid}`).querySelectorAll('.w');
+    for (let i = h.a; i <= h.b; i++) { ws[h.cid][i].classList.add('hit'); if (k === FB.k) ws[h.cid][i].classList.add('on'); }
+  });
+  const n = FB?.hits.length;
+  fb.querySelector('output').textContent = n ? t('editor.find.count', { k:FB.k + 1, n }) : FB && fold(fb.querySelector('input').value) ? t('editor.find.none') : '';
+  fb.querySelectorAll('[data-find="1"], [data-find="-1"]').forEach(b => b.disabled = !n);
+}
+function goHit(step = 0) {   // to the next or previous match, which becomes the current word
+  const n = FB.hits.length; if (!n) return;
+  FB.k = (FB.k + step + n) % n; const h = FB.hits[FB.k];
+  setAt(h.cid, h.a); markHits();
+  const el = wordEl(S.at); if (!inView(el)) el.scrollIntoView({ block:'center', behavior:glide() });
+}
+function openFind() {
+  FB ??= { hits:[], k:0 }; fb.hidden = false;
+  fb.querySelector('input').focus(); fb.querySelector('input').select(); refind(); goHit();
+}
+function closeFind() {   // back to the word found
+  FB = null; fb.hidden = true; markHits(); markAt(true); wordEl(S.at)?.scrollIntoView({ block:'nearest' });
+}
+fb.addEventListener('submit', e => e.preventDefault());
+fb.addEventListener('input', () => { refind(S.at); goHit(); });
+fb.addEventListener('click', e => { const b = e.target.closest('[data-find]'); if (b) +b.dataset.find ? goHit(+b.dataset.find) : closeFind(); });
+fb.addEventListener('keydown', e => {   // the page's shortcuts stay out of the bar
+  if (e.key === 'Escape') closeFind();
+  else if (e.key === 'Enter' && e.target.id === 'fb-in') { e.preventDefault(); goHit(e.shiftKey ? -1 : 1); }
+  else if ((e.ctrlKey || e.metaKey) && /^[fs]$/i.test(e.key)) { e.preventDefault(); if (e.key.toLowerCase() === 'f') openFind(); }
+  e.stopPropagation();
+});
+
 // ---- input ----
 let paint = null, last = null;   // last: the word just clicked and the undo step it made, for the second click of a double click
 const range = (a, b) => Array.from({ length:Math.abs(b - a) + 1 }, (_, k) => Math.min(a, b) + k);
@@ -1354,7 +1435,7 @@ document.addEventListener('mousedown', e => {
   if (WE && ((WE.cid === cid && WE.i === i) || !applyWord() || !S.fix)) return;   // a click away from the box only closes it
   if (S.fix) return editWord(cid, i);
   if (was?.cid === cid && was.i === i && (e.detail === 2 || e.timeStamp - was.at < 400)) {
-    if (S.undo.at(-1) === was.step) undo();   // the first click's cut
+    if (S.undo.at(-1) === was.step) { undo(); S.redo = was.redo; }   // the first click's cut
     return editWord(cid, i);
   }
   paint = { cid:w.dataset.cid, from:+w.dataset.i, to:+w.dataset.i, val:!isCut(w.dataset.cid, +w.dataset.i) };
@@ -1370,8 +1451,8 @@ document.addEventListener('mouseover', e => {
 });
 document.addEventListener('mouseup', e => {
   if (!paint) return;
-  const p = paint; paint = null; setAt(p.cid, p.to); setCut(p.cid, range(p.from, p.to), p.val); markAt(true);
-  if (p.from === p.to) last = { cid:p.cid, i:p.from, at:e.timeStamp, step:S.undo.at(-1) };
+  const p = paint, redone = S.redo; paint = null; setAt(p.cid, p.to); setCut(p.cid, range(p.from, p.to), p.val); markAt(true);
+  if (p.from === p.to) last = { cid:p.cid, i:p.from, at:e.timeStamp, step:S.undo.at(-1), redo:redone };
 });
 // a word's text: a box under the word, outside #app so a redraw does not take what is being typed
 const we = document.getElementById('we');
@@ -1413,8 +1494,9 @@ addEventListener('resize', placeWord);
 we.addEventListener('submit', e => { e.preventDefault(); applyWord(); });
 we.addEventListener('click', e => { if (e.target.closest('[data-we-own]')) { we.querySelector('input').value = ''; applyWord(); } });
 we.addEventListener('keydown', e => {   // the page's shortcuts stay out of the box, except save
-  if ((e.ctrlKey || e.metaKey) && e.key === 's' && applyWord()) return;
-  if ((e.ctrlKey || e.metaKey) && e.key === 's') e.preventDefault();
+  const out = (e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'f');   // save and find apply the text first
+  if (out && applyWord()) return;
+  if (out) e.preventDefault();
   if (e.key === 'Escape') closeWord();
   e.stopPropagation();
 });
@@ -1444,6 +1526,8 @@ document.addEventListener('click', e => {
   const el = e.target.closest('button,.ts,a.spot'); if (!el) return;
   if (el.id === 'save') save();
   if (el.id === 'undo') undo();
+  if (el.id === 'redo') redo();
+  if (el.id === 'findb') openFind();
   if (el.id === 'playall') whole ? pause() : playEpisode();
   if (el.id === 'fixw') { S.fix = !S.fix; render(); }
   if (el.id === 'quit' && askQuit()) quit();
@@ -1513,8 +1597,13 @@ document.addEventListener('keydown', e => {
     return;
   }
   if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); if (dirty() && !running()) save(); }
-  else if ((e.ctrlKey || e.metaKey) && e.key === 'z') { e.preventDefault(); undo(); }
+  else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f' && !e.shiftKey) { e.preventDefault(); openFind(); }
+  else if ((e.ctrlKey || e.metaKey) && /^[zy]$/i.test(e.key)) {
+    if (e.target.matches?.('textarea, input[type="text"]')) return;   // a text field has its own undo
+    e.preventDefault(); e.shiftKey || e.key.toLowerCase() === 'y' ? redo() : undo();
+  }
   else if (e.key === 'Escape' && S.fix) { S.fix = false; render(); }
+  else if (e.key === 'Escape' && FB) closeFind();
   else if (e.key === 'Escape') stop();
 });
 addEventListener('beforeunload', e => { if (dirty() || SP?.busy || (SP && !spDefault())) e.preventDefault(); });
@@ -1524,7 +1613,7 @@ async function load() {   // the episode from the server, as saved; also after a
   closeWord(); stop();
   Object.assign(S, { title:d.title, max:d.maxDuration, maxSpeedup:d.maxSpeedup ?? 1, savedAt:d.savedAt, gap:d.gap, clips:d.clips, order:d.order, dropped:new Set(d.dropped),
                      version:d.version, text:d.text, renders:d.renders, sorting:d.sorting, provenance:d.provenance,
-                     canSplit:d.canSplit, canRun:d.canRun, aiUnavailable:d.aiUnavailable, aiStartable:d.aiStartable, aiFeatures:d.aiFeatures, outdated:d.outdated, vocabulary:d.vocabulary, fillers:new Set(d.fillers.map(norm)), cut:{}, undo:[], preview:null, props:null, names:null, episodeText:d.episodeText,
+                     canSplit:d.canSplit, canRun:d.canRun, aiUnavailable:d.aiUnavailable, aiStartable:d.aiStartable, aiFeatures:d.aiFeatures, outdated:d.outdated, vocabulary:d.vocabulary, fillers:new Set(d.fillers.map(norm)), cut:{}, undo:[], redo:[], preview:null, props:null, names:null, episodeText:d.episodeText,
                      speakers:[...new Set(d.order.map(cid => d.clips[cid].speaker))] });
   for (const cid of Object.keys(d.clips)) S.cut[cid] = new Set(d.cut[cid] || []);
   S.saved = snapshot();
