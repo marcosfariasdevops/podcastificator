@@ -22,7 +22,7 @@ For a language without a list, and for `auto` (Whisper detects the language per 
 ## What the AI is asked
 
 `ai.prompts` sets this show's instruction for an AI feature, over the one in **Settings → AI → Instructions** and the
-default. The keys are `order`, `retakes`, `fitcuts`, `eptext` and `names`; leave one out to use the one in Settings. Write
+default. The keys are `order`, `retakes`, `fitcuts`, `eptext`, `names`, `review`, `topics` and `fillers`; leave one out to use the one in Settings. Write
 only what you want: the transcript and the answer format are always added. An unknown key, an empty text or one over
 2,000 characters is an error when the format loads.
 

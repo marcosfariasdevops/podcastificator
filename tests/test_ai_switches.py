@@ -14,7 +14,7 @@ from podcastificator.webui import FeatureOff, server
 from test_prepare_order import FakeTranscriber, make, meta
 from test_webui import finish, split_editor
 
-NO_ASK = {"retakes": "retakes", "fitcuts": "fit_cuts", "eptext": "episode_text", "names": "suggest_names", "order": "check_order"}
+NO_ASK = {"retakes": "retakes", "fitcuts": "fit_cuts", "eptext": "episode_text", "names": "suggest_names", "order": "check_order", "review": "review", "fillers": "find_fillers", "topics": "topics"}
 
 
 def ai_refusal(feature):
