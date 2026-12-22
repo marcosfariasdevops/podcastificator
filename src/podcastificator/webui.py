@@ -146,6 +146,10 @@ class Editor:
         self.auto = ep.auto_order
         self.outdated = ep.outdated(self.transcriber)
 
+    def _said(self, sel: Selection, cid: str) -> list:
+        """The clip's words as the page shows them, corrections in: what the AI features read."""
+        return editdoc.corrected(self.sources[cid].words, sel.text.get(cid))
+
     def _text(self) -> str:
         return self.edit_md.read_text() if self.edit_md.exists() else ""
 
@@ -207,8 +211,9 @@ class Editor:
         """Everything the page starts from: clips with their words, the current selection, a version to save against."""
         text = self._text()
         sel = self._selection(text)
-        respelled = [e.clip_id for e in editdoc.read(text, self._words())[0] if e.respelled] if text else []
+        notes = editdoc.read(text, self._words())[1] if text else []
         return {
+            "retranscribed": [n.values["cid"] for n in notes if n.key == "note.transcript_changed"],   # until a save
             "title": self.title, "maxDuration": self.max_duration, "maxSpeedup": self.edit.max_speedup,
             "version": _version(text), "savedAt": self.saved_at(), "outdated": self.outdated,
             "canSplit": self.episode is not None, "canRun": self.episode is not None,
@@ -219,7 +224,7 @@ class Editor:
             "fillers": list(self.episode.fmt.check.fillers) if self.episode else [],
             "job": self.job.dump() if self.job else None,
             "episodeText": f.read_text() if self.episode and (f := self.episode.notes_file).exists() else None,
-            "respelled": respelled, "renders": self.renders(), "sorting": self.sorting(),
+            "renders": self.renders(), "sorting": self.sorting(),
             "provenance": self.provenance(), **_dump(sel),
             "clips": {cid: {"speaker": self.speakers[cid], "duration": s.duration,
                             "words": [{"s": w.start, "e": w.end, "t": w.text.strip(), "line": w.line} for w in s.words]}
@@ -302,9 +307,10 @@ class Editor:
             old = self._current(version)
             sel = self._selection(old)
             sp, _ = self._split_plan(clip_id, pieces, at, fill)
+            said = {cid: v for cid, v in sel.text.items() if cid != clip_id}
             self.episode.split(sp)
-            try:
-                warnings = self.episode.prepare(log=log, transcriber=self.transcriber)
+            try:   # with the corrections: edit.md still names the clip that is gone, so prepare cannot read them there
+                warnings = self.episode.prepare(log=log, transcriber=self.transcriber, text=said)
                 self._reload()
             except Exception as e:
                 raise PrepareFailed("err.split_prepare_failed", detail=i18n.message(e)) from e
@@ -313,7 +319,7 @@ class Editor:
             cut = {cid: v for cid, v in sel.cut.items() if cid != clip_id}
             for cid in ids:
                 cut[cid] = autocut.suggest(self.sources[cid].words, list(self.edit.autocut_phrases), self.edit.edge_window)
-            text = self.preview(Selection(_place(sel.order, clip_id, ids, sp.fills_gaps), dropped, cut))["text"]
+            text = self.preview(Selection(_place(sel.order, clip_id, ids, sp.fills_gaps), dropped, cut, said))["text"]
             return {"version": self._write(old, text), "pieces": ids,
                     "warnings": [w for w in warnings if not _edit_exists(w)]}
 
@@ -410,7 +416,7 @@ class Editor:
                 if gone:   # gone or too slow: the next clips would only wait again
                     notes.append(i18n.t("note.not_checked", cid=cid, detail=gone))
                     continue
-                words = self.sources[cid].words
+                words = self._said(sel, cid)
                 keep = set(range(len(words))) - sel.cut.get(cid, set())
                 log(i18n.t("log.asking", cid=cid, model=contentorder.model_label()))
                 try:
@@ -425,18 +431,21 @@ class Editor:
     def _vocabulary(self) -> str:
         return ", ".join(v for v in (self.episode.fmt.vocabulary, self.episode.meta.get("vocabulary")) if v)
 
-    def suggest_names(self, ask=None) -> dict:
-        """Start the local model's search for proper names in the transcripts that the vocabulary lacks. Proposals only."""
+    def suggest_names(self, ask=None, text: dict[str, dict[int, str]] | None = None) -> dict:
+        """Start the local model's search for proper names in the transcripts that the vocabulary lacks. Proposals only.
+        text: the corrected words (default: the saved edit.md's)."""
         self._allowed("names")
         def work(log, ask):
             found, notes, gone = [], [], None
+            said = self.episode.corrections(self._words()) if text is None else text
             for cid, src in self.sources.items():
                 if gone:
                     notes.append(i18n.t("note.not_read", cid=cid, detail=gone))
                     continue
                 log(i18n.t("log.asking", cid=cid, model=contentorder.model_label()))
                 try:
-                    found += aiassist.names(" ".join(w.text.strip() for w in src.words), ask, self.episode.instruction("names"))
+                    said_text = " ".join(w.text.strip() for w in editdoc.corrected(src.words, said.get(cid)))
+                    found += aiassist.names(said_text, ask, self.episode.instruction("names"))
                 except contentorder.Unavailable as e:
                     why = aiprovider.reason_text(str(e))
                     notes.append(i18n.t("note.not_read", cid=cid, detail=why))
@@ -478,7 +487,7 @@ class Editor:
 
         def work(log, ask):
             log(i18n.t("log.asking_cuts", model=contentorder.model_label(), over=f"{over:.0f}"))
-            clips = [(cid, self.sources[cid].words, set(range(len(self.sources[cid].words))) - sel.cut.get(cid, set()))
+            clips = [(cid, self._said(sel, cid), set(range(len(self.sources[cid].words))) - sel.cut.get(cid, set()))
                      for cid in sel.order if cid not in sel.dropped]
             own = self.episode.instruction("fitcuts")
             cuts, saved, failed = aiassist.fit_cuts(clips, over, ask, contentorder.prompt_limit(own), self._part_log(log), own)
@@ -490,7 +499,7 @@ class Editor:
     def episode_text(self, sel: Selection, ask=None) -> dict:
         """Start the local model's title, description and topics from the kept text; written to out/<name>-notes.md."""
         self._allowed("eptext")
-        text = aiassist.kept_text([(self.speakers[c], self.sources[c].words,
+        text = aiassist.kept_text([(self.speakers[c], self._said(sel, c),
                                     set(range(len(self.sources[c].words))) - sel.cut.get(c, set()))
                                    for c in sel.order if c not in sel.dropped])
         if not text:
@@ -508,7 +517,7 @@ class Editor:
             return {"name": f.name, "text": md}
         return self._ai("eptext", work, ask)
 
-    def check_order(self, ask=None) -> dict:
+    def check_order(self, ask=None, text: dict[str, dict[int, str]] | None = None) -> dict:
         """Start the local model's order check (see Episode.check_order): notes when it disagrees with the
         numbering, and the Sorting options with its order added. Fails when the local AI is not set up."""
         self._allowed("order")
@@ -519,7 +528,7 @@ class Editor:
                 raise i18n.Invalid("err.ai_unavailable", reason=aiprovider.reason_text(reason))
             log(i18n.t("log.asking_order", model=contentorder.model_label()))
             store = ep.prepared(self.transcriber)
-            notes = ep.check_order([store.get(c, build=False) for c in ep.clips()[0]], ask)
+            notes = ep.check_order([store.get(c, build=False) for c in ep.clips()[0]], ask, text)
             self.auto = ep.auto_order
             return {"notes": notes, "sorting": self.sorting()}
         return self._start("order", work)
@@ -570,12 +579,12 @@ class Editor:
             sel = editdoc.selection(text, self._words())
         except ValueError as e:
             raise i18n.Invalid("err.cut_list_stale", name=cut_list(f).name, detail=i18n.message(e)) from None
-        edits, notes = editdoc.read(text, self._words())
+        _, notes = editdoc.read(text, self._words())
         notes = [n.with_values(doc=cut_list(f).name) for n in notes if n.key != "note.clip_not_in_doc"]
         if m := editdoc.STAMPS_RE.search(text):   # clips prepared after this render
             stamped = {kv.split("=", 1)[0] for kv in m[1].split()}
             notes += [i18n.Note("note.clip_newer", cid=cid, name=name) for cid in self.sources if cid not in stamped]
-        return {**_dump(sel), "notes": notes, "respelled": [e.clip_id for e in edits if e.respelled]}
+        return {**_dump(sel), "notes": notes}
 
     def _render(self, name: str) -> Path:
         """Render `name` in out/. Raises LookupError unless it is one with a cut list."""
@@ -935,7 +944,29 @@ def _split_args(body: dict) -> dict:
 
 
 def _dump(sel: Selection) -> dict:
-    return {"order": sel.order, "dropped": sorted(sel.dropped), "cut": {k: sorted(v) for k, v in sel.cut.items()}}
+    return {"order": sel.order, "dropped": sorted(sel.dropped), "cut": {k: sorted(v) for k, v in sel.cut.items()},
+            "text": sel.text}
+
+
+def _load_text(body: dict, clips) -> dict[str, dict[int, str]]:
+    """The corrected words the page sent, {clip id: {word index: text}}; one that says what the transcript says is none."""
+    out = {}
+    try:
+        for cid, said in (body.get("text") or {}).items():
+            words = clips[cid].words if cid in clips else []
+            for i, text in said.items() if words else ():
+                i, text = int(i), " ".join(str(text).split())
+                if not 0 <= i < len(words):
+                    raise i18n.Invalid("err.text_map")
+                own = words[i].text.strip()
+                if text == own:
+                    continue
+                if text != editdoc.clean(text) or not editdoc.tok(text) or not editdoc.tok(own):
+                    raise i18n.Invalid("err.word_text", word=repr(own), text=repr(text), chars=" ".join(editdoc.UNSAFE))
+                out.setdefault(cid, {})[i] = text
+    except AttributeError:   # not a map of maps
+        raise i18n.Invalid("err.text_map") from None
+    return out
 
 
 def _load(body: dict, clips) -> Selection:
@@ -943,7 +974,7 @@ def _load(body: dict, clips) -> Selection:
     if sorted(order) != sorted(clips):
         raise i18n.Invalid("err.order_all")
     return Selection(order, set(body["dropped"]) & set(clips),
-                     {cid: {int(i) for i in body["cut"].get(cid, [])} for cid in clips})
+                     {cid: {int(i) for i in body["cut"].get(cid, [])} for cid in clips}, _load_text(body, clips))
 
 
 def _handler(editor: Editor | None = None, ws: Workspace | None = None):
@@ -1132,13 +1163,13 @@ def _handler(editor: Editor | None = None, ws: Workspace | None = None):
                 if self.path == "/api/check":
                     return self._json(editor.check(body.get("name") or None))
                 if self.path == "/api/order":
-                    return self._json(editor.check_order())
+                    return self._json(editor.check_order(text=_load_text(body, editor.sources) if "text" in body else None))
                 if self.path == "/api/prepare":
                     vocab = body.get("vocabulary")
                     return self._json(editor.prepare(str(body.get("version", "")), bool(body.get("rebuild")),
                                                      bool(body.get("resetEdit")), None if vocab is None else str(vocab)))
                 if self.path == "/api/names":
-                    return self._json(editor.suggest_names())
+                    return self._json(editor.suggest_names(text=_load_text(body, editor.sources) if "text" in body else None))
                 if self.path == "/api/vocabulary":
                     return self._json(editor.add_vocabulary(body.get("names")))
                 sel = _load(body, editor.sources)

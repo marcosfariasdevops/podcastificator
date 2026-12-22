@@ -65,8 +65,19 @@ stateDiagram-v2
 |---|---|
 | delete words or whole lines | that audio is cut |
 | leave `~~text~~` | cut. Auto-suggested cuts come pre-struck; remove the `~~` to keep them |
-| fix a misheard word (`quiter` → `Cuité`) | audio kept, text just corrected |
+| fix a misheard word (`quiter` → `Cuité`) | audio kept, text just corrected; the page shows and keeps it |
 | move a `## 004 · Guest` section | clips play in section order |
 | delete a whole section | clip dropped |
+
+Saving from the page writes a corrected word with the transcript's own beside it, `Cuité<!--was quiter-->`, or
+`{New York}<!--was neuiorque-->` for several words. The note ties the text to its word, so a correction cannot move a
+cut; you can edit the text before it, or delete the whole thing to cut the word. By hand, plain text is enough, but a
+word replaced by several, or by one that looks nothing like it next to a cut, may not be matched to its audio: correct
+those in the page.
+
+Corrections stay through `prepare`. When a clip's transcript changed (new vocabulary, another Whisper model), only the
+ones with a note are kept, since any other difference may be the old transcript's; the page lists such clips under
+**Issues** until you save. Like cuts, corrections are lost for a
+clip whose section is deleted (dropped and saved), a clip you split, and with `--reset-edit`.
 
 Pauses longer than `edit.max_pause` are shortened automatically, and every clip is trimmed to its first and last word.
