@@ -362,6 +362,7 @@
   <dt>{{editor.keys.extend_k}}</dt><dd>{{editor.keys.extend}}</dd>
   <dt>{{editor.keys.cut_k}}</dt><dd>{{editor.keys.cut}}</dd>
   <dt>F2</dt><dd>{{editor.keys.fix}}</dd>
+  <dt>{{editor.keys.space_k}}</dt><dd>{{editor.keys.space}}</dd>
   <dt>{{editor.keys.esc_k}}</dt><dd>{{editor.keys.esc}}</dd>
   <dt>Ctrl+Z</dt><dd>{{editor.undo}}</dd>
   <dt>Ctrl+S</dt><dd>{{editor.save}}</dd>
@@ -443,35 +444,76 @@ async function save() {
 // ---- audio: plays a clip as edited, skipping struck words ----
 const au = document.getElementById('au');
 let playing = null, pausedAt = null, stopAt = null;   // pausedAt: { cid, t } after Pause, so Listen resumes there
-function playFrom(cid, t, end = null) {   // end: stop there (a split piece), else play to the clip's end
-  if (au.dataset.cid !== cid) { au.src = `audio/${cid}`; au.dataset.cid = cid; }
+let whole = false, gapT = null, held = null, gliding = 0;   // whole: the episode plays, not one clip; gapT: the silence before its next clip; held: the current word when it was paused; gliding: until when our own scroll may move
+function playFrom(cid, t, end = null, episode = false) {   // end: stop there (a split piece), else play to the clip's end
+  clearTimeout(gapT); gapT = null; whole = episode; source(cid);
   playing = cid; pausedAt = null; stopAt = end; markPlay();
-  const go = () => { au.currentTime = t; au.play(); };
+  const go = () => { if (playing !== cid) return; au.currentTime = t; au.play(); };
   au.readyState >= 1 ? go() : au.addEventListener('loadedmetadata', go, { once:true });
 }
-function stop() { const was = playing; au.pause(); playing = null; pausedAt = null; stopAt = null; S.now = null; markNow(); markPlay();
+function source(cid) { if (au.dataset.cid !== cid) { au.src = `audio/${cid}`; au.dataset.cid = cid; } }
+function stop() { const was = playing; clearTimeout(gapT); gapT = null; whole = false; au.pause(); playing = null; pausedAt = null; stopAt = null; S.now = null; markNow(); markPlay();
   if (was && SP && !SP.busy) drawSplit(); }   // the dialog's ■ Stop goes back to ▶ Listen
-function pause() { const p = { cid:playing, t:au.currentTime }; stop(); pausedAt = p; markPlay(); }
+function pause() {   // the episode pauses on a word, which becomes the current one: cut it, or play on from it
+  const p = { cid:playing, t:au.currentTime }, on = whole && ((gapT && nextKept(playing, Infinity)) || S.now); stop();
+  if (on) { setAt(on.cid, on.i, document.activeElement.matches('.w')); sayWord(); } else pausedAt = p;
+  held = S.at; markPlay();
+}
 function listen(cid) {
   if (playing === cid) pause();
   else playFrom(cid, pausedAt?.cid === cid ? pausedAt.t : 0);
 }
 const playLabel = cid => playing === cid ? t('editor.play.pause') : pausedAt?.cid === cid ? t('editor.play.resume') : t('editor.play.listen');
-function markPlay() { document.querySelectorAll('button[data-play]').forEach(b => b.textContent = playLabel(b.dataset.play)); }
+const wholeLabel = () => t(whole ? 'editor.play.pause' : 'editor.play.episode');
+function markPlay() {
+  document.querySelectorAll('button[data-play]').forEach(b => b.textContent = playLabel(b.dataset.play));
+  const all = document.getElementById('playall'); if (all) all.textContent = wholeLabel();
+}
+// The whole episode as edited: clip after clip in play order, with the format's gap between them
+function nextKept(cid, from = 0) {   // the first kept word from word `from` of a clip on, or null at the end of the episode
+  for (const c of S.order.slice(S.order.indexOf(cid))) {
+    const i = S.dropped.has(c) ? -1 : S.clips[c].words.findIndex((_, k) => (c !== cid || k >= from) && !isCut(c, k));
+    if (i >= 0) return { cid:c, i };
+  }
+  return null;
+}
+function inView(el) {
+  const r = el.getBoundingClientRect(); return r.top >= document.querySelector('.tl').getBoundingClientRect().bottom && r.bottom <= innerHeight - 70;
+}
+const glide = () => matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+function follow(was) {   // scrolls to the word playing, unless the reader scrolled away from the word before it
+  const el = wordEl(S.now), before = wordEl(was);
+  if (!el || inView(el) || Date.now() < gliding || (before && !inView(before))) return;
+  gliding = Date.now() + 1000; el.scrollIntoView({ block:'center', behavior:glide() });
+}
+function playWord(at, was) { playFrom(at.cid, S.clips[at.cid].words[at.i].s, null, true); S.now = at; markNow(); follow(was); }
+function playEpisode() {   // from the current word when it is in view or was just paused, else from the clip at the top
+  const el = wordEl(S.at), from = el && (S.at === held || inView(el)) ? S.at : { cid:cur, i:0 };
+  const at = nextKept(from.cid, from.i) ?? nextKept(S.order[0]); if (at) playWord(at);
+}
+function clipEnd() {
+  const next = whole && nextKept(playing, Infinity); if (!next) return stop();
+  if (gapT) return;
+  au.pause(); source(next.cid);   // loads during the gap
+  gapT = setTimeout(() => { const at = nextKept(playing, Infinity); at ? playWord(at, S.now) : stop(); }, 1000 * S.gap);   // asked again: an edit may have come in the gap
+}
+function space() {
+  if (playing) pause(); else if (pausedAt && held === S.at) listen(pausedAt.cid); else playEpisode();
+}
 au.addEventListener('timeupdate', () => {
-  if (!playing) return;
-  const ws = S.clips[playing].words, t = au.currentTime;
+  if (!playing || gapT || !au.readyState || au.seeking) return;
+  const ws = S.clips[playing].words, t = au.currentTime, was = S.now;
   if (stopAt != null && t >= stopAt) return stop();
   let i = ws.findIndex(w => w.e > t);
-  if (i < 0) return stop();
+  if (i < 0 || (whole && S.dropped.has(playing))) return clipEnd();
   if (isCut(playing, i)) {
     let j = i; while (j < ws.length && isCut(playing, j)) j++;
-    if (j >= ws.length) return stop();
+    if (j >= ws.length) return clipEnd();
     au.currentTime = ws[j].s; i = j;
   }
-  S.now = { cid:playing, i }; markNow();
+  S.now = { cid:playing, i }; markNow(); if (whole) follow(was);
 });
-au.addEventListener('ended', stop);
+au.addEventListener('ended', clipEnd);
 function markNow() {
   document.querySelectorAll('.w.now').forEach(x => x.classList.remove('now'));
   document.querySelectorAll('.spw.now').forEach(x => x.classList.remove('now'));
@@ -517,6 +559,7 @@ function timeline(p, d) {
       Object.keys(p?.speeds ?? {}).length ? `<span class="key"><i class="f"></i>${th('editor.legend.fast')}</span>` : ''}
       <span>${t('editor.tl.raw', { time:`<b>${fmt(raw)}</b>` })}</span><span>${t('editor.tl.edited', { time:`<b>${fmt(d)}</b>` })}</span>${S.max ? `<span>${t('editor.tl.limit', { time:`<b>${fmt(S.max)}</b>` })}</span>` : ''}${
       S.max && d > S.max ? `<span class="over">${th('editor.tl.over', { time:fmt(d - S.max) })}</span>` : ''}
+      <button id="playall" title="${th('editor.play.episode_title')}">${esc(wholeLabel())}</button>
       <button id="fixw" aria-pressed="${S.fix}" title="${th('editor.word.mode_title')}">✎ ${th('editor.word.mode')}</button>
       <button id="keysb" popovertarget="keys">${th('editor.keys.title')}</button>${S.msg ? `<span class="msg">${esc(S.msg)}</span>` : ''}</div></div>`;
 }
@@ -718,6 +761,7 @@ function render() {
   if (had && !onWord) app.querySelector(had)?.focus({ preventScroll:true });
   scrollTo(0, y); markNow(); placeWord();
   const md = document.getElementById('md'); if (p) md.textContent = p.text;
+  spy();   // a redraw can change which clip is at the top with no scroll
   if (S.msg !== told) { told = S.msg; if (told) say(told); }
 }
 function pane() { const c = document.querySelector('.wb-c'); return c.scrollHeight > c.clientHeight ? c : null; }   // null: the page scrolls (narrow screens)
@@ -1395,11 +1439,12 @@ async function quit() {   // stops Ollama and podcastificator; asks first while 
 }
 document.addEventListener('click', e => {
   const g = e.target.closest('[data-goto]');
-  if (g && !e.target.closest('.row .grip')) { goClip(g.dataset.goto); return; }
+  if (g && !e.target.closest('.row .grip')) { if (hasWords(g.dataset.goto)) setAt(g.dataset.goto, 0); goClip(g.dataset.goto); return; }
   if (sp.open || pp.open) return;   // the dialogs handle their own clicks
   const el = e.target.closest('button,.ts,a.spot'); if (!el) return;
   if (el.id === 'save') save();
   if (el.id === 'undo') undo();
+  if (el.id === 'playall') whole ? pause() : playEpisode();
   if (el.id === 'fixw') { S.fix = !S.fix; render(); }
   if (el.id === 'quit' && askQuit()) quit();
   if (el.id === 'mdb') drawer('md');
@@ -1463,6 +1508,10 @@ document.addEventListener('drop', e => {
 document.addEventListener('keydown', e => {
   if (sp.open || pp.open || document.getElementById('keys').matches(':popover-open')) return;   // the editor's shortcuts would act behind a dialog
   if (wordKey(e)) return;
+  if (e.key === ' ' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.target.closest?.('button, a, input, select, textarea, summary, audio')) {
+    e.preventDefault(); if (!e.repeat) space();
+    return;
+  }
   if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); if (dirty() && !running()) save(); }
   else if ((e.ctrlKey || e.metaKey) && e.key === 'z') { e.preventDefault(); undo(); }
   else if (e.key === 'Escape' && S.fix) { S.fix = false; render(); }
@@ -1472,8 +1521,8 @@ addEventListener('beforeunload', e => { if (dirty() || SP?.busy || (SP && !spDef
 
 async function load() {   // the episode from the server, as saved; also after a split changed the clips
   const d = await (await fetch('api/state')).json();
-  closeWord();
-  Object.assign(S, { title:d.title, max:d.maxDuration, maxSpeedup:d.maxSpeedup ?? 1, savedAt:d.savedAt, clips:d.clips, order:d.order, dropped:new Set(d.dropped),
+  closeWord(); stop();
+  Object.assign(S, { title:d.title, max:d.maxDuration, maxSpeedup:d.maxSpeedup ?? 1, savedAt:d.savedAt, gap:d.gap, clips:d.clips, order:d.order, dropped:new Set(d.dropped),
                      version:d.version, text:d.text, renders:d.renders, sorting:d.sorting, provenance:d.provenance,
                      canSplit:d.canSplit, canRun:d.canRun, aiUnavailable:d.aiUnavailable, aiStartable:d.aiStartable, aiFeatures:d.aiFeatures, outdated:d.outdated, vocabulary:d.vocabulary, fillers:new Set(d.fillers.map(norm)), cut:{}, undo:[], preview:null, props:null, names:null, episodeText:d.episodeText,
                      speakers:[...new Set(d.order.map(cid => d.clips[cid].speaker))] });
