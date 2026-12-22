@@ -158,7 +158,7 @@ def read(text: str, words_by_clip: dict[str, list[Word]]) -> tuple[list[ClipEdit
     for n, h in enumerate(heads):
         cid = h[1]
         if cid not in words_by_clip:
-            raise ValueError(f"edit.md: section '## {cid}' does not match any clip")
+            raise i18n.Invalid("err.section_no_clip", cid=cid)
         body = text[h.end(): heads[n + 1].start() if n + 1 < len(heads) else len(text)]
         body = re.sub(r"<!--.*?-->", "", body, flags=re.S)
         body = STAMP_RE.sub("", STRIKE_RE.sub(" ", body))

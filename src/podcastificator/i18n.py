@@ -117,8 +117,15 @@ class Coded:
         self.key, self.values = key, values
         super().__init__(t(key, DEFAULT, **values))
 
+    def __reduce__(self):   # why: an exception is copied by calling its class with str(self), which is no key
+        return _coded, (type(self), self.key, self.values)
+
     def message(self, lang: str | None = None) -> str:
         return t(self.key, lang, **self.values)
+
+
+def _coded(cls, key: str, values: dict) -> Coded:
+    return cls(key, **values)
 
 
 class Invalid(Coded, ValueError):
@@ -146,6 +153,8 @@ def _word(name: str, v, lang: str | None):
     """A value of a Note in lang: a Note inside is worded, a reason is worded, a list is joined, and the numbers a
     pt-BR text shows get the decimal comma (only the values named in NUMBERS: a clip id such as 004.1 stays)."""
     if isinstance(v, Note):
+        return v.message(lang)
+    if isinstance(v, Coded):
         return v.message(lang)
     if isinstance(v, Reason):
         from . import aiprovider   # late: aiprovider imports this module
@@ -185,7 +194,11 @@ def _rebuild(key: str, values: dict) -> Note:
 
 
 NOTE_PREFIXES = ("note.", "warn.", "log.", "sort.")
-NESTED = {"where", "label", "method", "reason"}   # the values that hold engine text of their own
+NESTED = {"where", "label", "method", "reason", "times"}   # the values that hold engine text of their own
+
+
+def _tokens(template: str) -> list[tuple[str, str]]:
+    return [("ph", p[1:-1]) if re.fullmatch(r"\{\w+\}", p) else ("lit", p) for p in re.split(r"(\{\w+\})", template) if p]
 
 
 @cache
@@ -197,8 +210,7 @@ def _patterns() -> list[tuple[str, list[tuple[str, str]]]]:
     for key, text in english.items():
         if not key.startswith(NOTE_PREFIXES) or len(re.sub(r"\{\w+\}", "", text).strip()) < 3:
             continue
-        tokens = [("ph", p[1:-1]) if re.fullmatch(r"\{\w+\}", p) else ("lit", p) for p in re.split(r"(\{\w+\})", text) if p]
-        out.append((len(re.sub(r"\{\w+\}", "", text)), key, tokens))
+        out.append((len(re.sub(r"\{\w+\}", "", text)), key, _tokens(text)))
     return [(key, tokens) for _, key, tokens in sorted(out, key=lambda x: -x[0])]
 
 
@@ -256,9 +268,25 @@ def recognize(text: str) -> str:
 LISTS = ("notes", "warnings", "log")   # the lists of engine messages in an API answer
 
 
+def _metric(m: dict, lang: str | None) -> dict:
+    """A score metric with its label and measured value in lang. score.json and the CLI keep the English of score.py,
+    matched here against this metric's own texts only: "{secs} s" is too loose to be tried on any note."""
+    prefix = f"score.{m.get('key')}."
+    english = catalogue(DEFAULT)
+    if prefix + "label" not in english:
+        return m
+    shown = m.get("shown")
+    for key in (prefix + "shown", prefix + "ok"):
+        if key in english and isinstance(shown, str) and (vals := _match(_tokens(english[key]), shown)) is not None:
+            shown = t(key, lang, **{k: _word(k, v, lang) for k, v in vals.items()})
+            break
+    return {**m, "label": t(prefix + "label", lang), "shown": shown}
+
+
 def localize(obj, lang: str | None = None):
     """obj for the page: each list of engine messages (notes, warnings, log) worded in lang, with a sibling
-    <name>Codes list of their keys (null for a text that is no engine key)."""
+    <name>Codes list of their keys (null for a text that is no engine key). A score's grade and metrics are worded
+    too."""
     if isinstance(obj, dict):
         out = {}
         for k, v in obj.items():
@@ -268,6 +296,10 @@ def localize(obj, lang: str | None = None):
                 out[k + "Codes"] = [x.key if isinstance(x, Note) else None for x in notes]
             else:
                 out[k] = localize(v, lang)
+        if isinstance(obj.get("metrics"), list):   # a score (score.rate, score.json)
+            out["metrics"] = [_metric(m, lang) for m in obj["metrics"]]
+            if (key := f"score.grade.{obj.get('grade')}") in catalogue(DEFAULT):
+                out["grade"] = t(key, lang)
         return out
     if isinstance(obj, list):
         return [localize(x, lang) for x in obj]

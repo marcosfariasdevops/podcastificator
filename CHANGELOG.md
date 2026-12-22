@@ -18,6 +18,8 @@ formats, commands and files.
 - **Find retakes** and **Suggest cuts to fit** propose whole sentences. They took each Whisper segment for a sentence, and an accepted cut could leave half of one.
 - The local model gets a context that holds the whole transcript: Ollama's default of 4096 tokens cut longer episodes short without a word. Cuts to fit and the episode text of a longer episode are asked for in parts, and what still does not fit is reported instead of answered from half the text.
 - The notes of the AI order check are translated.
+- Clipping, dropouts and other findings of one kind about the recordings show as one item that opens to list each clip, and what the edit can fix comes first; one clipping note per clip hid the rest.
+- In Portuguese, the score's grade and breakdown, the "+N more" of a list of times and the reason an old render can no longer be checked are no longer in English.
 
 ## [0.5.0] - 2026-12-21
 
