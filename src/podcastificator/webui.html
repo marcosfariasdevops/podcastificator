@@ -70,11 +70,10 @@
   .wb-l .ai { margin:-4px 0 10px 8px; }
   .eptext { margin-top:14px; }
   .eptext textarea { display:block; width:100%; box-sizing:border-box; margin:8px 0; font:13px/1.5 var(--ui); }
-  .ai-off { font-size:12px; color:var(--mute); }
+  .ai-off { margin:0 0 16px; padding:8px 10px; border-left:3px solid var(--warn); background:var(--sheet); font-size:13px; }
   .w.prop { text-decoration:underline wavy var(--warn); text-underline-offset:3px; }
   .props { margin:0 0 18px; }
   .props .iss { margin-top:8px; }
-  .wb-l .ai-off { margin:-6px 0 10px 8px; font-size:12px; color:var(--mute); }
   .wb-r { border-left:1px solid var(--line); padding:20px 18px 40px; }
   .wb-c { padding:0 40px 120px; }
 
@@ -154,6 +153,11 @@
   .step .sub { margin-top:10px; }
   .step .go { margin-top:10px; display:flex; gap:6px; flex-wrap:wrap; }
   .step .go button { padding:5px 12px; font-size:12px; }
+  .as { padding:0 0 16px; margin:0 0 16px; border-bottom:1px solid var(--line); } .as:last-child { border-bottom:0; }
+  .as h3 { margin:0 0 2px; font:600 14px/1.3 var(--ui); } .as > p { margin:0; font-size:13px; color:var(--mute); }
+  .as .go { margin:8px 0 0; display:flex; gap:12px; align-items:center; flex-wrap:wrap; font-size:12px; } .as .go small { color:var(--mute); font-size:12px; }
+  .as .go button { padding:5px 12px; font-size:12px; }
+  .as .go a { color:var(--mute); } .as .props { margin:12px 0 0; }
   .rtabs { display:flex; gap:4px; margin:0 0 16px; border-bottom:1px solid var(--line); }
   .rtabs button { background:none; border:0; border-bottom:2px solid transparent; border-radius:0; margin-bottom:-1px; padding:6px 10px; font:600 12px/1 var(--ui); color:var(--mute); }
   .rtabs button[aria-selected="true"] { color:var(--ink); border-bottom-color:var(--ink); }
@@ -236,7 +240,7 @@
   .rn-checks { margin:4px 0 8px; padding:6px 10px; border-left:3px solid var(--warn); font-size:13px; }
   .rn-checks.ok { border-left-color:var(--s2); color:var(--mute); }
   .rn-checks p { margin:0; } .rn-checks > div + div { margin-top:3px; }
-  details.grp summary { cursor:pointer; } details.grp p { margin:4px 0 0; }
+  .job details.grp summary, details.grp summary { cursor:pointer; color:inherit; } details.grp p { margin:4px 0 0; }
   /* quality score (score.py): one number per render, its two halves, and what each metric gave */
   .sc { display:flex; align-items:center; gap:12px; margin:2px 0 8px; }
   .sc-n { font:600 28px/1 var(--ui); letter-spacing:-.02em; color:var(--tone); min-width:2ch; }
@@ -499,12 +503,28 @@ function aiOff() {
     : t('editor.ai.off_cli', { reason, cmd:'<code>podcastificator web</code>' })}</p>`;
 }
 const aiOn = kind => S.aiFeatures?.[kind] !== false;   // a feature switched off in Settings has no button and no note
-const aiNote = kind => aiOn(kind) && S.canRun && aiBlocked() ? aiOff() : '';
 const aiBlocked = () => S.aiUnavailable && !S.aiStartable;   // startable: the job starts Ollama first
 function aiButton(attr, label, kind, busyLabel, title) {
   if (!S.canRun || !aiOn(kind)) return '';
   if (S.aiUnavailable && S.aiStartable) title = t('editor.ai.starts_ollama', { title });
-  return `<button class="quiet ai" ${attr} ${running() || aiBlocked() ? 'disabled' : ''} title="${esc(title)}">${esc(running() && S.job.kind === kind ? busyLabel : label)}</button>`;
+  return `<button class="ai" ${attr} ${running() || aiBlocked() ? 'disabled' : ''} title="${esc(title)}">${esc(running() && S.job.kind === kind ? busyLabel : label)}</button>`;
+}
+// The Assistant tab: every AI feature that is on, with its button, its results and a link to what it is asked (Settings)
+const AI = [
+  { k:'order', btn:() => aiButton('data-ai-order', t('editor.ai.order.label'), 'order', t('editor.ai.order.busy'), t('editor.ai.order.title')) },
+  { k:'retakes', btn:() => aiButton('data-ai-retakes', t('editor.ai.retakes.label'), 'retakes', t('editor.ai.retakes.busy'), t('editor.ai.retakes.title')) },
+  { k:'fitcuts', btn:() => overRecorded(S.preview) ? aiButton('data-ai-fit', t('editor.ai.fit.label'), 'fitcuts', t('editor.ai.fit.busy'), t('editor.ai.fit.title', { over:fmt(S.preview.natural - S.max) }))
+      : `<small>${th(S.max ? 'editor.ai.fit.fits' : 'editor.ai.fit.no_limit')}</small>` },
+  { k:'names', btn:() => aiButton('data-ai-names', t('editor.ai.names.label'), 'names', t('editor.ai.names.busy'), t('editor.ai.names.title')), out:() => namesPanel() },
+  { k:'eptext', btn:() => aiButton('data-ai-text', S.episodeText != null ? t('editor.eptext.again') : t('editor.eptext.generate'), 'eptext', t('editor.eptext.busy'), t('editor.eptext.ai_title')), out:() => textBox() },
+];
+const aiShown = () => S.canRun ? AI.filter(f => aiOn(f.k)) : [];
+const aiWaiting = () => (S.props?.items.length ?? 0) + (S.names?.items?.length ?? 0);   // proposals to accept or dismiss
+function assistant() {
+  const own = location.pathname.startsWith('/p/');   // the page of `podcastificator edit` has no Settings
+  return `${aiBlocked() ? aiOff() : ''}${aiShown().map(f => `<section class="as" aria-labelledby="as-${f.k}"><h3 id="as-${f.k}">${th('ai_feature.' + f.k)}</h3>
+    <p>${th('editor.as.' + f.k)}</p><div class="go">${f.btn()}${own ? `<a target="_blank" href="/#settings/ai/${f.k}" title="${th('editor.as.instruction_title')}" aria-label="${th('editor.as.instruction')}: ${th('ai_feature.' + f.k)}">${th('editor.as.instruction')}</a>` : ''}</div>${
+    S.props?.kind === f.k ? propsPanel() : ''}${f.out?.() ?? ''}</section>`).join('')}`;
 }
 const propsTitle = kind => kind === 'retakes' ? t('editor.props.retakes') : t('editor.props.fitcuts');
 function propsPanel() {
@@ -538,9 +558,7 @@ function sortSelect() {
   const active = S.sorting.options.find(o => o.order && o.order.join() === S.order.join())?.method;
   return `<label class="sort">${th('editor.sort.label')} <select id="sort">${active ? '' : `<option value="" selected disabled>${th('editor.sort.custom')}</option>`}${
     S.sorting.options.map(o => `<option value="${esc(o.method)}" ${o.order ? '' : 'disabled'} ${o.method === active ? 'selected' : ''}>${
-      esc(o.order ? o.label : `${o.label} - ${o.reason}`)}</option>`).join('')}</select></label>${
-    aiButton('data-ai-order', t('editor.ai.order.label'), 'order', t('editor.ai.order.busy'), t('editor.ai.order.title'))}${
-    aiNote('order')}`;
+      esc(o.order ? o.label : `${o.label} - ${o.reason}`)}</option>`).join('')}</select></label>`;
 }
 
 
@@ -577,10 +595,6 @@ const speedOn = () => S.speed && canFit();
 const targetOf = () => speedOn() ? S.target : null;   // seconds, or null for the limit
 const parseTarget = t => { const m = /^\s*(\d+):([0-5]?\d)\s*$/.exec(t); return m ? +m[1] * 60 + +m[2] : NaN; };
 const overRecorded = p => S.max && (p?.natural ?? 0) > S.max;
-function fitCuts(p) {
-  if (!overRecorded(p)) return '';
-  return `<div class="fitcuts">${aiButton('data-ai-fit', t('editor.ai.fit.label'), 'fitcuts', t('editor.ai.fit.busy'), t('editor.ai.fit.title', { over:fmt(p.natural - S.max) }))}${aiNote('fitcuts')}</div>`;
-}
 function fitToggle(p) {   // speed to fit, off until the user turns it on
   if (!canFit()) return '';
   const n = Object.keys(p.speeds ?? {}).length;
@@ -589,24 +603,20 @@ function fitToggle(p) {   // speed to fit, off until the user turns it on
             : t('editor.fit.off', { max:S.maxSpeedup }))}</small></span></label>${
     S.speed ? `<label class="fit-target">${th('editor.fit.target')} <input id="fit-target" type="text" inputmode="numeric" size="5" value="${fmt(S.target ?? S.max)}" title="${th('editor.fit.target_title', { limit:fmt(S.max) })}" aria-label="${th('editor.fit.target_aria')}"></label>` : ''}`;
 }
-function textPanel() {
-  if (!S.canRun) return '';
-  // shortcut: textarea edits stay in the page, add a save if users ask
-  return `<div class="eptext"><p class="lbl">${th('editor.eptext.title')}</p>${aiButton('data-ai-text', S.episodeText != null ? t('editor.eptext.again') : t('editor.eptext.generate'), 'eptext', t('editor.eptext.busy'), t('editor.eptext.ai_title'))}${
-    S.aiUnavailable && aiOn('eptext') ? aiOff() : ''}${S.episodeText != null ? `<textarea id="ep-text" rows="10" aria-label="${th('editor.eptext.title')}">${esc(S.episodeText)}</textarea><button class="quiet" data-copy-text>${th('editor.copy')}</button>` : ''}</div>`;
+function textBox() {   // shortcut: textarea edits stay in the page, add a save if users ask
+  return S.episodeText != null ? `<div class="eptext"><textarea id="ep-text" rows="10" aria-label="${th('editor.eptext.title')}">${esc(S.episodeText)}</textarea><button class="quiet" data-copy-text>${th('editor.copy')}</button></div>` : '';
 }
 function steps(p, d) {
   const r = S.renders[0], s = r?.score, notes = editNotes(p), over = S.max && d > S.max, f = findings(r), busy = running() ? 'disabled' : '';
   const toIss = n => n ? `<button class="quiet" data-rtab="iss">${th('editor.to_look', { n })}</button>` : '';   // the lists live in the Issues tab
-  const sub = fitToggle(p) + fitCuts(p);
+  const sub = fitToggle(p), toFit = overRecorded(p) && S.canRun && aiOn('fitcuts') ? `<button class="quiet" data-rtab="ai">${th('editor.to_assistant')}</button>` : '';
   const list = [
     { t:t('editor.step.prepare'), st:'done', p:esc(tn('editor.step.prepare.done', S.order.length)),
-      go:(S.canRun ? `<button id="ppb" ${busy} title="${th('editor.step.prepare.title')}">${th('editor.prepare_again')}</button>` : '') +
-        aiButton('data-ai-names', t('editor.ai.names.label'), 'names', t('editor.ai.names.busy'), t('editor.ai.names.title')) + aiNote('names') },
+      go:(S.canRun ? `<button id="ppb" ${busy} title="${th('editor.step.prepare.title')}">${th('editor.prepare_again')}</button>` : '') },
     { t:t('editor.step.edit'), st:over ? 'bad' : notes.length ? 'warn' : 'done',
       p:`${over ? `<span class="em">${th('editor.step.edit.over', { d:fmt(d), over:fmt(d - S.max), max:fmt(S.max) })}</span>`
         : th(S.max ? 'editor.step.edit.spare' : 'editor.step.edit.plain', { d:fmt(d), spare:fmt((S.max ?? 0) - d) })} ${th('editor.step.edit.hint')}`,
-      sub, go:toIss(notes.length) + aiButton('data-ai-retakes', t('editor.ai.retakes.label'), 'retakes', t('editor.ai.retakes.busy'), t('editor.ai.retakes.title')) + aiNote('retakes') },
+      sub, go:toIss(notes.length) + toFit },
     { t:t('editor.step.save'), st:dirty() ? 'todo' : 'done', p:dirty() ? esc(tn('editor.step.save.pending', S.undo.length)) : th('editor.step.save.clean') },
     { t:t('editor.step.render'), st:dirty() || renderOld() ? 'todo' : 'done',
       p:r ? `${th('editor.step.render.info', { v:vOf(r), length:r.duration != null ? fmt(r.duration) : t('editor.length_unknown'), when:when(r.mtime) })}${renderOld() ? `. <span class="em">${th('editor.step.render.older')}</span>` : ''}` : th('editor.step.render.none'),
@@ -617,16 +627,17 @@ function steps(p, d) {
         r.cutList && !s?.fixed ? `<button data-fix="${esc(r.name)}" ${busy} title="${th('editor.autofix.title')}">${th('editor.autofix')}</button>` : ''}` : '') },
   ];
   const next = list.find(x => x.st === 'bad') ?? list.find(x => x.st === 'todo');
-  const n = notes.length + f.length, tab = n ? S.rtab ?? 'steps' : 'steps';
-  const tabs = `<div class="rtabs" role="tablist">${[['steps', th('editor.tab.steps')], ['iss', `${th('editor.tab.issues')}${n ? ` <span class="cnt">${n}</span>` : ''}`]].map(([k, l]) =>
+  const n = notes.length + f.length, ai = aiShown().length, w = aiWaiting(), want = S.rtab ?? 'steps';
+  const tab = (want === 'iss' && !n) || (want === 'ai' && !ai) ? 'steps' : want, cnt = n => n ? ` <span class="cnt">${n}</span>` : '';
+  const tabs = `<div class="rtabs" role="tablist">${[['steps', th('editor.tab.steps')], ['iss', th('editor.tab.issues') + cnt(n)], ...(ai ? [['ai', th('editor.tab.assistant') + cnt(w)]] : [])].map(([k, l]) =>
     `<button role="tab" aria-selected="${k === tab}" data-rtab="${k}" ${k === 'iss' && !n ? 'disabled' : ''}>${l}</button>`).join('')}</div>`;
-  const body = tab === 'iss'
+  const body = tab === 'ai' ? assistant() : tab === 'iss'
     ? `${notes.length ? `<p class="lbl">${th('editor.issues.edit')}</p><ul class="iss">${notes.join('')}</ul>` : ''}${
        f.length ? `<p class="lbl">${th('editor.issues.check', { v:vOf(r) })}</p><ul class="iss">${f.map(g => `<li>${finding(g, 'iss')}</li>`).join('')}</ul>` : ''}`
     : `<ol class="steps">${list.map((x, i) => `
     <li class="step ${x.st} ${x === next ? 'next' : ''}"><span class="dot" aria-hidden="true">${x.st === 'done' ? '✓' : x.st === 'bad' ? '!' : i + 1}</span><div>
       <h3>${esc(x.t)}${x === next ? `<span class="tag">${th('editor.next')}</span>` : ''}</h3><p>${x.p}</p>${x.sub ? `<div class="sub">${x.sub}</div>` : ''}${x.go ? `<div class="go">${x.go}</div>` : ''}</div></li>`).join('')}</ol>`;
-  return `${tabs}<div id="job"></div>${propsPanel()}${namesPanel()}${body}${tab === 'iss' ? '' : textPanel()}`;
+  return `${tabs}<div id="job"></div>${body}`;
 }
 function primary() {   // one primary button, the next step: Save while there are changes, else Render
   if (dirty() || !S.canRun) return `<button id="save" class="primary" ${dirty() && !running() ? '' : 'disabled'} title="Ctrl+S">${th('editor.save')}</button>`;
@@ -634,9 +645,16 @@ function primary() {   // one primary button, the next step: Save while there ar
 }
 
 let cur = null;   // the clip at the top of the transcript, outlined in the timeline and the running order
+function focused() {   // finds the control that has the focus again after a redraw: its id, else its data attributes
+  const a = document.activeElement; if (!a?.closest('#app') || a.id === 'app') return null;
+  if (a.id) return { at:`#${CSS.escape(a.id)}`, sel:a.localName === 'textarea' ? [a.selectionStart, a.selectionEnd] : null };
+  const d = [...a.attributes].filter(x => x.name.startsWith('data-'));
+  return d.length ? { at:a.localName + d.map(x => `[${x.name}="${CSS.escape(x.value)}"]`).join('') } : null;
+}
 function render() {
   const p = S.preview, d = p?.duration ?? 0, kept = cid => p?.perClip?.[cid] ?? 0;
   const app = document.getElementById('app'), sc = [...app.querySelectorAll('.wb-l,.wb-c,.wb-r')].map(e => e.scrollTop), y = scrollY;
+  const had = focused();
   if (!S.clips[cur]) cur = S.order[0];
   const pw = {}; for (const x of S.props?.items ?? []) for (const i of x.words) (pw[x.clip] ??= new Set()).add(i);
   app.innerHTML = `<div class="wb ${S.fix ? 'fixing' : ''}">
@@ -672,6 +690,10 @@ function render() {
   app.querySelectorAll('.wb-l,.wb-c,.wb-r').forEach((e, k) => e.scrollTop = sc[k] ?? 0);
   app.style.setProperty('--top', `${app.querySelector('.wb-top').offsetHeight}px`);
   drawJob(); drawRdGo();
+  if (had) {   // a control that is gone (the last proposal, accepted) leaves the focus on the open tab
+    const el = app.querySelector(had.at) ?? app.querySelector('.rtabs [aria-selected="true"]'); el?.focus({ preventScroll:true });
+    if (had.sel && el?.localName === 'textarea') el.setSelectionRange(...had.sel);
+  }
   scrollTo(0, y); markNow(); placeWord();
   const md = document.getElementById('md'); if (p) md.textContent = p.text;
 }
@@ -1274,6 +1296,9 @@ document.addEventListener('click', e => {   // a button pressed with the box ope
   away = false;
 }, true);
 document.addEventListener('input', e => { if (e.target.id === 'ep-text') S.episodeText = e.target.value; });
+document.addEventListener('click', e => {   // the app window has one page: a link to Settings replaces this one, with what waits in the Assistant
+  if (e.target.closest('.as .go a') && document.documentElement.dataset.shell === 'window' && aiWaiting() && !confirm(t('editor.as.leave'))) e.preventDefault();
+});
 function askQuit() {   // the editor's own question before a quit: unsaved edits, or a split dialog with work in it
   const split = typeof SP !== 'undefined' && SP && !spDefault();
   return !(dirty() || split) || confirm(t('editor.quit.unsaved'));
