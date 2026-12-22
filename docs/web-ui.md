@@ -76,10 +76,17 @@ The same `edit.md`, as a page: click a word or drag across words to cut them (cl
 on hover, **Drop clip** per clip, drag ⠿ to reorder, and **Listen as edited** or click a timestamp to hear a clip
 with its cuts skipped. The header shows the episode length against the format's max as you go. **Save** (Ctrl+S)
 writes `edit.md` with cuts as `~~text~~` and the old file kept as `edit.md.bak`; Ctrl+Z undoes. Saving refuses if
-`edit.md` changed on disk since the page loaded. Words you corrected by hand in `edit.md` are flagged on load,
-because saving from the page writes the transcript's spelling back. **Renders** opens a drawer listing every file
+`edit.md` changed on disk since the page loaded. **Renders** opens a drawer listing every file
 in `out/`, newest first, to play in the page, each with the cut list it was made from. **Load these cuts** brings
 a render's cuts back into the page as unsaved changes (Ctrl+Z undoes); Save writes them to `edit.md`.
+
+To correct a misheard word, double-click it, or turn on **✎ Correct words** above the transcript, where a click corrects
+instead of cutting (Esc turns it off). Enter applies the text, Esc leaves it; empty text, or **Use the transcript's**,
+goes back to the original. It can be several words, needs a letter or digit, and cannot hold `~ { } < >`. A corrected
+word has a dotted line under it and shows the transcript's on hover. Only the text changes: the audio, the times and the
+cuts stay. The AI features read the corrected text, saved or not; the checks of a render count fillers in the
+transcript as it was. Words corrected by hand in `edit.md` show up the same way, and Save keeps them (see
+[Making an episode](episodes.md)). **Load these cuts** keeps your corrections and adds the render's for other words.
 
 The page runs the other steps too, one at a time, with progress and results in a strip under the length:
 **Render** (in the header and the Renders drawer) writes the saved `edit.md` as the next version in `out/` and

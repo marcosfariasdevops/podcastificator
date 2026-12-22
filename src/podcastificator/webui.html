@@ -115,6 +115,8 @@
   .cap { position:absolute; top:0; bottom:0; width:2px; margin-left:-1px; background:var(--ink); pointer-events:none; }
   .tl-k { display:flex; gap:14px; font-size:12px; color:var(--mute); margin-top:8px; flex-wrap:wrap; }
   .tl-k b { color:var(--ink); font-weight:600; } .tl-k .over { color:var(--cut); font-weight:600; }
+  .tl-k button { padding:4px 10px; font-size:12px; margin:-4px 0; }
+  .tl-k button[aria-pressed="true"] { background:var(--ink); color:var(--paper); border-color:var(--ink); }
   .tl-k .msg { margin-left:auto; color:var(--ink); }
   .tl-k .key { display:inline-flex; align-items:center; gap:5px; }
   .tl-k .key i { width:14px; height:8px; border-radius:2px; background:var(--mute); }
@@ -194,6 +196,9 @@
   .w:hover { background:var(--hover); box-shadow:inset 0 -2px 0 var(--mute); }
   .w.cut { color:var(--mute); text-decoration:line-through 2px var(--cut); }
   .w.now { background:var(--now); color:var(--now-ink); box-shadow:none; }
+  .w.fixed { border-bottom:1.5px dotted var(--s0); }
+  .w.editing { background:var(--hover); outline:2px solid var(--s0); outline-offset:1px; }
+  .fixing .w { cursor:text; }
   .w.flag { outline:2px solid var(--cut); outline-offset:1px; }
   a.spot { color:inherit; text-decoration:underline dotted 1.5px; text-underline-offset:2px; white-space:nowrap; }
   a.spot:hover { text-decoration-style:solid; color:var(--ink); }
@@ -202,6 +207,14 @@
   #md { display:none; position:fixed; inset:0 0 0 auto; width:min(600px, 100vw); z-index:5; overflow:auto; margin:0; background:var(--sheet);
         border-left:1px solid var(--line); box-shadow:-12px 0 32px #0000001a; padding:20px 22px; font:12px/1.55 ui-monospace, monospace; white-space:pre-wrap; }
   #md.open { display:block; }
+
+  /* a word's text, corrected in a small box under it */
+  #we { position:fixed; z-index:4; width:min(300px, calc(100vw - 16px)); padding:12px 14px; border:1px solid var(--line); border-radius:8px;
+        background:var(--sheet); box-shadow:0 8px 28px #0000002e; font-size:13px; }
+  #we label { display:block; font-weight:600; margin:0 0 5px; }
+  #we input { width:100%; font:16px var(--read); color:var(--ink); background:var(--paper); border:1px solid var(--line); border-radius:6px; padding:5px 9px; }
+  #we p { margin:6px 0 0; color:var(--mute); overflow-wrap:anywhere; } #we p.we-err { color:var(--cut); } #we p.we-err:empty { display:none; }
+  #we div { display:flex; justify-content:flex-end; gap:6px; margin-top:10px; }
 
   /* renders drawer: every file in out/, each with the cut list it was made from */
   #rd { display:none; position:fixed; inset:0 0 0 auto; width:min(520px, 100vw); z-index:5; overflow:auto; background:var(--sheet);
@@ -326,42 +339,55 @@
 <body>
 <div class="wrap" id="app"><p class="hint">{{editor.loading}}</p></div>
 <pre id="md"></pre>
+<form id="we" aria-label="{{editor.word.title}}" hidden></form>
 <aside id="rd" aria-label="{{editor.renders.title}}"></aside>
 <dialog id="sp" aria-label="{{editor.split.aria}}"></dialog>
 <dialog id="pp" aria-label="{{editor.prepare.title}}"></dialog>
 <audio id="au" preload="metadata"></audio>
 <script>
-const S = { clips:{}, order:[], dropped:new Set(), cut:{}, preview:null, now:null, version:'', saved:'', undo:[], msg:'', speakers:[], respelled:[], renders:[], sorting:null, provenance:{}, canSplit:false,
+const S = { clips:{}, order:[], dropped:new Set(), cut:{}, text:{}, fix:false, preview:null, now:null, version:'', saved:'', undo:[], msg:'', speakers:[], renders:[], sorting:null, provenance:{}, canSplit:false,
             canRun:false, vocabulary:'', fillers:new Set(), job:null, flag:null, maxSpeedup:1, speed:false, target:null, props:null, names:null };
 const fmt = t => `${Math.floor(t/60)}:${String(Math.floor(t%60)).padStart(2,'0')}`;
 const th = (k, v) => esc(t(k, v));   // t() as HTML text or attribute: a plain-text string, escaped. t() alone is for text that already holds markup (values passed in must be escaped by the caller; catalogue strings have no markup)
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const isCut = (cid, i) => S.cut[cid].has(i);
+const wt = (cid, i) => S.text[cid]?.[i] ?? S.clips[cid].words[i].t;   // a word's text as shown: corrected, or the transcript's
 const norm = t => t.normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}_\s]/gu, '').trim();   // editdoc.tok
 function keptFillers() {   // [cid, word index] of every hesitation word (the format's check.fillers) still kept
   return S.order.filter(cid => !S.dropped.has(cid)).flatMap(cid =>
-    S.clips[cid].words.flatMap((w, i) => !isCut(cid, i) && S.fillers.has(norm(w.t)) ? [[cid, i]] : []));
+    S.clips[cid].words.flatMap((w, i) => !isCut(cid, i) && S.fillers.has(norm(wt(cid, i))) ? [[cid, i]] : []));
 }
 function strikeFillers() {   // one undoable change; Save writes it
   const by = {}; for (const [cid, i] of keptFillers()) (by[cid] ??= []).push(i);
   change(() => { for (const [cid, idxs] of Object.entries(by)) for (const i of idxs) S.cut[cid].add(i); });
 }
 const body = () => JSON.stringify({ version:S.version, speed:S.speed, target:S.speed ? S.target : null, order:S.order, dropped:[...S.dropped],
-  cut:Object.fromEntries(Object.entries(S.cut).map(([k, v]) => [k, [...v]])) });
-const snapshot = () => JSON.stringify([S.order, [...S.dropped].sort(), Object.values(S.cut).map(v => [...v].sort((a,b)=>a-b))]);
+  cut:Object.fromEntries(Object.entries(S.cut).map(([k, v]) => [k, [...v]])), text:S.text });
+const snapshot = () => JSON.stringify([S.order, [...S.dropped].sort(), Object.values(S.cut).map(v => [...v].sort((a,b)=>a-b)),
+  Object.entries(S.text).filter(([, m]) => Object.keys(m).length).sort(([a], [b]) => a < b ? -1 : 1)]);
 const dirty = () => S.saved !== snapshot();
 
 // ---- changes (each one undoable) ----
 function change(fn) {
-  S.undo.push([ [...S.order], new Set(S.dropped), Object.fromEntries(Object.entries(S.cut).map(([k, v]) => [k, new Set(v)])) ]);
+  S.undo.push([ [...S.order], new Set(S.dropped), Object.fromEntries(Object.entries(S.cut).map(([k, v]) => [k, new Set(v)])), S.text ]);   // S.text is replaced on a change, never written into
   if (S.undo.length > 200) S.undo.shift();
   fn(); S.msg = ''; changed();
 }
 function undo() {
   const u = S.undo.pop(); if (!u) return;
-  [S.order, S.dropped, S.cut] = u; changed();
+  [S.order, S.dropped, S.cut, S.text] = u; changed();
 }
 const setCut = (cid, idxs, val) => change(() => { for (const i of idxs) val ? S.cut[cid].add(i) : S.cut[cid].delete(i); });
+const badText = s => !norm(s) || /[~{}<>]/.test(s);   // editdoc.UNSAFE
+function setText(cid, i, text) {   // a word's text as one undoable change, its audio and cuts untouched; '' is back to the transcript's. false: refused
+  const own = S.clips[cid].words[i].t, said = text.trim().replace(/\s+/g, ' ') || own;
+  if (said !== own && (badText(said) || !norm(own))) return false;
+  if (said !== wt(cid, i)) change(() => {
+    const m = { ...S.text[cid] }; if (said === own) delete m[i]; else m[i] = said;
+    S.text = { ...S.text, [cid]:m };
+  });
+  return true;
+}
 const toggleDrop = cid => change(() => S.dropped.has(cid) ? S.dropped.delete(cid) : S.dropped.add(cid));
 const moveTo = (cid, idx) => change(() => { S.order.splice(S.order.indexOf(cid), 1); S.order.splice(idx, 0, cid); });
 
@@ -382,7 +408,7 @@ function changed() {
 async function save() {
   const r = await fetch('api/save', { method:'POST', body:body() });
   const j = await r.json();
-  if (r.ok) { S.version = j.version; S.savedAt = j.savedAt; S.saved = snapshot(); S.respelled = []; S.msg = t('editor.saved'); }
+  if (r.ok) { S.version = j.version; S.savedAt = j.savedAt; S.saved = snapshot(); S.msg = t('editor.saved'); }
   else S.msg = j.error;
   render();
 }
@@ -463,7 +489,8 @@ function timeline(p, d) {
     <div class="tl-k"><span class="key"><i></i>${th('editor.legend.kept')}</span><span class="key"><i class="h"></i>${th('editor.legend.struck')}</span>${
       Object.keys(p?.speeds ?? {}).length ? `<span class="key"><i class="f"></i>${th('editor.legend.fast')}</span>` : ''}
       <span>${t('editor.tl.raw', { time:`<b>${fmt(raw)}</b>` })}</span><span>${t('editor.tl.edited', { time:`<b>${fmt(d)}</b>` })}</span>${S.max ? `<span>${t('editor.tl.limit', { time:`<b>${fmt(S.max)}</b>` })}</span>` : ''}${
-      S.max && d > S.max ? `<span class="over">${th('editor.tl.over', { time:fmt(d - S.max) })}</span>` : ''}${S.msg ? `<span class="msg">${esc(S.msg)}</span>` : ''}</div></div>`;
+      S.max && d > S.max ? `<span class="over">${th('editor.tl.over', { time:fmt(d - S.max) })}</span>` : ''}
+      <button id="fixw" aria-pressed="${S.fix}" title="${th('editor.word.mode_title')}">✎ ${th('editor.word.mode')}</button>${S.msg ? `<span class="msg">${esc(S.msg)}</span>` : ''}</div></div>`;
 }
 function aiOff() {
   const reason = esc(S.aiUnavailable);   // t() fills in markup: the values are escaped or built here
@@ -484,7 +511,7 @@ function propsPanel() {
   return `<div class="props job warn"><div class="job-top"><strong>${esc(propsTitle(S.props.kind))}</strong><button class="quiet" data-accept-all>${th('editor.props.cut_all', { n:it.length })}</button><button class="quiet" data-props-x style="margin-left:0">${th('editor.dismiss')}</button></div>
     <ul class="iss">${it.map((x, k) => { const c = S.clips[x.clip];
       return `<li class="warn"><span><a href="#" class="spot" data-spot-cid="${esc(x.clip)}" data-spot-t="${c.words[x.words[0]].s}">${esc(x.clip)} @ ${fmt(c.words[x.words[0]].s)}</a> ${
-        esc(x.words.map(i => c.words[i].t).join(' '))}<small>${esc(x.why)}</small></span><button data-accept="${k}">${th('editor.cut')}</button></li>`; }).join('')}</ul></div>`;
+        esc(x.words.map(i => wt(x.clip, i)).join(' '))}<small>${esc(x.why)}</small></span><button data-accept="${k}">${th('editor.cut')}</button></li>`; }).join('')}</ul></div>`;
 }
 function namesPanel() {
   const n = S.names; if (!n || (n.items && !n.items.length)) return '';
@@ -522,13 +549,12 @@ const vOf = r => r.name.match(/-v(\d+)/)?.[1] ?? '?';
 const isOver = (codes, i) => (codes?.[i] ?? '').startsWith('note.over_max');
 const findings = r => (r?.score?.notes ?? []).filter((n, i) => !isOver(r.score.notesCodes, i));
 const renderOld = () => !S.renders[0] || (S.savedAt ?? 0) > S.renders[0].mtime;   // edit.md saved after the newest file
-function editNotes(p) {   // what the edit itself still has: kept fillers, hand corrections, the plan's notes
+function editNotes(p) {   // what the edit itself still has: kept fillers, the plan's notes
   const f = keptFillers(), out = [];
   if (f.length) out.push(`<li class="warn"><span>${esc(tn('editor.fillers_kept', f.length))}<small>${esc(Object.entries(
-      f.reduce((n, [cid, i]) => { const w = norm(S.clips[cid].words[i].t); n[w] = (n[w] ?? 0) + 1; return n; }, {}))
+      f.reduce((n, [cid, i]) => { const w = norm(wt(cid, i)); n[w] = (n[w] ?? 0) + 1; return n; }, {}))
       .sort((a, b) => b[1] - a[1]).map(([w, n]) => `${w} ×${n}`).join(', '))}</small></span>
     <button data-strike-fillers title="${th('editor.strike_all.title')}">${th('editor.strike_all')}</button></li>`);
-  if (S.respelled.length) out.push(`<li>${th('editor.respelled', { clips:S.respelled.join(', ') })}</li>`);
   (p?.notes ?? []).forEach((n, i) => { if (!isOver(p.notesCodes, i)) out.push(`<li>${linkNote(n)}</li>`); });
   return out;
 }
@@ -599,7 +625,7 @@ function render() {
   const app = document.getElementById('app'), sc = [...app.querySelectorAll('.wb-l,.wb-c,.wb-r')].map(e => e.scrollTop), y = scrollY;
   if (!S.clips[cur]) cur = S.order[0];
   const pw = {}; for (const x of S.props?.items ?? []) for (const i of x.words) (pw[x.clip] ??= new Set()).add(i);
-  app.innerHTML = `<div class="wb">
+  app.innerHTML = `<div class="wb ${S.fix ? 'fixing' : ''}">
     <header class="wb-top">${location.pathname.startsWith("/p/") ? `<a class="quiet" href="/" title="${th('editor.top.projects_title')}">${th('editor.top.projects')}</a>` : ""}<h1>${esc(S.title)}</h1>${S.outdated ? `
       <span class="stale" title="${th('editor.stale.title')}">${th('editor.stale')}</span>` : ''}
       <span class="state ${dirty() ? 'dirty' : ''}">${running() ? `${esc(verb(S.job.kind))}…` : dirty() ? th('editor.state.unsaved') : th('editor.state.saved')}</span><span class="sp"></span>
@@ -621,7 +647,8 @@ function render() {
             S.canSplit && !drop ? `<button class="quiet" data-split="${cid}" title="${th('editor.clip.split_title')}">${th('editor.clip.split')}</button>` : ''}</span></div>
         ${drop ? '' : `<div class="body">${c.words.length ? lines(cid).map(idxs => { const all = idxs.every(i => isCut(cid, i));
           return `<div class="ln ${all ? 'allcut' : ''}"><span class="ts" data-cid="${cid}" data-t="${c.words[idxs[0]].s}" title="${th('editor.ts.title')}">${fmt(c.words[idxs[0]].s)}</span><p class="tx">${
-            idxs.map(i => `<span class="w ${isCut(cid, i) ? 'cut' : ''} ${pw[cid]?.has(i) ? 'prop' : ''}" data-cid="${cid}" data-i="${i}">${esc(c.words[i].t)}</span>`).join(' ')}</p>
+            idxs.map(i => `<span class="w ${isCut(cid, i) ? 'cut' : ''} ${pw[cid]?.has(i) ? 'prop' : ''} ${S.text[cid]?.[i] ? 'fixed' : ''}" data-cid="${cid}" data-i="${i}"${
+              S.text[cid]?.[i] ? ` title="${th('editor.word.was', { text:c.words[i].t })}"` : ''}>${esc(wt(cid, i))}</span>`).join(' ')}</p>
             ${all ? `<button class="lb" data-line="${cid}:${idxs[0]}:${idxs.at(-1)}">${th('editor.line.keep')}</button>`
               : `<button class="lb snip" data-line="${cid}:${idxs[0]}:${idxs.at(-1)}" title="${th('editor.line.cut')}" aria-label="${th('editor.line.cut')}">✂</button>`}</div>`; }).join('')
           : `<p class="empty">${th('editor.clip.empty')}</p>`}</div>`}
@@ -631,7 +658,7 @@ function render() {
   app.querySelectorAll('.wb-l,.wb-c,.wb-r').forEach((e, k) => e.scrollTop = sc[k] ?? 0);
   app.style.setProperty('--top', `${app.querySelector('.wb-top').offsetHeight}px`);
   drawJob(); drawRdGo();
-  scrollTo(0, y); markNow();
+  scrollTo(0, y); markNow(); placeWord();
   const md = document.getElementById('md'); if (p) md.textContent = p.text;
 }
 function pane() { const c = document.querySelector('.wb-c'); return c.scrollHeight > c.clientHeight ? c : null; }   // null: the page scrolls (narrow screens)
@@ -838,8 +865,8 @@ async function loadCuts(name) {   // a render's cuts as one undoable change; Sav
   change(() => {
     S.order = j.order; S.dropped = new Set(j.dropped);
     for (const cid of Object.keys(S.clips)) S.cut[cid] = new Set(j.cut[cid] || []);
+    S.text = Object.fromEntries(Object.keys(S.clips).map(cid => [cid, { ...j.text[cid], ...S.text[cid] }]));   // an older render does not undo a correction
   });
-  S.respelled = [...new Set([...S.respelled, ...j.respelled])];
   S.msg = [t('editor.loaded', { name }), ...j.notes].join(' ');
   drawer(null); render();
 }
@@ -1041,7 +1068,7 @@ function spText(pieces) {   // the clip's words cut into pieces: a heading per p
         <button class="quiet" data-sp-play="${a}:${b}">${th(on ? 'editor.play.stop' : 'editor.play.listen')}</button></div>
       <p class="sp-words">${idx.length ? idx.map(i => {
         const gap = i ? ws[i].s - ws[i - 1].e : 0;
-        return `<span class="spw ${gap >= 0.7 ? 'pz' : ''}" data-sp-w="${i}" title="${gap >= 0.7 ? th('editor.split.word_pause', { what:t(i ? 'editor.split.cut_before' : 'editor.split.start'), gap:nf(gap) }) : th(i ? 'editor.split.cut_before' : 'editor.split.start')}">${esc(ws[i].t)}</span>`;
+        return `<span class="spw ${gap >= 0.7 ? 'pz' : ''}" data-sp-w="${i}" title="${gap >= 0.7 ? th('editor.split.word_pause', { what:t(i ? 'editor.split.cut_before' : 'editor.split.start'), gap:nf(gap) }) : th(i ? 'editor.split.cut_before' : 'editor.split.start')}">${esc(wt(SP.cid, i))}</span>`;
       }).join(' ') : `<i>${th('editor.split.no_speech')}</i>`}</p></div>`;
   }).join('');
 }
@@ -1156,11 +1183,18 @@ sp.addEventListener('input', e => {
 });
 
 // ---- input ----
-let paint = null;
+let paint = null, last = null;   // last: the word just clicked and the undo step it made, for the second click of a double click
 const range = (a, b) => Array.from({ length:Math.abs(b - a) + 1 }, (_, k) => Math.min(a, b) + k);
 document.addEventListener('mousedown', e => {
   const w = e.target.closest('.w'); if (!w || e.button !== 0) return;
   e.preventDefault();
+  const cid = w.dataset.cid, i = +w.dataset.i, was = last; last = null;
+  if (WE && ((WE.cid === cid && WE.i === i) || !applyWord() || !S.fix)) return;   // a click away from the box only closes it
+  if (S.fix) return editWord(cid, i);
+  if (was?.cid === cid && was.i === i && (e.detail === 2 || e.timeStamp - was.at < 400)) {
+    if (S.undo.at(-1) === was.step) undo();   // the first click's cut
+    return editWord(cid, i);
+  }
   paint = { cid:w.dataset.cid, from:+w.dataset.i, to:+w.dataset.i, val:!isCut(w.dataset.cid, +w.dataset.i) };
   w.classList.toggle('cut', paint.val);
 });
@@ -1172,10 +1206,57 @@ document.addEventListener('mouseover', e => {
     const i = +x.dataset.i; x.classList.toggle('cut', sel.has(i) ? paint.val : isCut(paint.cid, i));
   });
 });
-document.addEventListener('mouseup', () => {
+document.addEventListener('mouseup', e => {
   if (!paint) return;
   const p = paint; paint = null; setCut(p.cid, range(p.from, p.to), p.val);
+  if (p.from === p.to) last = { cid:p.cid, i:p.from, at:e.timeStamp, step:S.undo.at(-1) };
 });
+// a word's text: a box under the word, outside #app so a redraw does not take what is being typed
+const we = document.getElementById('we');
+let WE = null, away = false;   // WE: { cid, i } of the word in the box; away: the mouse went down outside it
+function editWord(cid, i) {
+  const own = S.clips[cid].words[i].t;
+  if (!norm(own)) { S.msg = t('editor.word.silent'); return render(); }
+  WE = { cid, i };
+  we.innerHTML = `<label for="we-in">${th('editor.word.title')}</label><input id="we-in" autocomplete="off" value="${esc(wt(cid, i))}">
+    <p class="we-err" role="alert"></p><p>${th('editor.word.was', { text:own })}</p>
+    <div>${S.text[cid]?.[i] ? `<button type="button" class="quiet" data-we-own>${th('editor.word.own')}</button>` : ''}<button class="primary">${th('editor.word.apply')}</button></div>`;
+  we.hidden = false; placeWord();
+  we.querySelector('input').focus(); we.querySelector('input').select();
+}
+function closeWord() { WE = null; we.hidden = true; document.querySelector('.w.editing')?.classList.remove('editing'); }
+function applyWord() {   // false: the text was refused and the box stays
+  if (!WE) return true;
+  if (!setText(WE.cid, WE.i, we.querySelector('input').value)) {
+    we.querySelector('.we-err').textContent = t('editor.word.bad', { chars:'~ { } < >' });
+    placeWord(); we.querySelector('input').focus();
+    return false;
+  }
+  closeWord(); return true;
+}
+function placeWord() {
+  if (!WE) return;
+  const el = document.querySelector(`.w[data-cid="${CSS.escape(WE.cid)}"][data-i="${WE.i}"]`); if (!el) return closeWord();
+  el.classList.add('editing');
+  const r = el.getBoundingClientRect(), h = we.offsetHeight;
+  we.style.left = `${Math.max(8, Math.min(r.left, innerWidth - we.offsetWidth - 8))}px`;
+  we.style.top = `${r.bottom + 6 + h > innerHeight && r.top - 6 - h > 0 ? r.top - 6 - h : r.bottom + 6}px`;
+}
+document.addEventListener('scroll', placeWord, { capture:true, passive:true });
+addEventListener('resize', placeWord);
+we.addEventListener('submit', e => { e.preventDefault(); applyWord(); });
+we.addEventListener('click', e => { if (e.target.closest('[data-we-own]')) { we.querySelector('input').value = ''; applyWord(); } });
+we.addEventListener('keydown', e => {   // the page's shortcuts stay out of the box, except save
+  if ((e.ctrlKey || e.metaKey) && e.key === 's' && applyWord()) return;
+  if ((e.ctrlKey || e.metaKey) && e.key === 's') e.preventDefault();
+  if (e.key === 'Escape') closeWord();
+  e.stopPropagation();
+});
+document.addEventListener('mousedown', e => { away = !!WE && !we.contains(e.target) && !e.target.closest('.w'); }, true);
+document.addEventListener('click', e => {   // a button pressed with the box open acts on the text typed in it (detail 0: by keyboard)
+  if (WE && (away || !e.detail) && !we.contains(e.target) && !applyWord()) { e.stopPropagation(); e.preventDefault(); }
+  away = false;
+}, true);
 document.addEventListener('input', e => { if (e.target.id === 'ep-text') S.episodeText = e.target.value; });
 function askQuit() {   // the editor's own question before a quit: unsaved edits, or a split dialog with work in it
   const split = typeof SP !== 'undefined' && SP && !spDefault();
@@ -1197,6 +1278,7 @@ document.addEventListener('click', e => {
   const el = e.target.closest('button,.ts,a.spot'); if (!el) return;
   if (el.id === 'save') save();
   if (el.id === 'undo') undo();
+  if (el.id === 'fixw') { S.fix = !S.fix; render(); }
   if (el.id === 'quit' && askQuit()) quit();
   if (el.id === 'mdb') drawer('md');
   if (el.id === 'rdb') drawer('rd');
@@ -1207,14 +1289,14 @@ document.addEventListener('click', e => {
   if (el.dataset.render !== undefined) renderNow();
   if (el.dataset.check) checkNow(el.dataset.check);
   if (el.dataset.fix) fixNow(el.dataset.fix);
-  if (el.dataset.aiOrder !== undefined) startJob('api/order', {});
+  if (el.dataset.aiOrder !== undefined) startJob('api/order', JSON.parse(body()));
   if (el.dataset.aiFit !== undefined) startJob('api/fit-cuts', JSON.parse(body()));
   if (el.dataset.aiText !== undefined) startJob('api/episode-text', JSON.parse(body()));
   if (el.dataset.copyText !== undefined) navigator.clipboard.writeText(S.episodeText ?? '').then(() => { el.textContent = t('editor.copied'); });
   if (el.dataset.aiRetakes !== undefined) startJob('api/retakes', JSON.parse(body()));
   if (el.dataset.accept !== undefined) acceptProps([+el.dataset.accept]);
   if (el.dataset.acceptAll !== undefined) acceptProps(S.props.items.map((_, k) => k));
-  if (el.dataset.aiNames !== undefined) startJob('api/names', {});
+  if (el.dataset.aiNames !== undefined) startJob('api/names', JSON.parse(body()));
   if (el.dataset.namesX !== undefined) { S.names = null; render(); }
   if (el.dataset.prepare !== undefined) openPrepare();
   if (el.dataset.namesAdd !== undefined) addNames();
@@ -1260,14 +1342,16 @@ document.addEventListener('keydown', e => {
   if (sp.open || pp.open) return;   // the editor's shortcuts would act behind a dialog
   if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); if (dirty() && !running()) save(); }
   else if ((e.ctrlKey || e.metaKey) && e.key === 'z') { e.preventDefault(); undo(); }
+  else if (e.key === 'Escape' && S.fix) { S.fix = false; render(); }
   else if (e.key === 'Escape') stop();
 });
 addEventListener('beforeunload', e => { if (dirty() || SP?.busy || (SP && !spDefault())) e.preventDefault(); });
 
 async function load() {   // the episode from the server, as saved; also after a split changed the clips
   const d = await (await fetch('api/state')).json();
+  closeWord();
   Object.assign(S, { title:d.title, max:d.maxDuration, maxSpeedup:d.maxSpeedup ?? 1, savedAt:d.savedAt, clips:d.clips, order:d.order, dropped:new Set(d.dropped),
-                     version:d.version, respelled:d.respelled, renders:d.renders, sorting:d.sorting, provenance:d.provenance,
+                     version:d.version, text:d.text, renders:d.renders, sorting:d.sorting, provenance:d.provenance,
                      canSplit:d.canSplit, canRun:d.canRun, aiUnavailable:d.aiUnavailable, aiStartable:d.aiStartable, aiFeatures:d.aiFeatures, outdated:d.outdated, vocabulary:d.vocabulary, fillers:new Set(d.fillers.map(norm)), cut:{}, undo:[], preview:null, props:null, names:null, episodeText:d.episodeText,
                      speakers:[...new Set(d.order.map(cid => d.clips[cid].speaker))] });
   for (const cid of Object.keys(d.clips)) S.cut[cid] = new Set(d.cut[cid] || []);
