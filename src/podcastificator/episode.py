@@ -169,8 +169,10 @@ class Episode:
                            and p.method in (autoorder.ALTERNATION, autoorder.RECEIVED, autoorder.CONTENT)}
                 items = [contentorder.Item(cid, spk, " ".join(w.text.strip() for w in words))
                          for cid, spk, words, _ in rows]
-                prop = contentorder.propose(items, movable, ask=ask)
-                method = "llm" if "llm" in prop.orders else "heuristic"
+                sequenced = auto.sequenced()
+                prop = contentorder.propose(items, movable, ask=ask, sequenced=sequenced)
+                # why: the model orders from scratch and ignores the recording times; its order stays under Sorting
+                method = "llm" if "llm" in prop.orders and not movable <= sequenced else "heuristic"
                 auto.orders.pop("heuristic", None)
                 auto.orders.pop("llm", None)
                 auto.orders.update(prop.orders)

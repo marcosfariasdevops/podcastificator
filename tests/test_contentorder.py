@@ -29,6 +29,54 @@ def test_heuristic_prefers_an_answer_after_a_question():
     assert order == ["001", "003", "002"]
 
 
+TALK = [
+    Item("h1", "Host", "Bom dia, ouvinte, começa mais um programa. Seja bem -vindo, doutor"),
+    Item("h2", "Host", "Quais são os sintomas da doença"),
+    Item("g1", "Guest", "Bom dia a todos, eu sou médico"),
+    Item("h3", "Host", "E a partir de que idade fazer o exame"),
+    Item("g2", "Guest", "Os sintomas aparecem tarde, a doença é silenciosa"),
+    Item("h4", "Host", "Esse foi mais um programa, tchau"),
+    Item("g3", "Guest", "O exame é anual a partir dessa idade, cinquenta anos"),
+]
+PLAYED = ["h1", "g1", "h2", "g2", "h3", "g3", "h4"]
+
+
+def test_heuristic_puts_each_answer_after_the_question_it_shares_words_with():
+    ids = {i.clip_id for i in TALK}
+    for shift in range(len(TALK)):
+        order = heuristic(TALK[shift:] + TALK[:shift], ids)
+        assert order[:2] == ["h1", "g1"] and order[-1] == "h4"
+        assert order.index("g2") == order.index("h2") + 1 and order.index("g3") == order.index("h3") + 1
+
+
+def test_sequenced_clips_keep_the_order_within_their_speaker():
+    ids = {i.clip_id for i in TALK}
+    assert heuristic(TALK, ids, ids) == PLAYED
+
+
+def test_sequenced_clips_allow_two_in_a_row_from_one_speaker():
+    """The host opens and asks right away: the first answer goes after the question, not after the opening."""
+    items = [Item("001", "Host", "Bom dia, ouvinte, começa o programa"), Item("002", "Guest", "O foguete nasceu numa aula de biologia"),
+             Item("003", "Host", "Como nasceu o foguete na aula"), Item("004", "Guest", "Plantar árvores na caatinga seca"),
+             Item("005", "Host", "Por que plantar árvores na caatinga"), Item("006", "Host", "Esse foi mais um programa, tchau")]
+    ids = {i.clip_id for i in items}
+    assert heuristic(items, ids, ids) == ["001", "003", "002", "005", "004", "006"]
+
+
+def test_sequenced_clips_leave_a_fixed_clip_in_its_slot():
+    ids = {i.clip_id for i in TALK} - {"h3"}
+    order = heuristic(TALK, ids, ids)
+    assert order[3] == "h3" and sorted(order) == sorted(PLAYED)
+    assert [c for c in order if c in {"h1", "h2", "h4"}] == ["h1", "h2", "h4"]
+
+
+def test_heuristic_handles_one_clip_and_silent_clips():
+    assert heuristic([Item("001", "A", "")], {"001"}) == ["001"]
+    assert heuristic([], set()) == []
+    silent = [Item("001", "A", ""), Item("002", "B", ""), Item("003", "A", "")]
+    assert heuristic(silent, {"001", "002", "003"}) == ["001", "002", "003"]
+
+
 ITEMS = [Item("001", "A", "alpha text"), Item("002", "B", "beta text"), Item("003", "A", "gamma text")]
 
 

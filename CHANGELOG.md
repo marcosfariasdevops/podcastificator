@@ -6,6 +6,15 @@ formats, commands and files.
 
 ## [Unreleased]
 
+### Changed
+
+- Clips without numbers are ordered by what they say: each answer goes after the question it shares the most telling words with, and Portuguese and English greetings and goodbyes mark the start and the end.
+- A warning says when every file was taken for the same speaker in a format with two or more.
+
+### Fixed
+
+- Host and guest files recorded in separate sessions were placed as every question, then every answer (or the reverse), and the order was called certain. The speakers are now interleaved, each in recording order, then matched by content in `prepare`, with a warning to check the order.
+
 ## [0.5.0] - 2026-12-21
 
 ### Added
