@@ -14,6 +14,7 @@ formats, commands and files.
 ### Fixed
 
 - Host and guest files recorded in separate sessions were placed as every question, then every answer (or the reverse), and the order was called certain. The speakers are now interleaved, each in recording order, then matched by content in `prepare`, with a warning to check the order.
+- **Find retakes** and **Suggest cuts to fit** propose whole sentences. They took each Whisper segment for a sentence, and an accepted cut could leave half of one.
 
 ## [0.5.0] - 2026-12-21
 

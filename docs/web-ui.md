@@ -52,6 +52,9 @@ flowchart TD
     key -- yes --> cloud["cloud API answers,<br/>the transcripts are sent to it"]
 ```
 
+**Find retakes** and **Suggest cuts to fit** propose whole sentences: they end at punctuation or a pause of 1.5 s, not where
+a line of the transcript does.
+
 **Find retakes** (Edit step) asks the AI for false starts and production talk inside clips, shown underlined
 and listed with **Cut** / **Cut all**; nothing is cut until you accept, and the button is greyed with the reason when
 the AI is not set up.
