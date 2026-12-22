@@ -82,7 +82,7 @@ class _Scorer:
         # a greeting at each end counts once, however long: "olá, bom dia" greets no more than "bom dia"
         self.opens = {c: (_score(w[:EDGE], GREETING) > 0) + (len(w) > EDGE and _score(w[-EDGE:], GREETING) > 0)
                       for c, w in words.items()}
-        self.closes = {c: _score(w[-EDGE:], GOODBYE) for c, w in words.items()}
+        self.closes = {c: _score(w[-EDGE:], GOODBYE) > 0 for c, w in words.items()}   # once, like a greeting
         # the host opens the show and asks: only a step from the host to someone else is question to answer
         if host not in self.speaker.values():   # not told, or not in these clips: whoever greets the most
             host = self.speaker[max(items, key=lambda i: self.opens[i.clip_id]).clip_id]
@@ -137,6 +137,8 @@ def _merge(order: list[str], movable: set[str], sc: _Scorer) -> list[str]:
                            for k, s in enumerate(names) if taken[k] < len(queues[s])]
             for now, cid in choices:
                 s = score + (sc.step(last, cid) if last else sc.first(cid))
+                if slot == 1:   # the terms of _Scorer.total, one slot at a time
+                    s += sc.opens[cid]
                 if slot == len(order) - 1:
                     s += 3 * sc.closes[cid]
                 if (now, cid) not in nxt or s > nxt[now, cid][0]:

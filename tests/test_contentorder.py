@@ -1,4 +1,6 @@
 import json
+import random
+from itertools import permutations
 
 from podcastificator import contentorder
 from podcastificator.contentorder import Item, propose, heuristic
@@ -60,6 +62,30 @@ def test_a_guest_who_greets_more_than_the_host_does_not_open_the_show():
     ids = {i.clip_id for i in items}
     assert heuristic(items, ids, ids, "Host") == PLAYED
     assert heuristic(items, ids, host="Host")[:2] == ["h1", "g1"]
+
+
+def test_a_guest_greeting_back_does_not_play_before_the_question():
+    items = [Item("h1", "Host", "Começa agora mais um programa sobre foguetes"), Item("g1", "Guest", "Olá, Ana, obrigado pelo convite"),
+             Item("h2", "Host", "Como nasceu a ideia da pesquisa"), Item("g2", "Guest", "A ideia da pesquisa nasceu na escola"),
+             Item("h3", "Host", "Qual o próximo passo do projeto"), Item("g3", "Guest", "O próximo passo do projeto é o teste")]
+    ids = {i.clip_id for i in items}
+    assert heuristic(items, ids, ids, "Host") == ["h1", "g1", "h2", "g2", "h3", "g3"]
+
+
+def test_a_guest_with_a_long_goodbye_does_not_close_the_show():
+    items = [*TALK[:6], Item("g3", "Guest", "O exame é anual a partir dessa idade. Muito obrigado, um abraço a todos, tchau")]
+    ids = {i.clip_id for i in items}
+    assert heuristic(items, ids, ids, "Host") == PLAYED
+
+
+def test_merging_sequences_finds_the_best_total():
+    rnd = random.Random(0)
+    words = ["bom dia", "tchau", "obrigado", "exame", "foguete", "escola", "idade", "projeto", "o que acha?"]
+    for _ in range(100):
+        items = [Item(f"{s}{n}", s, " ".join(rnd.choices(words, k=4))) for s in "AB" for n in range(3)]
+        ids, sc = [i.clip_id for i in items], contentorder._Scorer(items, "A")
+        in_turn = [p for p in permutations(ids) if all([c for c in p if c[0] == s] == [f"{s}{n}" for n in range(3)] for s in "AB")]
+        assert abs(sc.total(contentorder._merge(ids, set(ids), sc)) - max(sc.total(list(p)) for p in in_turn)) < 1e-9
 
 
 def test_sequenced_clips_allow_two_in_a_row_from_one_speaker():

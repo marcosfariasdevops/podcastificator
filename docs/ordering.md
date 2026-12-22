@@ -14,7 +14,8 @@
 3. Alternation of Host and Guest around the clued files.
 4. In `prepare`, content ordering. It always runs a heuristic: each answer goes after the question it shares the most
    telling words with, greetings first, goodbyes last. For separate sessions each speaker's files stay in recording
-   order and only the interleaving changes; that order is used even when the AI model answers, and the model's stays
+   order and only the interleaving changes (unless files without clues were added before the first `prepare`: then every guessed place is
+   worked out from content alone); that order is used even when the AI model answers, and the model's stays
    under **Sorting**. Without recording clues it is a rough guess: check it. The AI model is used when it can answer, and only for a fresh `edit.md` when the order was
    uncertain: the local one (Ollama; **Settings → AI → Local AI** picks the instance and the model, default `llama3.2:3b`, and `PODCASTIFICATOR_LLM` overrides it) when its server runs, or the
    Claude, OpenAI or OpenCode API when chosen in **Settings → AI → AI provider**. **Check order with AI** in the editor asks it again.
