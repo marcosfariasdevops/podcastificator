@@ -44,8 +44,9 @@ ANSWER = {
     "eptext": ('Answer with a JSON object {"title": "...", "description": "...", "topics": ["...", "..."]} and nothing '
                "else."),
     "names": "Answer with a JSON array of strings and nothing else; [] if there are none.",
-    "review": ('Answer with a JSON array of objects like [{"line": 3, "heard": "quiter", "said": "Cuité"}], where heard is '
-               "copied from that line and said is what was spoken, and nothing else. Answer [] if nothing was misheard."),
+    "review": ('Answer with a JSON array of objects like [{"line": 3, "heard": "quiter", "said": "Cuité", "nth": 1}], where '
+               "heard is copied from that line, said is what was spoken and nth tells which one when the line has heard more "
+               "than once, and nothing else. Answer [] if nothing was misheard."),
     "topics": ('Answer with a JSON array with one object per piece, like [{"line": 1, "label": "childhood"}, {"line": 12, '
                '"label": "first record"}], where line is the first line of the piece and label is two to five words, and '
                "nothing else."),

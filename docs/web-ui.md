@@ -34,7 +34,7 @@ uv run podcastificator edit episodes/bdc-2026-11-06       # opens http://localho
 **Settings → AI → Local AI** chooses the Ollama instance (the app's own, started on a free port; the system's, `127.0.0.1:11434`; or another URL, with a **Save and test** button that saves the choice and shows the version) and the model: the instance's models are listed with their size, any model can be pulled by name (progress in the log) and a model the app pulled can be removed (the **Remove** button is greyed while the AI is off in **Use the AI features**, since removing starts Ollama). A note says when the model is small or large for the features. The choice applies to the next AI job with no restart; `PODCASTIFICATOR_OLLAMA` and `PODCASTIFICATOR_LLM` still override it and are shown as such. The AI buttons ask the provider chosen under **Settings → AI → AI provider**: the local Ollama model, or the Claude,
 OpenAI or OpenCode API (see the README). With OpenCode, the model is picked from a list of the paid chat models the account has enabled, which the page asks OpenCode for whenever **Settings → AI** opens with that provider and a key.
 
-**Settings → AI** has a switch per AI feature (order check, retakes, cuts to fit, episode text, proper names, transcript corrections, split by topic, filler words by context), all on by default, and a **Use the AI features** switch for the whole AI. The switches are about the feature, so they hold for every provider (local, Claude, OpenAI, OpenCode). A feature that is off has no button in the episode page and its endpoint (`/api/order`, `/api/retakes`, `/api/fit-cuts`, `/api/episode-text`, `/api/names`) answers 403 with the reason; `prepare` skips the order check, with no "AI not available" note, and still orders by the heuristic. Turning the whole AI off also stops the app's own `ollama serve` and keeps it from starting (the system's Ollama or a URL is left alone, as are the cloud providers' keys); it is refused while a job runs. While the AI is off the Local AI setup and the model pull are refused (their buttons are greyed) rather than starting Ollama, and Sorting offers no "Content (local model)" order. They are the `ai_on` and `ai_features` keys of `settings.json`.
+**Settings → AI** has a switch per AI feature (order check, retakes, cuts to fit, episode text, proper names, transcript corrections, split by topic, filler words by context), all on by default, and a **Use the AI features** switch for the whole AI. The switches are about the feature, so they hold for every provider (local, Claude, OpenAI, OpenCode). A feature that is off has no button in the episode page and its endpoint (`/api/order`, `/api/retakes`, `/api/fit-cuts`, `/api/episode-text`, `/api/names`, `/api/review`, `/api/topics`, `/api/fillers`) answers 403 with the reason; `prepare` skips the order check, with no "AI not available" note, and still orders by the heuristic. Turning the whole AI off also stops the app's own `ollama serve` and keeps it from starting (the system's Ollama or a URL is left alone, as are the cloud providers' keys); it is refused while a job runs. While the AI is off the Local AI setup and the model pull are refused (their buttons are greyed) rather than starting Ollama, and Sorting offers no "Content (local model)" order. They are the `ai_on` and `ai_features` keys of `settings.json`; `ai_after_prepare` is the search for retakes after Prepare.
 
 **Settings → AI → Instructions** shows what each feature is asked and lets you rewrite it (up to 2,000 characters), with
 **Restore default**. Only the instruction is yours: the app always adds what it needs around it, so there are no
@@ -47,7 +47,7 @@ Which model an AI button asks, and when it answers no:
 
 ```mermaid
 flowchart TD
-    btn["an AI button or prepare's order check"] --> on{"Use the AI features on,<br/>and this feature's switch?"}
+    btn["an AI button, prepare's order check<br/>or its search for retakes"] --> on{"Use the AI features on,<br/>and this feature's switch?"}
     on -- no --> off["403 with the reason,<br/>no button in the page"]
     on -- yes --> prov{"provider:<br/>PODCASTIFICATOR_AI, else ai.yaml,<br/>else ollama"}
     prov -- ollama --> inst["Ollama instance from Settings → AI → Local AI<br/>PODCASTIFICATOR_OLLAMA wins"]
@@ -76,8 +76,8 @@ number on the tab counts the proposals waiting for you. Over the limit, the Edit
 
 **Find retakes** asks the AI for false starts and production talk inside clips, shown underlined
 and listed with **Cut** / **Cut all**; nothing is cut until you accept, and the button is greyed with the reason when
-the AI is not set up. **Settings → AI → Find retakes after Prepare** (off by default) runs the same search at the end of
-**Prepare** and of `podcastificator prepare`; the proposals wait in the Assistant. They are kept in `work/retakes.json`, a
+the AI is not set up. **Settings → AI → Find retakes after Prepare** (off by default) runs the same search, over what
+`edit.md` keeps, at the end of **Prepare** and of `podcastificator prepare`; the proposals wait in the Assistant. They are kept in `work/retakes.json`, a
 clip is asked about again only when its transcript, the instruction, the provider or the model changes, and **Dismiss**
 drops them. When the AI fails, Prepare still finishes and says so.
 

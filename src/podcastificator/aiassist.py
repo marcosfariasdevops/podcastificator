@@ -127,13 +127,22 @@ def _places(words: list[Word], idx: list[int], quote) -> list[tuple[int, ...]]:
     return [tuple(idx[k:k + len(want)]) for k in range(len(idx) - len(want) + 1) if want and said[k:k + len(want)] == want]
 
 
+def _place(words: list[Word], idx: list[int], quote, nth) -> tuple[int, ...] | None:
+    """The one place in a line the quote names; None when it is not there, or is there more than once and nth does not say which."""
+    at = _places(words, idx, quote)
+    if nth is None and len(at) == 1:
+        nth = 1
+    return at[nth - 1] if isinstance(nth, int) and not isinstance(nth, bool) and 1 <= nth <= len(at) else None
+
+
 CLIP = "This is the transcript of one audio clip of a podcast, one numbered line per sentence."
 
 
 def corrections(clip_id: str, words: list[Word], keep: set[int], ask, vocabulary: str = "",
                 instruction: str | None = None) -> list[dict]:
     """Words likely misheard: {clip, words, heard, text}, text holding one text per word of `words`. A quote that is not
-    in its line is dropped, and so is one with fewer words said than heard: a word cannot be left without a text."""
+    in its line is dropped, and so is one its line has more than once without its `nth`, or with fewer words said than heard: a word
+    cannot be left without a text."""
     ls = sentences(words, keep)
     if not ls:
         return []
@@ -146,8 +155,8 @@ def corrections(clip_id: str, words: list[Word], keep: set[int], ask, vocabulary
         if (idx := _line(e, ls)) is None or not isinstance(e.get("said"), str):
             continue
         said = editdoc.clean(e["said"]).split()
-        at = next((p for p in _places(words, idx, e.get("heard")) if not used & set(p)), None)
-        if at is None or len(said) < len(at):
+        at = _place(words, idx, e.get("heard"), e.get("nth"))
+        if at is None or used & set(at) or len(said) < len(at):
             continue
         said = [*said[:len(at) - 1], " ".join(said[len(at) - 1:])]
         text = [_dressed(words[i].text.strip(), s) for i, s in zip(at, said)]
@@ -164,9 +173,9 @@ def _bare(s: str) -> str:
 
 
 def _dressed(own: str, said: str) -> str:
-    """said with the marks around the word it replaces ("quiter," and "Cuité" give "Cuité,")."""
+    """said with the marks around the word it replaces ("quiter," and "Cuité" give "Cuité,"); its own stay ("C#")."""
     before, after = re.match(r"[^\w]*", own)[0], re.search(r"[^\w]*$", own)[0]
-    return editdoc.clean(before + re.sub(r"^[^\w]+|[^\w]+$", "", said) + after)
+    return editdoc.clean(before + said.lstrip(before + "\"'“‘([").rstrip(after + ".,;:!?…\"'”’)]") + after)
 
 
 def topics(words: list[Word], ask, count: int | None = None, instruction: str | None = None) -> tuple[list[float], list[str]]:
@@ -208,13 +217,8 @@ def fillers(clip_id: str, words: list[Word], keep: set[int], ask, known: set[str
     for e in got:
         if (idx := _line(e, ls)) is None:
             continue
-        at, nth = _places(words, idx, e.get("word")), e.get("nth")
-        if nth is None and len(at) == 1:
-            nth = 1
-        if isinstance(nth, bool) or not isinstance(nth, int) or not 1 <= nth <= len(at):
-            continue
-        place = at[nth - 1]
-        if used & set(place) or all(editdoc.tok(words[i].text) in known for i in place):
+        place = _place(words, idx, e.get("word"), e.get("nth"))
+        if place is None or used & set(place) or all(editdoc.tok(words[i].text) in known for i in place):
             continue
         used |= set(place)
         out.append({"clip": clip_id, "words": list(place), "why": "", "line": idx})

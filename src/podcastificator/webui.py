@@ -223,7 +223,8 @@ class Editor:
             "vocabulary": (self.episode.meta.get("vocabulary") or "") if self.episode else "",
             "fillers": list(self.episode.fmt.check.fillers) if self.episode else [],
             "job": self.job.dump() if self.job else None,
-            "proposals": self.episode.kept_retakes(self._words(), sel.cut) if self.episode else [],
+            "proposals": self.episode.kept_retakes(
+                {cid: w for cid, w in self._words().items() if cid not in sel.dropped}, sel.cut) if self.episode else [],
             "episodeText": f.read_text() if self.episode and (f := self.episode.notes_file).exists() else None,
             "renders": self.renders(), "sorting": self.sorting(),
             "provenance": self.provenance(), **_dump(sel),
@@ -571,7 +572,6 @@ class Editor:
                 ep.save_meta()
                 log(i18n.t("log.vocabulary_saved"))
             old = self._text()
-            _wake_ai(log)
             warnings = ep.prepare(log=log, rebuild=rebuild, reset_edit=reset_edit, transcriber=self.transcriber)
             if reset_edit and old:
                 self.edit_md.with_name("edit.md.bak").write_text(old)
@@ -849,7 +849,6 @@ class Workspace:
 
     def prepare(self, name: str) -> dict:
         def work(ep, log):
-            _wake_ai(log)
             return {"warnings": [w for w in ep.prepare(log=log, transcriber=self.transcriber) if not _edit_exists(w)]}
         return self._start(name, "prepare", work)
 
@@ -960,12 +959,6 @@ def _target(body: dict) -> float | None:
     """The speed-to-fit target in seconds the page sent, if any."""
     t = body.get("target")
     return None if t in (None, "") else float(t)
-
-
-def _wake_ai(log) -> None:
-    """Start the app's own Ollama when prepare is to look for retakes; when it cannot, prepare says why."""
-    if settings.load()["ai_after_prepare"] and settings.ai_enabled("retakes"):
-        localai.ensure(log)
 
 
 def _split_args(body: dict) -> dict:

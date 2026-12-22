@@ -13,16 +13,16 @@
 from __future__ import annotations
 
 import hashlib
-
 import json
 import re
 import shutil
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 
 import yaml
 
-from . import aiassist, aiprovider, audio, autocut, autoorder, check, contentorder, editdoc, fix, i18n, render, settings
+from . import aiassist, aiprovider, audio, autocut, autoorder, check, contentorder, editdoc, fix, i18n, localai, render, settings
 from .clips import Clip, clip_key, discover, duplicates
 from .config import CODECS, Format, load_format, safe_join
 from .editdoc import mmss
@@ -214,32 +214,44 @@ class Episode:
 
     def find_retakes(self, words: dict[str, list], log=print, ask=None) -> list[str]:
         """Look for retakes and production talk after prepare, when Settings says so, and keep the proposals for the
-        editor (kept_retakes). A clip already read is asked about again only when its transcript, the instruction, the provider or
+        editor (kept_retakes). Like the button in the page, it reads what the saved edit.md keeps. A clip already read is asked about again only when its transcript, the instruction, the provider or
         the model changed. Never fails prepare: what went wrong is a warning."""
         if not settings.load()["ai_after_prepare"] or not settings.ai_enabled("retakes"):
             return []
         own = self.instruction("retakes")
-        asked = hashlib.sha256(repr((aiprovider.provider(), contentorder.model_label(), own)).encode()).hexdigest()[:16]
-        have, said = self._retakes(), self.corrections(words)
+        provider = aiprovider.provider()
+        asked = hashlib.sha256(repr((provider, aiprovider.base_url() if provider == "openai" else None,
+                                     contentorder.model_label(), own)).encode()).hexdigest()[:16]
+        have, sel = self._retakes(), self._saved(words) or editdoc.Selection(list(words), set(), {})
         kept = {cid: have[cid] for cid, ws in words.items()
                 if cid in have and (have[cid].get("words"), have[cid].get("asked")) == (editdoc.fingerprint(ws), asked)}
-        due = [(cid, editdoc.corrected(ws, said.get(cid)), set(range(len(ws)))) for cid, ws in words.items() if cid not in kept]
-        if due and ask is None and (reason := contentorder.llm_unavailable()):
-            return [i18n.Note("warn.retakes_skipped", reason=i18n.Reason(reason))]
+        due = [(cid, editdoc.corrected(ws, sel.text.get(cid)), set(range(len(ws))) - sel.cut.get(cid, set()))
+               for cid, ws in words.items() if cid not in kept and cid not in sel.dropped]
+        if due and ask is None:
+            try:
+                reason = localai.ensure(log)   # starts the app's own Ollama
+            except i18n.Failed as e:
+                return [i18n.Note("warn.retakes_skipped", reason=e)]
+            except OSError as e:
+                reason = str(e)
+            if reason:
+                return [i18n.Note("warn.retakes_skipped", reason=i18n.Reason(reason))]
+        new = {}
 
         def read(cid, ws, keep):
             log(i18n.Note("log.asking", cid=cid, model=contentorder.model_label()))
             cuts = [c.dump() for c in aiassist.retakes(cid, ws, keep, ask or contentorder.default_ask, own)]
-            kept[cid] = {"words": editdoc.fingerprint(words[cid]), "asked": asked, "cuts": cuts}
+            new[cid] = {"words": editdoc.fingerprint(words[cid]), "asked": asked, "cuts": cuts}
             return cuts
         found, failed = aiassist.per_clip(due, read)
-        self._keep_retakes(kept)
+        now = self._retakes()   # Dismiss may have emptied them meanwhile
+        self._keep_retakes({**{cid: now.get(cid, v) for cid, v in kept.items()}, **new})
         return [i18n.Note("note.not_checked", cid=cid, detail=i18n.Reason(why)) for cid, why in failed] + (
             [i18n.Note("warn.retakes_waiting", n=len(found))] if found else [])
 
     def _keep_retakes(self, data: dict) -> None:
         self.work.mkdir(parents=True, exist_ok=True)
-        tmp = self.retakes_file.with_suffix(".tmp")
+        tmp = self.retakes_file.with_suffix(f".{threading.get_ident()}.tmp")   # prepare and Dismiss may both write
         tmp.write_text(json.dumps(data, ensure_ascii=False))
         tmp.replace(self.retakes_file)
 
@@ -259,11 +271,16 @@ class Episode:
             self._keep_retakes({cid: {**v, "cuts": []} for cid, v in data.items()})
 
     def corrections(self, words: dict[str, list]) -> dict[str, dict[int, str]]:
-        """The words corrected in the saved edit.md (Selection.text); none when it is missing or names a clip that is gone."""
+        """The words corrected in the saved edit.md (Selection.text)."""
+        sel = self._saved(words)
+        return sel.text if sel else {}
+
+    def _saved(self, words: dict[str, list]) -> editdoc.Selection | None:
+        """The saved edit.md; None when it is missing or names a clip that is gone."""
         try:
-            return editdoc.selection(self.edit_md.read_text(), words).text if self.edit_md.exists() else {}
+            return editdoc.selection(self.edit_md.read_text(), words) if self.edit_md.exists() else None
         except ValueError:
-            return {}
+            return None
 
     def instruction(self, feature: str) -> str:
         """What the AI is asked for `feature` in this show: the format's own instruction, else the one in Settings."""
