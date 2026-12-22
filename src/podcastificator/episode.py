@@ -324,7 +324,7 @@ class Episode:
             target = kept.get("target")
             cut = self.played(made_from.read_text() if made_from.exists() else None, on, speedup, transcriber, target)
         except ValueError as e:   # the render names clips that are gone (split, renamed)
-            return notes + [i18n.Note("warn.render_stale", name=out.name, detail=str(e))], None
+            return notes + [i18n.Note("warn.render_stale", name=out.name, detail=e)], None
         return self._check_render(out, cut, ready, notes, on, speedup, target)
 
 

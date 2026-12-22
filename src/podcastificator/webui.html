@@ -127,7 +127,7 @@
   .job-top strong { font-weight:600; }
   .job-top .job-log { color:var(--mute); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; flex:1; }
   .job-top button { margin-left:auto; padding:2px 4px; }
-  .job p { margin:4px 0 0; } .job.err .job-msg { color:var(--cut); }
+  .job p, .job > div:not(.job-top) { margin:4px 0 0; } .job.err .job-msg { color:var(--cut); }
   .spin { width:9px; height:9px; border-radius:50%; background:var(--ink); animation:pulse 1s ease-in-out infinite; flex:none; }
   @keyframes pulse { 50% { opacity:.25; } }
   @media (prefers-reduced-motion: reduce) { .spin { animation:none; } }
@@ -222,7 +222,8 @@
   .rd-go { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin:0 0 14px; font-size:13px; color:var(--mute); }
   .rn-checks { margin:4px 0 8px; padding:6px 10px; border-left:3px solid var(--warn); font-size:13px; }
   .rn-checks.ok { border-left-color:var(--s2); color:var(--mute); }
-  .rn-checks p { margin:0; } .rn-checks p + p { margin-top:3px; }
+  .rn-checks p { margin:0; } .rn-checks > div + div { margin-top:3px; }
+  details.grp summary { cursor:pointer; } details.grp p { margin:4px 0 0; }
   /* quality score (score.py): one number per render, its two halves, and what each metric gave */
   .sc { display:flex; align-items:center; gap:12px; margin:2px 0 8px; }
   .sc-n { font:600 28px/1 var(--ui); letter-spacing:-.02em; color:var(--tone); min-width:2ch; }
@@ -332,7 +333,7 @@
 <audio id="au" preload="metadata"></audio>
 <script>
 const S = { clips:{}, order:[], dropped:new Set(), cut:{}, preview:null, now:null, version:'', saved:'', undo:[], msg:'', speakers:[], respelled:[], renders:[], sorting:null, provenance:{}, canSplit:false,
-            canRun:false, vocabulary:'', fillers:new Set(), job:null, flag:null, maxSpeedup:1, speed:false, target:null, props:null, names:null };
+            canRun:false, vocabulary:'', fillers:new Set(), job:null, flag:null, maxSpeedup:1, speed:false, target:null, props:null, names:null, openGroups:new Set() };
 const fmt = t => `${Math.floor(t/60)}:${String(Math.floor(t%60)).padStart(2,'0')}`;
 const th = (k, v) => esc(t(k, v));   // t() as HTML text or attribute: a plain-text string, escaped. t() alone is for text that already holds markup (values passed in must be escaped by the caller; catalogue strings have no markup)
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -520,7 +521,20 @@ function sortSelect() {
 const vOf = r => r.name.match(/-v(\d+)/)?.[1] ?? '?';
 // A note's code (notesCodes, beside notes) says what it is whatever the language: the over-length notes are not listed, the length is shown already
 const isOver = (codes, i) => (codes?.[i] ?? '').startsWith('note.over_max');
-const findings = r => (r?.score?.notes ?? []).filter((n, i) => !isOver(r.score.notesCodes, i));
+// why: these are about the recordings, so no edit fixes them: several of a kind are one finding, listed after the rest
+const RECORDING = { 'note.raw_clips':n => tn('editor.group.raw_clips', n), 'note.raw_dropout':n => tn('editor.group.raw_dropout', n),
+  'note.clip_noisy':n => tn('editor.group.clip_noisy', n), 'note.clip_silent':n => tn('editor.group.clip_silent', n),
+  'note.clip_louder':n => tn('editor.group.clip_louder', n), 'note.clip_quieter':n => tn('editor.group.clip_quieter', n) };
+function grouped(notes = [], codes) {   // findings as {code, notes}: what the edit can fix first, then one per recording kind
+  const edit = [], rec = new Map();
+  notes.forEach((n, i) => { const c = codes?.[i]; if (c in RECORDING) rec.set(c, [...(rec.get(c) ?? []), n]); else edit.push({ notes:[n] }); });
+  return [...edit, ...[...rec].map(([code, notes]) => ({ code, notes }))];
+}
+// a group opens to its clips; `where` keeps each list's open ones apart when the page is drawn again
+const finding = (g, where) => g.notes.length < 2 ? linkNote(g.notes[0]) : `<details class="grp" data-group="${where}:${g.code}" ${
+  S.openGroups.has(`${where}:${g.code}`) ? 'open' : ''}><summary>${esc(RECORDING[g.code](g.notes.length))}</summary>${g.notes.map(n => `<p>${linkNote(n)}</p>`).join('')}</details>`;
+const findings = r => grouped((r?.score?.notes ?? []).filter((n, i) => !isOver(r.score.notesCodes, i)),
+  (r?.score?.notesCodes ?? []).filter((c, i) => !isOver(r.score.notesCodes, i)));
 const renderOld = () => !S.renders[0] || (S.savedAt ?? 0) > S.renders[0].mtime;   // edit.md saved after the newest file
 function editNotes(p) {   // what the edit itself still has: kept fillers, hand corrections, the plan's notes
   const f = keptFillers(), out = [];
@@ -582,7 +596,7 @@ function steps(p, d) {
     `<button role="tab" aria-selected="${k === tab}" data-rtab="${k}" ${k === 'iss' && !n ? 'disabled' : ''}>${l}</button>`).join('')}</div>`;
   const body = tab === 'iss'
     ? `${notes.length ? `<p class="lbl">${th('editor.issues.edit')}</p><ul class="iss">${notes.join('')}</ul>` : ''}${
-       f.length ? `<p class="lbl">${th('editor.issues.check', { v:vOf(r) })}</p><ul class="iss">${f.map(n => `<li>${linkNote(n)}</li>`).join('')}</ul>` : ''}`
+       f.length ? `<p class="lbl">${th('editor.issues.check', { v:vOf(r) })}</p><ul class="iss">${f.map(g => `<li>${finding(g, 'iss')}</li>`).join('')}</ul>` : ''}`
     : `<ol class="steps">${list.map((x, i) => `
     <li class="step ${x.st} ${x === next ? 'next' : ''}"><span class="dot" aria-hidden="true">${x.st === 'done' ? '✓' : x.st === 'bad' ? '!' : i + 1}</span><div>
       <h3>${esc(x.t)}${x === next ? `<span class="tag">${th('editor.next')}</span>` : ''}</h3><p>${x.p}</p>${x.sub ? `<div class="sub">${x.sub}</div>` : ''}${x.go ? `<div class="go">${x.go}</div>` : ''}</div></li>`).join('')}</ol>`;
@@ -673,7 +687,7 @@ function jobBody(j) {
   const sc = r?.score ? ` · ${t('editor.job.score', { score:r.score.overall, grade:r.score.grade })}` : '';
   if (j.kind === 'render' || j.kind === 'fix') return { cls:r.notes.length ? 'warn' : '', head:(r.from ? t('editor.job.render.fixed', { from:r.from, name:r.name, time:fmt(r.duration) }) : t('editor.job.render.wrote', { name:r.name, time:fmt(r.duration) })) + sc,
     msg:r.notes.length ? '' : t('editor.job.no_problems'), notes:r.notes, open:r.name };
-  if (j.kind === 'check') return { cls:r.notes.length ? 'warn' : '', head:(r.notes.length ? tn('editor.job.check_found', r.notes.length) : t('editor.job.check_ok')) + sc,
+  if (j.kind === 'check') return { cls:r.notes.length ? 'warn' : '', head:(r.notes.length ? tn('editor.job.check_found', grouped(r.notes, r.notesCodes).length) : t('editor.job.check_ok')) + sc,
     msg:r.name ? t('editor.job.check_clips_and', { name:r.name }) : t('editor.job.check_clips_only'), notes:r.notes };
   return { cls:r.warnings.length ? 'warn' : '', head:t('editor.job.prepared'), msg:'', notes:r.warnings };
 }
@@ -687,11 +701,11 @@ function drawJob() {
       <span class="job-log">${esc(j.log.at(-1) ?? '')}</span></div>${j.kind === 'prepare' ? `<p>${th('editor.job.transcribing')}</p>` : ''}${log}</div>`;
     return;
   }
-  const b = jobBody(j);
+  const b = jobBody(j), items = grouped(b.notes, j.result?.notesCodes);
   el.innerHTML = `<div class="job ${b.cls}" role="status"><div class="job-top"><strong>${esc(b.head)}</strong>${
       b.open ? `<button class="quiet" data-open-render="${esc(b.open)}">${th('editor.job.play')}</button>` : ''}
       <button class="quiet" id="jobx" ${b.open ? 'style="margin-left:0"' : ''}>${th('editor.dismiss')}</button></div>${
-    b.msg ? `<p class="job-msg">${esc(b.msg)}</p>` : ''}${b.notes.map(n => `<p>${linkNote(n)}</p>`).join('')}${log}</div>`;
+    b.msg ? `<p class="job-msg">${esc(b.msg)}</p>` : ''}${items.map(g => `<div>${finding(g, 'job')}</div>`).join('')}${log}</div>`;
 }
 async function startJob(path, payload) {
   if (running()) return;
@@ -784,8 +798,8 @@ function goTo(cid, sec) {   // scroll to the word at clip second sec, outline it
   playFrom(cid, Math.max(0, sec - 2), sec + 1.5);
 }
 function checksOf(name) {
-  const n = S.renders.find(r => r.name === name)?.score?.notes; if (!n) return '';
-  return n.length ? `<div class="rn-checks">${n.map(x => `<p>${linkNote(x)}</p>`).join('')}</div>` : `<div class="rn-checks ok"><p>${th('editor.checked_ok')}</p></div>`;
+  const s = S.renders.find(r => r.name === name)?.score, n = s?.notes; if (!n) return '';
+  return n.length ? `<div class="rn-checks">${grouped(n, s.notesCodes).map(g => `<div>${finding(g, name)}</div>`).join('')}</div>` : `<div class="rn-checks ok"><p>${th('editor.checked_ok')}</p></div>`;
 }
 const tone = n => n >= 75 ? 'var(--s2)' : n >= 50 ? 'var(--warn)' : 'var(--cut)';
 const bar = n => `<span class="sc-bar" style="--tone:${tone(n)};--w:${n}%"><i></i></span>`;
@@ -806,7 +820,7 @@ function drawRdGo() {   // the drawer's buttons follow the job and the saved sta
 }
 function drawRenders() {
   const key = JSON.stringify(S.renders); if (key === drawn) return false;
-  const opened = [...document.querySelectorAll('#rd details[open]')].map(d => [d.dataset.cuts ? 'cuts' : 'score', d.dataset.cuts ?? d.dataset.score]);
+  const opened = [...document.querySelectorAll('#rd details[open]:not([data-group])')].map(d => [d.dataset.cuts ? 'cuts' : 'score', d.dataset.cuts ?? d.dataset.score]);
   drawn = key;
   document.getElementById('rd').innerHTML = `
     <div class="rd-head"><h2>${th('editor.renders.title')}</h2><button class="quiet" id="rdx">${th('editor.close')}</button></div>
@@ -853,7 +867,8 @@ function drawer(id) {
   if (id === 'rd') { loadRenders(); document.querySelectorAll('#rd canvas[data-wave]').forEach(drawWave); }
 }
 document.addEventListener('toggle', async e => {
-  const d = e.target; if (!d.open || !d.dataset?.cuts || d.dataset.loaded) return;
+  const d = e.target; if (d.dataset?.group) S.openGroups[d.open ? 'add' : 'delete'](d.dataset.group);
+  if (!d.open || !d.dataset?.cuts || d.dataset.loaded) return;
   const r = await fetch(`out/${encodeURIComponent(d.dataset.cuts)}`);
   d.querySelector('pre').textContent = r.ok ? await r.text() : t('editor.cuts.error');
   d.dataset.loaded = 1;

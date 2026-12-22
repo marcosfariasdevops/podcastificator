@@ -46,8 +46,8 @@ def at(t: float) -> str:
 
 
 def _times(ts: list[float]) -> str:
-    more = f" (+{len(ts) - SHOWN} more)" if len(ts) > SHOWN else ""
-    return ", ".join(at(t) for t in ts[:SHOWN]) + more
+    times = ", ".join(at(t) for t in ts[:SHOWN])
+    return i18n.Note("note.more", times=times, n=len(ts) - SHOWN) if len(ts) > SHOWN else times
 
 
 def _2d(x: np.ndarray) -> np.ndarray:
