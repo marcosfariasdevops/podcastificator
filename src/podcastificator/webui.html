@@ -523,7 +523,7 @@ const aiWaiting = () => (S.props?.items.length ?? 0) + (S.names?.items?.length ?
 function assistant() {
   const own = location.pathname.startsWith('/p/');   // the page of `podcastificator edit` has no Settings
   return `${aiBlocked() ? aiOff() : ''}${aiShown().map(f => `<section class="as" aria-labelledby="as-${f.k}"><h3 id="as-${f.k}">${th('ai_feature.' + f.k)}</h3>
-    <p>${th('editor.as.' + f.k)}</p><div class="go">${f.btn()}${own ? `<a href="/#settings/ai/${f.k}" title="${th('editor.as.instruction_title')}" aria-label="${th('editor.as.instruction')}: ${th('ai_feature.' + f.k)}">${th('editor.as.instruction')}</a>` : ''}</div>${
+    <p>${th('editor.as.' + f.k)}</p><div class="go">${f.btn()}${own ? `<a target="_blank" href="/#settings/ai/${f.k}" title="${th('editor.as.instruction_title')}" aria-label="${th('editor.as.instruction')}: ${th('ai_feature.' + f.k)}">${th('editor.as.instruction')}</a>` : ''}</div>${
     S.props?.kind === f.k ? propsPanel() : ''}${f.out?.() ?? ''}</section>`).join('')}`;
 }
 const propsTitle = kind => kind === 'retakes' ? t('editor.props.retakes') : t('editor.props.fitcuts');
@@ -647,9 +647,9 @@ function primary() {   // one primary button, the next step: Save while there ar
 let cur = null;   // the clip at the top of the transcript, outlined in the timeline and the running order
 function focused() {   // finds the control that has the focus again after a redraw: its id, else its data attributes
   const a = document.activeElement; if (!a?.closest('#app') || a.id === 'app') return null;
-  if (a.id) return `#${CSS.escape(a.id)}`;
+  if (a.id) return { at:`#${CSS.escape(a.id)}`, sel:a.localName === 'textarea' ? [a.selectionStart, a.selectionEnd] : null };
   const d = [...a.attributes].filter(x => x.name.startsWith('data-'));
-  return d.length ? a.localName + d.map(x => `[${x.name}="${CSS.escape(x.value)}"]`).join('') : null;
+  return d.length ? { at:a.localName + d.map(x => `[${x.name}="${CSS.escape(x.value)}"]`).join('') } : null;
 }
 function render() {
   const p = S.preview, d = p?.duration ?? 0, kept = cid => p?.perClip?.[cid] ?? 0;
@@ -690,7 +690,10 @@ function render() {
   app.querySelectorAll('.wb-l,.wb-c,.wb-r').forEach((e, k) => e.scrollTop = sc[k] ?? 0);
   app.style.setProperty('--top', `${app.querySelector('.wb-top').offsetHeight}px`);
   drawJob(); drawRdGo();
-  if (had) app.querySelector(had)?.focus({ preventScroll:true });
+  if (had) {   // a control that is gone (the last proposal, accepted) leaves the focus on the open tab
+    const el = app.querySelector(had.at) ?? app.querySelector('.rtabs [aria-selected="true"]'); el?.focus({ preventScroll:true });
+    if (had.sel && el?.localName === 'textarea') el.setSelectionRange(...had.sel);
+  }
   scrollTo(0, y); markNow(); placeWord();
   const md = document.getElementById('md'); if (p) md.textContent = p.text;
 }
