@@ -38,6 +38,7 @@ DEFAULTS: dict = {
     "ollama_pulled": None,  # {instance: [name:tag]}: what this app pulled into each instance, the only models Settings removes
     "ai_on": True,          # the AI features as a whole; off also stops the app's own ollama serve
     "ai_features": None,    # {feature: False} for each AI feature switched off (AI_FEATURES); None: all on
+    "ai_after_prepare": False,  # prepare also looks for retakes and production talk; off: it takes minutes on a CPU
     "ai_prompts": None,     # {feature: instruction} for each AI feature whose instruction was changed (prompts.DEFAULTS)
     "whisper_model": None,  # the Whisper model the New project form starts from; None: small
     "language_ui": None,    # the interface language: "system" (None), "en" or "pt-BR" (i18n)
@@ -187,7 +188,7 @@ def _ui_language(v) -> str | None:
 
 
 CHECKS = {"episodes": _folder, "local_ai": _answer, "appearance": _appearance, "language_ui": _ui_language, "notifications": _flag("notifications"),
-          "ai_on": _flag("ai_on"), "ai_features": _features, "ai_prompts": _prompts,
+          "ai_on": _flag("ai_on"), "ai_features": _features, "ai_after_prepare": _flag("ai_after_prepare"), "ai_prompts": _prompts,
           "ollama": _instance, "ollama_model": _ollama_model, "ollama_pulled": _pulled, "whisper_model": _model,
           "language": _language}
 

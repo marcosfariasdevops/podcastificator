@@ -94,6 +94,22 @@ def retakes(clip_id: str, words: list[Word], keep: set[int], ask, instruction: s
     return out
 
 
+def per_clip(clips, read) -> tuple[list, list[tuple[str, str]]]:
+    """read(clip id, words, kept indices) over the clips: (everything found, the clips not answered as (id, why)). A server
+    that is gone or too slow is not asked about the rest."""
+    found, failed, gone = [], [], None
+    for cid, words, keep in clips:
+        if gone:
+            failed.append((cid, gone))
+            continue
+        try:
+            found += read(cid, words, keep)
+        except Unavailable as e:
+            failed.append((cid, str(e)))
+            gone = str(e) if isinstance(e, NoAnswer) else None
+    return found, failed
+
+
 def _numbered(words: list[Word], ls: list[list[int]]) -> str:
     return "\n".join(f"{n}. {' '.join(words[i].text.strip() for i in idx)}" for n, idx in enumerate(ls, 1))
 

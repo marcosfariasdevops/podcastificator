@@ -167,6 +167,7 @@
   .iss li { padding:8px 10px; border-radius:6px; background:var(--sheet); border-left:3px solid var(--cut); color:var(--ink); }
   .iss li.warn { border-left-color:var(--warn); display:flex; gap:10px; align-items:flex-start; justify-content:space-between; }
   .iss li small { display:block; color:var(--mute); margin-top:2px; }
+  .iss .two { flex:none; display:flex; gap:2px; } .iss mark { background:var(--hover); color:inherit; font-weight:600; border-radius:2px; padding:0 2px; } .iss s { color:var(--mute); }
   .iss button { flex:none; padding:4px 10px; }
   .fit { display:flex; gap:9px; align-items:flex-start; font-size:13px; padding:8px 10px; border-radius:6px; background:var(--sheet); cursor:pointer; }
   .fit input { margin-top:2px; }
@@ -299,7 +300,7 @@
   .sp-piece { padding:10px 0 12px 12px; border-left:3px solid var(--c); margin:6px 0; }
   .sp-head { display:flex; align-items:baseline; gap:12px; flex-wrap:wrap; }
   .sp-head button { margin-left:auto; padding:4px 0; }
-  .sp-name { font-weight:600; color:var(--c); } .sp-range { color:var(--mute); font-size:13px; }
+  .sp-name { font-weight:600; color:var(--c); } .sp-label { font-size:13px; } .sp-range { color:var(--mute); font-size:13px; }
   .sp-short { font-size:12px; font-weight:600; color:var(--warn); }
   .sp-words { margin:4px 0 0; font:16px/1.75 var(--read); }
   .spw { position:relative; border-radius:3px; padding:1px 1px; cursor:pointer; }
@@ -351,7 +352,7 @@
 <audio id="au" preload="metadata"></audio>
 <script>
 const S = { clips:{}, order:[], dropped:new Set(), cut:{}, text:{}, fix:false, preview:null, now:null, version:'', saved:'', undo:[], msg:'', speakers:[], renders:[], sorting:null, provenance:{}, canSplit:false,
-            canRun:false, vocabulary:'', fillers:new Set(), job:null, flag:null, maxSpeedup:1, speed:false, target:null, props:null, names:null, openGroups:new Set(), retranscribed:[] };
+            canRun:false, vocabulary:'', fillers:new Set(), job:null, flag:null, maxSpeedup:1, speed:false, target:null, props:{}, fixes:[], names:null, openGroups:new Set(), retranscribed:[] };
 const fmt = t => `${Math.floor(t/60)}:${String(Math.floor(t%60)).padStart(2,'0')}`;
 const th = (k, v) => esc(t(k, v));   // t() as HTML text or attribute: a plain-text string, escaped. t() alone is for text that already holds markup (values passed in must be escaped by the caller; catalogue strings have no markup)
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -513,26 +514,48 @@ function aiButton(attr, label, kind, busyLabel, title) {
 const AI = [
   { k:'order', btn:() => aiButton('data-ai-order', t('editor.ai.order.label'), 'order', t('editor.ai.order.busy'), t('editor.ai.order.title')) },
   { k:'retakes', btn:() => aiButton('data-ai-retakes', t('editor.ai.retakes.label'), 'retakes', t('editor.ai.retakes.busy'), t('editor.ai.retakes.title')) },
+  { k:'fillers', btn:() => aiButton('data-ai-fillers', t('editor.ai.fillers.label'), 'fillers', t('editor.ai.fillers.busy'), t('editor.ai.fillers.title')) },
+  { k:'review', btn:() => aiButton('data-ai-review', t('editor.ai.review.label'), 'review', t('editor.ai.review.busy'), t('editor.ai.review.title')), out:() => fixesPanel() },
+  { k:'topics', btn:() => `<small>${th('editor.ai.topics.where')}</small>` },
   { k:'fitcuts', btn:() => overRecorded(S.preview) ? aiButton('data-ai-fit', t('editor.ai.fit.label'), 'fitcuts', t('editor.ai.fit.busy'), t('editor.ai.fit.title', { over:fmt(S.preview.natural - S.max) }))
       : `<small>${th(S.max ? 'editor.ai.fit.fits' : 'editor.ai.fit.no_limit')}</small>` },
   { k:'names', btn:() => aiButton('data-ai-names', t('editor.ai.names.label'), 'names', t('editor.ai.names.busy'), t('editor.ai.names.title')), out:() => namesPanel() },
   { k:'eptext', btn:() => aiButton('data-ai-text', S.episodeText != null ? t('editor.eptext.again') : t('editor.eptext.generate'), 'eptext', t('editor.eptext.busy'), t('editor.eptext.ai_title')), out:() => textBox() },
 ];
 const aiShown = () => S.canRun ? AI.filter(f => aiOn(f.k)) : [];
-const aiWaiting = () => (S.props?.items.length ?? 0) + (S.names?.items?.length ?? 0);   // proposals to accept or dismiss
+const aiWaiting = () => Object.values(S.props).reduce((n, it) => n + it.length, 0) + (S.names?.items?.length ?? 0) + fixes().length;   // proposals to accept or dismiss
 function assistant() {
   const own = location.pathname.startsWith('/p/');   // the page of `podcastificator edit` has no Settings
   return `${aiBlocked() ? aiOff() : ''}${aiShown().map(f => `<section class="as" aria-labelledby="as-${f.k}"><h3 id="as-${f.k}">${th('ai_feature.' + f.k)}</h3>
     <p>${th('editor.as.' + f.k)}</p><div class="go">${f.btn()}${own ? `<a href="/#settings/ai/${f.k}" title="${th('editor.as.instruction_title')}" aria-label="${th('editor.as.instruction')}: ${th('ai_feature.' + f.k)}">${th('editor.as.instruction')}</a>` : ''}</div>${
-    S.props?.kind === f.k ? propsPanel() : ''}${f.out?.() ?? ''}</section>`).join('')}`;
+    propsPanel(f.k)}${f.out?.() ?? ''}</section>`).join('')}`;
 }
-const propsTitle = kind => kind === 'retakes' ? t('editor.props.retakes') : t('editor.props.fitcuts');
-function propsPanel() {
-  const it = S.props?.items; if (!it?.length) return '';
-  return `<div class="props job warn"><div class="job-top"><strong>${esc(propsTitle(S.props.kind))}</strong><button class="quiet" data-accept-all>${th('editor.props.cut_all', { n:it.length })}</button><button class="quiet" data-props-x style="margin-left:0">${th('editor.dismiss')}</button></div>
-    <ul class="iss">${it.map((x, k) => { const c = S.clips[x.clip];
-      return `<li class="warn"><span><a href="#" class="spot" data-spot-cid="${esc(x.clip)}" data-spot-t="${c.words[x.words[0]].s}">${esc(x.clip)} @ ${fmt(c.words[x.words[0]].s)}</a> ${
-        esc(x.words.map(i => wt(x.clip, i)).join(' '))}<small>${esc(x.why)}</small></span><button data-accept="${k}">${th('editor.cut')}</button></li>`; }).join('')}</ul></div>`;
+const propsTitle = kind => ({ retakes:t('editor.props.retakes'), fitcuts:t('editor.props.fitcuts'), fillers:t('editor.props.fillers') })[kind];
+const spotLink = (cid, i) => { const s = S.clips[cid].words[i].s; return `<a href="#" class="spot" data-spot-cid="${esc(cid)}" data-spot-t="${s}">${esc(cid)} @ ${fmt(s)}</a>`; };
+function propsPanel(kind) {   // S.props: { kind: [{ clip, words, why, line? }] }, each kind under its feature; line: the sentence around
+  const it = S.props[kind]; if (!it?.length) return '';
+  const said = x => { const own = new Set(x.words); return (x.line ?? x.words).map(i => x.line && own.has(i) ? `<mark>${esc(wt(x.clip, i))}</mark>` : esc(wt(x.clip, i))).join(' '); };
+  return `<div class="props job warn"><div class="job-top"><strong>${esc(propsTitle(kind))}</strong><button class="quiet" data-accept-all="${kind}">${th('editor.props.cut_all', { n:it.length })}</button><button class="quiet" data-props-x="${kind}" style="margin-left:0">${th('editor.dismiss')}</button></div>
+    <ul class="iss">${it.map((x, k) => `<li class="warn"><span>${spotLink(x.clip, x.words[0])} ${said(x)}${x.why ? `<small>${esc(x.why)}</small>` : ''}</span><button data-accept="${kind}:${k}">${th('editor.cut')}</button></li>`).join('')}</ul></div>`;
+}
+// misheard words: { clip, words, heard, text } with one text per word. One that no longer matches the page is not shown, so an
+// accepted one goes away, and comes back when it is undone
+const fixes = () => S.fixes.filter(x => S.clips[x.clip] && x.words.map(i => wt(x.clip, i)).join(' ') === x.heard);
+function fixesPanel() {
+  const it = fixes(); if (!it.length) return '';
+  return `<div class="props job warn"><div class="job-top"><strong>${th('editor.fixes.title')}</strong><button class="quiet" data-fix-all>${th('editor.fixes.all', { n:it.length })}</button><button class="quiet" data-fixes-x style="margin-left:0">${th('editor.dismiss')}</button></div>
+    <ul class="iss">${it.map((x, k) => `<li class="warn"><span>${spotLink(x.clip, x.words[0])} <s>${esc(x.heard)}</s> → <b>${esc(x.text.join(' '))}</b></span><span class="two"><button data-fix-ok="${k}">${th('editor.fixes.ok')}</button><button class="quiet" data-fix-no="${k}" aria-label="${th('editor.fixes.no')}: ${esc(x.heard)}" title="${th('editor.fixes.no')}">×</button></span></li>`).join('')}</ul></div>`;
+}
+function acceptFixes(list) {   // one undoable change
+  if (list.length) change(() => {
+    const all = { ...S.text };
+    for (const x of list) {
+      const m = { ...all[x.clip] };
+      x.words.forEach((i, k) => { if (x.text[k] === S.clips[x.clip].words[i].t) delete m[i]; else m[i] = x.text[k]; });
+      all[x.clip] = m;
+    }
+    S.text = all;
+  });
 }
 function namesPanel() {
   const n = S.names; if (!n || (n.items && !n.items.length)) return '';
@@ -547,10 +570,9 @@ async function addNames() {
   if (!r.ok) S.msg = plain(j.error); else { S.vocabulary = j.vocabulary; S.names = { added:j.added }; }
   render();
 }
-function acceptProps(ks) {
-  const taken = ks.map(k => S.props.items[k]).filter(Boolean);
-  S.props.items = S.props.items.filter((_, k) => !ks.includes(k));
-  if (!S.props.items.length) S.props = null;
+function acceptProps(kind, ks) {
+  const it = S.props[kind] ?? [], taken = ks.map(k => it[k]).filter(Boolean);
+  S.props[kind] = it.filter((_, k) => !ks.includes(k));
   change(() => { for (const x of taken) for (const i of x.words) S.cut[x.clip]?.add(i); });
 }
 function sortSelect() {
@@ -656,7 +678,7 @@ function render() {
   const app = document.getElementById('app'), sc = [...app.querySelectorAll('.wb-l,.wb-c,.wb-r')].map(e => e.scrollTop), y = scrollY;
   const had = focused();
   if (!S.clips[cur]) cur = S.order[0];
-  const pw = {}; for (const x of S.props?.items ?? []) for (const i of x.words) (pw[x.clip] ??= new Set()).add(i);
+  const pw = {}; for (const x of Object.values(S.props).flat()) for (const i of x.words) (pw[x.clip] ??= new Set()).add(i);
   app.innerHTML = `<div class="wb ${S.fix ? 'fixing' : ''}">
     <header class="wb-top">${location.pathname.startsWith("/p/") ? `<a class="quiet" href="/" title="${th('editor.top.projects_title')}">${th('editor.top.projects')}</a>` : ""}<h1>${esc(S.title)}</h1>${S.outdated ? `
       <span class="stale" title="${th('editor.stale.title')}">${th('editor.stale')}</span>` : ''}
@@ -714,19 +736,21 @@ function goClip(cid) {   // scroll the transcript so the clip starts under the t
 // ---- jobs: render, check and prepare run on the server one at a time; the page polls until each ends ----
 const running = () => !!S.job && !S.job.done;
 const verb = kind => ({ render:t('editor.verb.render'), fix:t('editor.verb.fix'), check:t('editor.verb.check'), prepare:t('editor.verb.prepare'), order:t('editor.verb.order'),
-  retakes:t('editor.verb.retakes'), fitcuts:t('editor.verb.fitcuts'), eptext:t('editor.verb.eptext'), names:t('editor.verb.names') })[kind];
+  retakes:t('editor.verb.retakes'), fitcuts:t('editor.verb.fitcuts'), eptext:t('editor.verb.eptext'), names:t('editor.verb.names'), review:t('editor.verb.review'), topics:t('editor.verb.topics'), fillers:t('editor.verb.fillers') })[kind];
 function renderButton(id, cls = '') {
   const why = running() ? `${verb(S.job.kind)}…` : dirty() ? t('editor.render.save_first') : t('editor.render.title');
   return `<button id="${id}" class="${cls}" data-render ${dirty() || running() ? 'disabled' : ''} title="${esc(why)}">${
     esc(running() && S.job.kind === 'render' ? `${verb('render')}…` : t('editor.render.label'))}</button>`;
 }
 const failedHead = kind => ({ render:t('editor.job.failed.render'), fix:t('editor.job.failed.fix'), check:t('editor.job.failed.check'), prepare:t('editor.job.failed.prepare'), order:t('editor.job.failed.order'),
-  retakes:t('editor.job.failed.retakes'), fitcuts:t('editor.job.failed.fitcuts'), eptext:t('editor.job.failed.eptext'), names:t('editor.job.failed.names') })[kind];
+  retakes:t('editor.job.failed.retakes'), fitcuts:t('editor.job.failed.fitcuts'), eptext:t('editor.job.failed.eptext'), names:t('editor.job.failed.names'), review:t('editor.job.failed.review'), topics:t('editor.job.failed.topics'), fillers:t('editor.job.failed.fillers') })[kind];
 function jobBody(j) {
   const r = j.result;
   if (j.error) return { cls:'err', head:failedHead(j.kind), msg:j.error, notes:[] };
   if (j.kind === 'names') return { cls:r.notes.length ? 'warn' : '', head:r.names.length ? tn('editor.job.names.found', r.names.length) : t('editor.job.names.none'), msg:'', notes:r.notes };
   if (j.kind === 'eptext') return { cls:'', head:t('editor.job.eptext.head', { name:r.name }), msg:t('editor.job.eptext.msg'), notes:[] };
+  if (j.kind === 'review') return { cls:r.notes.length ? 'warn' : '', head:r.corrections.length ? tn('editor.job.fixes', r.corrections.length) : t('editor.job.fixes_none'), msg:'', notes:r.notes };
+  if (j.kind === 'topics') return { cls:'', head:tn('editor.job.topics', r.cuts.length + 1), msg:'', notes:[] };
   if (r?.proposals) return { cls:r.notes.length ? 'warn' : '', head:r.proposals.length ? tn('editor.job.proposals', r.proposals.length) : t('editor.job.proposals_none'), msg:'', notes:r.notes };
   if (j.kind === 'order') return { cls:r.notes.length ? 'warn' : '', head:r.notes.length ? t('editor.job.order.other') : t('editor.job.order.agrees'),
     msg:'', notes:r.notes };
@@ -776,7 +800,9 @@ async function jobDone(j) {
   else if (j.kind === 'order') { if (j.result) S.sorting = j.result.sorting; }   // unsaved edits stay
   else if (j.kind === 'eptext') { if (j.result) S.episodeText = j.result.text; }
   else if (j.kind === 'names') { if (j.result) S.names = { items:j.result.names, on:new Set(j.result.names.map((_, k) => k)) }; }
-  else if (j.result?.proposals) S.props = { kind:j.kind, items:j.result.proposals };
+  else if (j.kind === 'review') { if (j.result) S.fixes = j.result.corrections; }
+  else if (j.kind === 'topics') topicsDone(j);
+  else if (j.result?.proposals) S.props[j.kind] = j.result.proposals;
   else await loadRenders();
   drawRenders(); render();
 }
@@ -1030,7 +1056,7 @@ const DRAFT = 'podcastificator-split-draft';
 function spDraft() { try { return JSON.parse(sessionStorage.getItem(DRAFT)); } catch { return null; } }
 function spKeep() {
   try {
-    if (SP && !spDefault()) sessionStorage.setItem(DRAFT, JSON.stringify({ cid:SP.cid, version:S.version, cuts:SP.cuts, pieces:SP.pieces, fill:SP.fill, typed:SP.typed }));
+    if (SP && !spDefault()) sessionStorage.setItem(DRAFT, JSON.stringify({ cid:SP.cid, version:S.version, cuts:SP.cuts, pieces:SP.pieces, fill:SP.fill, typed:SP.typed, wanted:SP.wanted, labels:SP.labels }));
     else sessionStorage.removeItem(DRAFT);
   } catch {}
 }
@@ -1040,7 +1066,7 @@ function openSplit(cid) {
   if (dirty()) { S.msg = t('editor.split.save_first'); return render(); }
   stop();
   const d = spDraft(), kept = d && d.cid === cid && d.version === S.version ? d : {};
-  SP = { cid, pieces:kept.pieces ?? null, cuts:kept.cuts ?? null, fill:kept.fill ?? null, plan:null, err:'', busy:false,
+  SP = { cid, pieces:kept.pieces ?? null, cuts:kept.cuts ?? null, fill:kept.fill ?? null, plan:null, err:'', busy:false, asking:false, wanted:kept.wanted ?? null, labels:kept.labels ?? {},
          defaultN:null, typeOpen:kept.typed != null, typed:kept.typed ?? null };
   drawSplit(); sp.showModal(); planSplit(0);
 }
@@ -1066,8 +1092,22 @@ function setCuts(list, typed = false) {   // your own cuts, kept in order, one p
   SP.pieces = SP.cuts.length + 1;
   drawSplit(); planSplit(0);
 }
-function resetCuts() { SP.cuts = null; SP.pieces = null; SP.err = ''; SP.typed = null; drawSplit(); planSplit(0); }
-function setPieces(n) { if (n < 2) return; SP.cuts = null; SP.pieces = n; SP.typed = null; drawSplit(); planSplit(0); }
+function askTopics() {
+  SP.err = ''; SP.asking = true; drawSplit();
+  startJob('api/topics', { clip:SP.cid, pieces:SP.wanted ?? null, text:S.text }).then(() => {
+    if (SP && !running()) { SP.asking = false; SP.err = S.msg; drawSplit(); }   // refused
+  });
+}
+function topicsDone(j) {   // the dialog may be closed, or open on another clip, by now
+  if (!SP?.asking) return;
+  SP.asking = false;
+  if (j.error || j.result.clip !== SP.cid) { SP.err = j.error ?? ''; return drawSplit(); }
+  SP.labels = Object.fromEntries([0, ...j.result.cuts].map((t, k) => [t.toFixed(3), j.result.labels[k]]));
+  setCuts(j.result.cuts);
+}
+function resetCuts() { SP.wanted = null; SP.labels = {}; SP.cuts = null; SP.pieces = null; SP.err = ''; SP.typed = null; drawSplit(); planSplit(0); }
+function setPieces(n) { if (n < 2) return; SP.wanted = n; SP.labels = {}; SP.cuts = null; SP.pieces = n; SP.typed = null; drawSplit(); planSplit(0); }
+function moveLabel(from, to) { const a = from.toFixed(3); if (a in SP.labels && a !== to.toFixed(3)) { SP.labels[to.toFixed(3)] = SP.labels[a]; delete SP.labels[a]; } }   // a piece keeps its label when its cut moves
 function toggleCut(i) {   // a click on word i cuts just before it, or removes the cut already there
   const ws = S.clips[SP.cid].words; if (i < 1) return;
   const lo = mid(ws[i - 1]), hi = mid(ws[i]), cuts = spCuts();
@@ -1097,7 +1137,7 @@ function spText(pieces) {   // the clip's words cut into pieces: a heading per p
     const on = playing === SP.cid && stopAt === b;
     return `<div class="sp-piece" style="--c:var(--s${k % 4})">
       ${k ? `<button class="sp-cut" data-sp-cut="${k - 1}" title="${th('editor.split.remove_cut')}">${th('editor.split.cut_at', { time:fmtCut(a) })} <span aria-hidden="true">×</span></button>` : ''}
-      <div class="sp-head"><span class="sp-name">${esc(name)}</span>
+      <div class="sp-head"><span class="sp-name">${esc(name)}</span>${SP.labels[a.toFixed(3)] ? `<span class="sp-label">${esc(SP.labels[a.toFixed(3)])}</span>` : ''}
         <span class="sp-range">${fmt(a)}–${fmt(b)} · ${nf(b - a)}s</span>${b - a < SHORT ? `<span class="sp-short">${th('editor.split.short')}</span>` : ''}
         <button class="quiet" data-sp-play="${a}:${b}">${th(on ? 'editor.play.stop' : 'editor.play.listen')}</button></div>
       <p class="sp-words">${idx.length ? idx.map(i => {
@@ -1110,7 +1150,7 @@ function drawSplit() {
   if (!SP || spDrag) return;
   const c = S.clips[SP.cid], pl = SP.plan, busy = SP.busy, focused = document.activeElement?.id;
   const scroll = sp.querySelector('.sp-tx')?.scrollTop ?? 0, pieces = spPieces(), n = pieces.length;
-  const ready = planMatches() && !SP.err && !busy;
+  const ready = planMatches() && !SP.err && !busy && !SP.asking;
   sp.innerHTML = `
     <h2>${th('editor.split.title', { cid:SP.cid })}</h2>
     <p class="sub">${th('editor.split.sub', { speaker:c.speaker, dur:fmt(c.duration) })}</p>
@@ -1120,7 +1160,8 @@ function drawSplit() {
         <button id="sp-less" ${busy || n <= 2 ? 'disabled' : ''} aria-label="${th('editor.split.fewer')}" title="${th('editor.split.fewer_title')}">−</button>
         <output aria-live="polite">${esc(tn('editor.split.n_pieces', n))}</output>
         <button id="sp-more" ${busy ? 'disabled' : ''} aria-label="${th('editor.split.more')}" title="${th('editor.split.more_title')}">+</button></span>
-      <button id="sp-reset" ${busy || spDefault() ? 'disabled' : ''} title="${esc(SP.defaultN ? tn('editor.split.reset_title_n', SP.defaultN) : t('editor.split.reset_title'))}">${th('editor.split.reset')}</button>
+      <button id="sp-reset" ${busy || spDefault() ? 'disabled' : ''} title="${esc(SP.defaultN ? tn('editor.split.reset_title_n', SP.defaultN) : t('editor.split.reset_title'))}">${th('editor.split.reset')}</button>${S.canRun && aiOn('topics') ? `
+      <button id="sp-ai" ${busy || running() || aiBlocked() ? 'disabled' : ''} title="${aiBlocked() ? th('editor.split.topics_off') : th('editor.split.topics_title')}">${th(SP.asking ? 'editor.split.topics_busy' : 'editor.split.topics')}</button>` : ''}
       <span class="sp-seg-ctl" role="radiogroup" aria-label="${th('editor.split.name_aria')}">
         <label title="${th(pl && !pl.canFill ? 'editor.split.fill_none' : 'editor.split.fill_title')}"><input type="radio" name="sp-fill" value="1" ${SP.fill ? 'checked' : ''} ${busy || (pl && !pl.canFill) ? 'disabled' : ''}>${th('editor.split.fill')}</label>
         <label title="${th('editor.split.sub_title', { cid:SP.cid })}"><input type="radio" name="sp-fill" value="0" ${SP.fill === false ? 'checked' : ''} ${busy ? 'disabled' : ''}>${th('editor.split.sub_label', { cid:SP.cid })}</label></span>
@@ -1158,6 +1199,7 @@ sp.addEventListener('click', e => {
   if (t.id === 'spx') { spForget(); sp.close(); }
   if (t.id === 'spgo') doSplit();
   if (t.id === 'sp-reset') resetCuts();
+  if (t.id === 'sp-ai') askTopics();
   if (t.id === 'sp-less') setPieces(spPieces().length - 1);
   if (t.id === 'sp-more') setPieces(spPieces().length + 1);
   if (t.dataset.spCut) { const c = [...spCuts()]; c.splice(+t.dataset.spCut, 1); setCuts(c); }
@@ -1181,7 +1223,7 @@ sp.addEventListener('pointermove', e => {
 const endDrag = () => {
   if (!spDrag) return;
   const { k, t } = spDrag, c = [...spCuts()]; spDrag = null; spDragEnd = Date.now();
-  c[k] = t; setCuts(c);
+  moveLabel(c[k], t); c[k] = t; setCuts(c);
   document.getElementById(`sp-h-${SP.cuts.indexOf(+t.toFixed(3))}`)?.focus();
 };
 sp.addEventListener('pointerup', endDrag);
@@ -1194,7 +1236,7 @@ sp.addEventListener('keydown', e => {
   e.preventDefault();
   const j = bs.indexOf(snap(c[k])) + (e.key === 'ArrowRight' ? 1 : -1);
   if (j < 0 || j >= bs.length || c.includes(+bs[j].toFixed(3))) return;
-  c[k] = bs[j]; setCuts(c);
+  moveLabel(c[k], bs[j]); c[k] = bs[j]; setCuts(c);
   document.getElementById(`sp-h-${k}`)?.focus();
 });
 sp.addEventListener('cancel', e => { if (SP?.busy) e.preventDefault(); });
@@ -1329,13 +1371,22 @@ document.addEventListener('click', e => {
   if (el.dataset.aiText !== undefined) startJob('api/episode-text', JSON.parse(body()));
   if (el.dataset.copyText !== undefined) navigator.clipboard.writeText(S.episodeText ?? '').then(() => { el.textContent = t('editor.copied'); });
   if (el.dataset.aiRetakes !== undefined) startJob('api/retakes', JSON.parse(body()));
-  if (el.dataset.accept !== undefined) acceptProps([+el.dataset.accept]);
-  if (el.dataset.acceptAll !== undefined) acceptProps(S.props.items.map((_, k) => k));
+  if (el.dataset.aiFillers !== undefined) startJob('api/fillers', JSON.parse(body()));
+  if (el.dataset.aiReview !== undefined) startJob('api/review', JSON.parse(body()));
+  if (el.dataset.accept !== undefined) { const [kind, k] = el.dataset.accept.split(':'); acceptProps(kind, [+k]); }
+  if (el.dataset.acceptAll !== undefined) acceptProps(el.dataset.acceptAll, S.props[el.dataset.acceptAll].map((_, k) => k));
+  if (el.dataset.fixOk !== undefined) acceptFixes([fixes()[+el.dataset.fixOk]]);
+  if (el.dataset.fixAll !== undefined) acceptFixes(fixes());
+  if (el.dataset.fixNo !== undefined) { const x = fixes()[+el.dataset.fixNo]; S.fixes = S.fixes.filter(y => y !== x); render(); }
+  if (el.dataset.fixesX !== undefined) { S.fixes = []; render(); }
   if (el.dataset.aiNames !== undefined) startJob('api/names', JSON.parse(body()));
   if (el.dataset.namesX !== undefined) { S.names = null; render(); }
   if (el.dataset.prepare !== undefined) openPrepare();
   if (el.dataset.namesAdd !== undefined) addNames();
-  if (el.dataset.propsX !== undefined) { S.props = null; render(); }
+  if (el.dataset.propsX !== undefined) {
+    if (el.dataset.propsX === 'retakes') fetch('api/proposals/forget', { method:'POST', body:'{}' });   // the ones prepare left would come back
+    S.props[el.dataset.propsX] = []; render();
+  }
   if (el.dataset.openRender && !document.getElementById('rd').classList.contains('open')) drawer('rd');
   if (el.dataset.load) loadCuts(el.dataset.load);
   if (el.dataset.drop) toggleDrop(el.dataset.drop);
@@ -1387,7 +1438,7 @@ async function load() {   // the episode from the server, as saved; also after a
   closeWord();
   Object.assign(S, { title:d.title, max:d.maxDuration, maxSpeedup:d.maxSpeedup ?? 1, savedAt:d.savedAt, clips:d.clips, order:d.order, dropped:new Set(d.dropped),
                      version:d.version, text:d.text, retranscribed:d.retranscribed, renders:d.renders, sorting:d.sorting, provenance:d.provenance,
-                     canSplit:d.canSplit, canRun:d.canRun, aiUnavailable:d.aiUnavailable, aiStartable:d.aiStartable, aiFeatures:d.aiFeatures, outdated:d.outdated, vocabulary:d.vocabulary, fillers:new Set(d.fillers.map(norm)), cut:{}, undo:[], preview:null, props:null, names:null, episodeText:d.episodeText,
+                     canSplit:d.canSplit, canRun:d.canRun, aiUnavailable:d.aiUnavailable, aiStartable:d.aiStartable, aiFeatures:d.aiFeatures, outdated:d.outdated, vocabulary:d.vocabulary, fillers:new Set(d.fillers.map(norm)), cut:{}, undo:[], preview:null, props:{ retakes:d.proposals }, fixes:[], names:null, episodeText:d.episodeText,
                      speakers:[...new Set(d.order.map(cid => d.clips[cid].speaker))] });
   for (const cid of Object.keys(d.clips)) S.cut[cid] = new Set(d.cut[cid] || []);
   S.saved = snapshot();

@@ -78,5 +78,7 @@ moves to `raw/original/`, and nothing is deleted. Then run `prepare`. If `edit.m
 
 The web editor (`podcastificator edit`) can split too: **Split…** under a clip opens a dialog with the clip's
 transcript divided into the pieces. Click a word to cut just before it, click a ✂ to remove a cut, or set the number
-of pieces to place the cuts at the longest pauses (marked ‖); each piece has a ▶ to hear it. Confirming writes the pieces, prepares them, and puts them in the clip's place in `edit.md`. Cuts in
+of pieces to place the cuts at the longest pauses (marked ‖); each piece has a ▶ to hear it. **By topic (AI)** places the cuts
+where the subject or question changes instead, before a sentence, and names each piece's topic; it keeps to the number of
+pieces if you set one, and every cut can still be moved. Confirming writes the pieces, prepares them, and puts them in the clip's place in `edit.md`. Cuts in
 the other clips are kept, and the split clip's struck words become auto-cut suggestions. Save your changes first.
