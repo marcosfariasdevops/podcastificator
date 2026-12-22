@@ -20,4 +20,4 @@ A flaw in ffmpeg, faster-whisper or Ollama goes to that project.
 
 ## Supported versions
 
-The project is before 1.0 and has no releases: fixes go to `dev` and then `main`. Only the latest `main` gets security fixes.
+The project is before 1.0: security fixes go to `dev`, then `main`, and ship in a new [release](https://github.com/marcosfariasdevops/podcastificator/releases). Only the latest release gets them.
