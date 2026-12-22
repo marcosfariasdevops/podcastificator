@@ -8,6 +8,7 @@ formats, commands and files.
 
 ### Added
 
+- The transcript can be edited with the keyboard: arrow keys move by word and by line, Shift selects, Delete or Enter cuts or restores, F2 corrects the word. It is one tab stop, and a screen reader hears each word and whether it is cut. **Keyboard shortcuts** above the transcript lists the keys.
 - The editor has an **Assistant** tab with every AI feature, its results and a link to its instruction. They were spread over four places, each with its own "AI not set up" note.
 
 - A word's text can be corrected in the editor: **Correct words** above the transcript, or a double click on the word. Its audio, its times and the cuts do not change, Ctrl+Z undoes it, and the AI features read the corrected text. `edit.md` keeps it as `Cuité<!--was quiter-->`.

@@ -204,6 +204,10 @@
   .w.editing { background:var(--hover); outline:2px solid var(--s0); outline-offset:1px; }
   .fixing .w { cursor:text; }
   .w.flag { outline:2px solid var(--cut); outline-offset:1px; }
+  .w { scroll-margin:calc(var(--under, 130px) + 12px) 0 70px; }   /* the timeline covers the top of the transcript */
+  .w[tabindex] { border-bottom:2px solid var(--s0); }
+  .w.sel { background:color-mix(in srgb, var(--s0) 28%, transparent); }
+  .sr { position:absolute; width:1px; height:1px; margin:0; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
   a.spot { color:inherit; text-decoration:underline dotted 1.5px; text-underline-offset:2px; white-space:nowrap; }
   a.spot:hover { text-decoration-style:solid; color:var(--ink); }
   .empty { color:var(--mute); font:italic 15px var(--read); margin:0; }
@@ -219,6 +223,11 @@
   #we input { width:100%; font:16px var(--read); color:var(--ink); background:var(--paper); border:1px solid var(--line); border-radius:6px; padding:5px 9px; }
   #we p { margin:6px 0 0; color:var(--mute); overflow-wrap:anywhere; } #we p.we-err { color:var(--cut); } #we p.we-err:empty { display:none; }
   #we div { display:flex; justify-content:flex-end; gap:6px; margin-top:10px; }
+
+  #keys { width:min(480px, calc(100vw - 32px)); border:1px solid var(--line); border-radius:10px; background:var(--sheet); color:var(--ink);
+          padding:18px 22px; box-shadow:0 18px 48px #00000033; font-size:13px; }
+  #keys h2 { font:600 18px/1.2 var(--read); margin:0 0 12px; }
+  #keys dl { display:grid; grid-template-columns:max-content 1fr; gap:7px 16px; margin:0; } #keys dt { font-weight:600; } #keys dd { margin:0; color:var(--mute); }
 
   /* renders drawer: every file in out/, each with the cut list it was made from */
   #rd { display:none; position:fixed; inset:0 0 0 auto; width:min(520px, 100vw); z-index:5; overflow:auto; background:var(--sheet);
@@ -345,13 +354,26 @@
 <div class="wrap" id="app"><p class="hint">{{editor.loading}}</p></div>
 <pre id="md"></pre>
 <form id="we" aria-label="{{editor.word.title}}" hidden></form>
+<p id="say" class="sr" role="status" aria-live="polite"></p>
+<div id="keys" popover aria-label="{{editor.keys.title}}"><h2>{{editor.keys.title}}</h2><dl>
+  <dt>← →</dt><dd>{{editor.keys.word}}</dd>
+  <dt>↑ ↓</dt><dd>{{editor.keys.line}}</dd>
+  <dt>{{editor.keys.edges_k}}</dt><dd>{{editor.keys.edges}}</dd>
+  <dt>{{editor.keys.extend_k}}</dt><dd>{{editor.keys.extend}}</dd>
+  <dt>{{editor.keys.cut_k}}</dt><dd>{{editor.keys.cut}}</dd>
+  <dt>F2</dt><dd>{{editor.keys.fix}}</dd>
+  <dt>{{editor.keys.esc_k}}</dt><dd>{{editor.keys.esc}}</dd>
+  <dt>Ctrl+Z</dt><dd>{{editor.undo}}</dd>
+  <dt>Ctrl+S</dt><dd>{{editor.save}}</dd>
+</dl></div>
 <aside id="rd" aria-label="{{editor.renders.title}}"></aside>
 <dialog id="sp" aria-label="{{editor.split.aria}}"></dialog>
 <dialog id="pp" aria-label="{{editor.prepare.title}}"></dialog>
 <audio id="au" preload="metadata"></audio>
 <script>
 const S = { clips:{}, order:[], dropped:new Set(), cut:{}, text:{}, fix:false, preview:null, now:null, version:'', saved:'', undo:[], msg:'', speakers:[], renders:[], sorting:null, provenance:{}, canSplit:false,
-            canRun:false, vocabulary:'', fillers:new Set(), job:null, flag:null, maxSpeedup:1, speed:false, target:null, props:null, names:null, openGroups:new Set() };
+            canRun:false, vocabulary:'', fillers:new Set(), job:null, flag:null, maxSpeedup:1, speed:false, target:null, props:null, names:null, openGroups:new Set(),
+            at:null, from:null };   // at: { cid, i } of the current word, the transcript's one tab stop; from: where a selection with Shift started, in the same clip
 const fmt = t => `${Math.floor(t/60)}:${String(Math.floor(t%60)).padStart(2,'0')}`;
 const th = (k, v) => esc(t(k, v));   // t() as HTML text or attribute: a plain-text string, escaped. t() alone is for text that already holds markup (values passed in must be escaped by the caller; catalogue strings have no markup)
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -380,7 +402,7 @@ function change(fn) {
 }
 function undo() {
   const u = S.undo.pop(); if (!u) return;
-  [S.order, S.dropped, S.cut, S.text] = u; changed();
+  [S.order, S.dropped, S.cut, S.text] = u; changed(); say(t('editor.say.undone'));
 }
 const setCut = (cid, idxs, val) => change(() => { for (const i of idxs) val ? S.cut[cid].add(i) : S.cut[cid].delete(i); });
 const badText = s => !norm(s) || /[~{}<>]/.test(s);   // editdoc.UNSAFE
@@ -495,7 +517,8 @@ function timeline(p, d) {
       Object.keys(p?.speeds ?? {}).length ? `<span class="key"><i class="f"></i>${th('editor.legend.fast')}</span>` : ''}
       <span>${t('editor.tl.raw', { time:`<b>${fmt(raw)}</b>` })}</span><span>${t('editor.tl.edited', { time:`<b>${fmt(d)}</b>` })}</span>${S.max ? `<span>${t('editor.tl.limit', { time:`<b>${fmt(S.max)}</b>` })}</span>` : ''}${
       S.max && d > S.max ? `<span class="over">${th('editor.tl.over', { time:fmt(d - S.max) })}</span>` : ''}
-      <button id="fixw" aria-pressed="${S.fix}" title="${th('editor.word.mode_title')}">✎ ${th('editor.word.mode')}</button>${S.msg ? `<span class="msg">${esc(S.msg)}</span>` : ''}</div></div>`;
+      <button id="fixw" aria-pressed="${S.fix}" title="${th('editor.word.mode_title')}">✎ ${th('editor.word.mode')}</button>
+      <button id="keysb" popovertarget="keys">${th('editor.keys.title')}</button>${S.msg ? `<span class="msg">${esc(S.msg)}</span>` : ''}</div></div>`;
 }
 function aiOff() {
   const reason = esc(S.aiUnavailable);   // t() fills in markup: the values are escaped or built here
@@ -654,8 +677,9 @@ function focused() {   // finds the control that has the focus again after a red
 function render() {
   const p = S.preview, d = p?.duration ?? 0, kept = cid => p?.perClip?.[cid] ?? 0;
   const app = document.getElementById('app'), sc = [...app.querySelectorAll('.wb-l,.wb-c,.wb-r')].map(e => e.scrollTop), y = scrollY;
-  const had = focused();
+  const had = focused(), onWord = document.activeElement?.matches('.w');
   if (!S.clips[cur]) cur = S.order[0];
+  checkAt();
   const pw = {}; for (const x of S.props?.items ?? []) for (const i of x.words) (pw[x.clip] ??= new Set()).add(i);
   app.innerHTML = `<div class="wb ${S.fix ? 'fixing' : ''}">
     <header class="wb-top">${location.pathname.startsWith("/p/") ? `<a class="quiet" href="/" title="${th('editor.top.projects_title')}">${th('editor.top.projects')}</a>` : ""}<h1>${esc(S.title)}</h1>${S.outdated ? `
@@ -677,7 +701,7 @@ function render() {
           <span class="acts">${drop ? '' : `<button data-play="${cid}">${esc(playLabel(cid))}</button>`}
             <button class="quiet" data-drop="${cid}">${th(drop ? 'editor.clip.restore' : 'editor.clip.drop')}</button>${
             S.canSplit && !drop ? `<button class="quiet" data-split="${cid}" title="${th('editor.clip.split_title')}">${th('editor.clip.split')}</button>` : ''}</span></div>
-        ${drop ? '' : `<div class="body">${c.words.length ? lines(cid).map(idxs => { const all = idxs.every(i => isCut(cid, i));
+        ${drop ? '' : `<div class="body" role="application" aria-label="${th('editor.transcript.aria', { cid, speaker:c.speaker })}">${c.words.length ? lines(cid).map(idxs => { const all = idxs.every(i => isCut(cid, i));
           return `<div class="ln ${all ? 'allcut' : ''}"><span class="ts" data-cid="${cid}" data-t="${c.words[idxs[0]].s}" title="${th('editor.ts.title')}">${fmt(c.words[idxs[0]].s)}</span><p class="tx">${
             idxs.map(i => `<span class="w ${isCut(cid, i) ? 'cut' : ''} ${pw[cid]?.has(i) ? 'prop' : ''} ${S.text[cid]?.[i] ? 'fixed' : ''}" data-cid="${cid}" data-i="${i}"${
               S.text[cid]?.[i] ? ` title="${th('editor.word.was', { text:c.words[i].t })}"` : ''}>${esc(wt(cid, i))}</span>`).join(' ')}</p>
@@ -689,10 +713,12 @@ function render() {
     <aside class="wb-r" aria-label="${th('editor.tab.steps')}">${steps(p, d)}</aside></div>`;
   app.querySelectorAll('.wb-l,.wb-c,.wb-r').forEach((e, k) => e.scrollTop = sc[k] ?? 0);
   app.style.setProperty('--top', `${app.querySelector('.wb-top').offsetHeight}px`);
-  drawJob(); drawRdGo();
-  if (had) app.querySelector(had)?.focus({ preventScroll:true });
+  app.style.setProperty('--under', `${app.querySelector('.tl').offsetHeight + (pane() ? 0 : app.querySelector('.wb-top').offsetHeight)}px`);
+  drawJob(); drawRdGo(); markAt(onWord);
+  if (had && !onWord) app.querySelector(had)?.focus({ preventScroll:true });
   scrollTo(0, y); markNow(); placeWord();
   const md = document.getElementById('md'); if (p) md.textContent = p.text;
+  if (S.msg !== told) { told = S.msg; if (told) say(told); }
 }
 function pane() { const c = document.querySelector('.wb-c'); return c.scrollHeight > c.clientHeight ? c : null; }   // null: the page scrolls (narrow screens)
 function spy() {
@@ -1216,6 +1242,64 @@ sp.addEventListener('input', e => {
   }
 });
 
+// ---- the current word: the transcript is one tab stop, and the arrow keys move in it ----
+let told = '', column = null;   // told: the last message announced; column: the place in the line that up and down keep
+function say(text) {   // to a screen reader; the same text twice is announced only when it differs, so a no-break space is added
+  const el = document.getElementById('say'); el.textContent = el.textContent === text ? text + String.fromCharCode(160) : text;
+}
+const sayWord = () => say(t(isCut(S.at.cid, S.at.i) ? 'editor.say.cut' : 'editor.say.kept', { text:wt(S.at.cid, S.at.i) }));
+const wordEl = a => a && document.querySelector(`.w[data-cid="${CSS.escape(a.cid)}"][data-i="${a.i}"]`);
+const hasWords = cid => !S.dropped.has(cid) && S.clips[cid].words.length > 0;
+function checkAt() {   // a word that is gone (its clip dropped, split or prepared again) hands over to the nearest clip
+  if (S.at && S.clips[S.at.cid]?.words[S.at.i] && !S.dropped.has(S.at.cid)) return;
+  const k = Math.max(0, S.order.indexOf(S.at?.cid)), cid = S.order.slice(k).find(hasWords) ?? S.order.slice(0, k).findLast(hasWords);
+  S.at = cid ? { cid, i:0 } : null; S.from = null;
+}
+function markAt(focus = false) {   // draws the current word and the selection
+  const el = wordEl(S.at);
+  el?.setAttribute('tabindex', 0); if (focus) el?.focus({ preventScroll:true });
+  document.querySelectorAll('.w[tabindex], .w.sel').forEach(x => { x.classList.remove('sel'); if (x !== el) x.removeAttribute('tabindex'); });
+  if (!el || S.from == null) return;
+  const ws = el.closest('.body').querySelectorAll('.w'); for (const i of range(S.from, S.at.i)) ws[i].classList.add('sel');
+}
+function setAt(cid, i, focus = false) { S.at = { cid, i }; S.from = column = null; markAt(focus); }
+function nextWord(key) {   // where a key goes from the current word, or null at the end of the transcript
+  const { cid, i } = S.at, ls = lines(cid), l = ls.findIndex(x => x.includes(i)), d = key === 'ArrowLeft' || key === 'ArrowUp' ? -1 : 1;
+  const live = S.order.filter(hasWords), other = live[live.indexOf(cid) + d];
+  if (key === 'Home') return { cid, i:ls[l][0] };
+  if (key === 'End') return { cid, i:ls[l].at(-1) };
+  if (key === 'ArrowLeft' || key === 'ArrowRight') return S.clips[cid].words[i + d] ? { cid, i:i + d } : other ? { cid:other, i:d > 0 ? 0 : S.clips[other].words.length - 1 } : null;
+  column ??= i - ls[l][0];
+  const line = ls[l + d] ?? (other && lines(other).at(d > 0 ? 0 : -1));
+  return line ? { cid:ls[l + d] ? cid : other, i:line[Math.min(column, line.length - 1)] } : null;
+}
+function moveAt(key, extend) {
+  if (key !== 'ArrowUp' && key !== 'ArrowDown') column = null;
+  const was = S.at; let to = nextWord(key);
+  if (extend) {   // a selection stays in its clip
+    if (to?.cid !== was.cid) to = { cid:was.cid, i:key === 'ArrowLeft' || key === 'ArrowUp' ? 0 : S.clips[was.cid].words.length - 1 };
+    S.from ??= was.i;
+  } else S.from = null;
+  S.at = to ?? was; markAt(true);
+  wordEl(S.at)?.scrollIntoView({ block:'nearest' });
+  const n = S.from == null ? 1 : range(S.from, S.at.i).length;
+  if (n > 1) say(tn('editor.say.selected', n, { text:wt(S.at.cid, S.at.i) })); else sayWord();
+}
+function cutAt() {   // cuts the selection or the current word, or restores it when all of it is cut
+  const { cid, i } = S.at, idxs = range(S.from ?? i, i), val = !idxs.every(k => isCut(cid, k));
+  setCut(cid, idxs, val);
+  if (idxs.length < 2) sayWord(); else say(val ? tn('editor.say.cut_n', idxs.length) : tn('editor.say.kept_n', idxs.length));
+}
+function wordKey(e) {   // a key pressed on a word; true: it was one of ours
+  if (!S.at || !e.target.matches?.('.w') || e.ctrlKey || e.metaKey || e.altKey) return false;
+  if (/^(Arrow(Left|Right|Up|Down)|Home|End)$/.test(e.key)) moveAt(e.key, e.shiftKey);
+  else if (e.key === 'Delete' || e.key === 'Enter') { if (!e.repeat) cutAt(); }
+  else if (e.key === 'F2') editWord(S.at.cid, S.at.i);
+  else if (e.key === 'Escape' && S.from != null) { S.from = null; markAt(); sayWord(); }
+  else return false;
+  e.preventDefault(); return true;
+}
+
 // ---- input ----
 let paint = null, last = null;   // last: the word just clicked and the undo step it made, for the second click of a double click
 const range = (a, b) => Array.from({ length:Math.abs(b - a) + 1 }, (_, k) => Math.min(a, b) + k);
@@ -1242,7 +1326,7 @@ document.addEventListener('mouseover', e => {
 });
 document.addEventListener('mouseup', e => {
   if (!paint) return;
-  const p = paint; paint = null; setCut(p.cid, range(p.from, p.to), p.val);
+  const p = paint; paint = null; setAt(p.cid, p.to); setCut(p.cid, range(p.from, p.to), p.val); markAt(true);
   if (p.from === p.to) last = { cid:p.cid, i:p.from, at:e.timeStamp, step:S.undo.at(-1) };
 });
 // a word's text: a box under the word, outside #app so a redraw does not take what is being typed
@@ -1251,14 +1335,18 @@ let WE = null, away = false;   // WE: { cid, i } of the word in the box; away: t
 function editWord(cid, i) {
   const own = S.clips[cid].words[i].t;
   if (!norm(own)) { S.msg = t('editor.word.silent'); return render(); }
-  WE = { cid, i };
+  WE = { cid, i }; setAt(cid, i);
   we.innerHTML = `<label for="we-in">${th('editor.word.title')}</label><input id="we-in" autocomplete="off" value="${esc(wt(cid, i))}">
     <p class="we-err" role="alert"></p><p>${th('editor.word.was', { text:own })}</p>
     <div>${S.text[cid]?.[i] ? `<button type="button" class="quiet" data-we-own>${th('editor.word.own')}</button>` : ''}<button class="primary">${th('editor.word.apply')}</button></div>`;
   we.hidden = false; placeWord();
   we.querySelector('input').focus(); we.querySelector('input').select();
 }
-function closeWord() { WE = null; we.hidden = true; document.querySelector('.w.editing')?.classList.remove('editing'); }
+function closeWord() {
+  const had = we.contains(document.activeElement); WE = null; we.hidden = true;
+  document.querySelector('.w.editing')?.classList.remove('editing');
+  if (had) markAt(true);   // back to the word, not to a control the user went to
+}
 function applyWord() {   // false: the text was refused and the box stays
   if (!WE) return true;
   if (!setText(WE.cid, WE.i, we.querySelector('input').value)) {
@@ -1373,7 +1461,8 @@ document.addEventListener('drop', e => {
   if (cid !== s.dataset.cid) moveTo(cid, S.order.indexOf(s.dataset.cid)); else render();
 });
 document.addEventListener('keydown', e => {
-  if (sp.open || pp.open) return;   // the editor's shortcuts would act behind a dialog
+  if (sp.open || pp.open || document.getElementById('keys').matches(':popover-open')) return;   // the editor's shortcuts would act behind a dialog
+  if (wordKey(e)) return;
   if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); if (dirty() && !running()) save(); }
   else if ((e.ctrlKey || e.metaKey) && e.key === 'z') { e.preventDefault(); undo(); }
   else if (e.key === 'Escape' && S.fix) { S.fix = false; render(); }
