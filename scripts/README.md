@@ -10,7 +10,7 @@ The tools around the app: dev helpers for git and GitHub, and the release and pa
 | `scripts/dev/finish.sh` | queues auto-merge for a pull request whose tier is `skip` or that was approved at its tier, then removes its worktree and branch and fast-forwards `dev`; `--sweep` does the clean-up for every merged branch |
 | `scripts/dev/tests/` | the tests of those scripts, with a fake `gh`; `tests/test_review_tier.py` runs the review-tier one in CI |
 | `scripts/status.py` | is the web UI answering, and are the Ollama instance and the model up |
-| `scripts/eval_order.py` | scores the clip orderers on episodes whose clips are already in order |
+| `scripts/eval_order.py` | scores the clip orderers on edited episodes, against the section order in `edit.md` |
 | `scripts/release_notes.py` | prints the `CHANGELOG.md` section of one version, for the GitHub release notes |
 | `scripts/flatpak_deps.py` | writes `packaging/flatpak/python-deps.json`, the dependencies as pinned wheel sources for the Flatpak build |
 

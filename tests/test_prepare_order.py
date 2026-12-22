@@ -69,6 +69,23 @@ def test_llm_order_wins_when_it_answers(tmp_path, prepared_order_clips):
     assert ids(ep) == ["001", "002", "003", "004"]
 
 
+def test_separate_sessions_keep_the_content_order_over_the_models(tmp_path, prepared_order_clips):
+    """The model does not know the recording times, so its order is only offered under Sorting."""
+    ep = make(tmp_path, prepared_order_clips)
+    auto = ep.auto_order
+    for p in auto.placements:
+        p.method, p.guess, p.clue = autoorder.ALTERNATION, True, "creation_time 2026-11-06 09:00:00"
+    ep.meta["auto_order"] = auto.to_yaml()
+    ep.save_meta()
+    for _ in range(2):   # the second time from the record the first one left
+        ep = Episode.open(ep.root)
+        ep.prepare(log=lambda m: None, reset_edit=True, transcriber=FakeTranscriber(),
+                   ask=lambda prompt: '["004","003","002","001"]')
+        order = ids(ep)
+        assert order.index("001") < order.index("003") and order.index("002") < order.index("004")
+        assert meta(ep)["auto_order"]["orders"]["llm"] == ["004", "003", "002", "001"]
+
+
 def test_existing_edit_md_is_never_reordered(tmp_path, prepared_order_clips):
     ep = make(tmp_path, prepared_order_clips)
     ep.prepare(log=lambda m: None, transcriber=FakeTranscriber())

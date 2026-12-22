@@ -1,4 +1,6 @@
 import json
+import random
+from itertools import permutations
 
 from podcastificator import contentorder
 from podcastificator.contentorder import Item, propose, heuristic
@@ -27,6 +29,86 @@ def test_heuristic_prefers_an_answer_after_a_question():
     items = [Item("001", "A", "o que acha?"), Item("002", "A", "mais uma coisa"), Item("003", "B", "acho bom")]
     order = heuristic(items, {"002", "003"})
     assert order == ["001", "003", "002"]
+
+
+TALK = [
+    Item("h1", "Host", "Bom dia, ouvinte, começa mais um programa. Seja bem -vindo, doutor"),
+    Item("h2", "Host", "Quais são os sintomas da doença"),
+    Item("g1", "Guest", "Bom dia a todos, eu sou médico"),
+    Item("h3", "Host", "E a partir de que idade fazer o exame"),
+    Item("g2", "Guest", "Os sintomas aparecem tarde, a doença é silenciosa"),
+    Item("h4", "Host", "Esse foi mais um programa, tchau"),
+    Item("g3", "Guest", "O exame é anual a partir dessa idade, cinquenta anos"),
+]
+PLAYED = ["h1", "g1", "h2", "g2", "h3", "g3", "h4"]
+
+
+def test_heuristic_puts_each_answer_after_the_question_it_shares_words_with():
+    ids = {i.clip_id for i in TALK}
+    for shift in range(len(TALK)):
+        order = heuristic(TALK[shift:] + TALK[:shift], ids, host="Host")
+        assert order[:2] == ["h1", "g1"] and order[-1] == "h4"
+        assert order.index("g2") == order.index("h2") + 1 and order.index("g3") == order.index("h3") + 1
+
+
+def test_sequenced_clips_keep_the_order_within_their_speaker():
+    ids = {i.clip_id for i in TALK}
+    assert heuristic(TALK, ids, ids) == PLAYED
+
+
+def test_a_guest_who_greets_more_than_the_host_does_not_open_the_show():
+    items = [Item("h1", "Host", "Bom dia, ouvinte, começa mais um programa"), *TALK[1:2],
+             Item("g1", "Guest", "Olá, bom dia a todos, eu sou médico"), *TALK[3:]]
+    ids = {i.clip_id for i in items}
+    assert heuristic(items, ids, ids, "Host") == PLAYED
+    assert heuristic(items, ids, host="Host")[:2] == ["h1", "g1"]
+
+
+def test_a_guest_greeting_back_does_not_play_before_the_question():
+    items = [Item("h1", "Host", "Começa agora mais um programa sobre foguetes"), Item("g1", "Guest", "Olá, Ana, obrigado pelo convite"),
+             Item("h2", "Host", "Como nasceu a ideia da pesquisa"), Item("g2", "Guest", "A ideia da pesquisa nasceu na escola"),
+             Item("h3", "Host", "Qual o próximo passo do projeto"), Item("g3", "Guest", "O próximo passo do projeto é o teste")]
+    ids = {i.clip_id for i in items}
+    assert heuristic(items, ids, ids, "Host") == ["h1", "g1", "h2", "g2", "h3", "g3"]
+
+
+def test_a_guest_with_a_long_goodbye_does_not_close_the_show():
+    items = [*TALK[:6], Item("g3", "Guest", "O exame é anual a partir dessa idade. Muito obrigado, um abraço a todos, tchau")]
+    ids = {i.clip_id for i in items}
+    assert heuristic(items, ids, ids, "Host") == PLAYED
+
+
+def test_merging_sequences_finds_the_best_total():
+    rnd = random.Random(0)
+    words = ["bom dia", "tchau", "obrigado", "exame", "foguete", "escola", "idade", "projeto", "o que acha?"]
+    for _ in range(100):
+        items = [Item(f"{s}{n}", s, " ".join(rnd.choices(words, k=4))) for s in "AB" for n in range(3)]
+        ids, sc = [i.clip_id for i in items], contentorder._Scorer(items, "A")
+        in_turn = [p for p in permutations(ids) if all([c for c in p if c[0] == s] == [f"{s}{n}" for n in range(3)] for s in "AB")]
+        assert abs(sc.total(contentorder._merge(ids, set(ids), sc)) - max(sc.total(list(p)) for p in in_turn)) < 1e-9
+
+
+def test_sequenced_clips_allow_two_in_a_row_from_one_speaker():
+    """The host opens and asks right away: the first answer goes after the question, not after the opening."""
+    items = [Item("001", "Host", "Bom dia, ouvinte, começa o programa"), Item("002", "Guest", "O foguete nasceu numa aula de biologia"),
+             Item("003", "Host", "Como nasceu o foguete na aula"), Item("004", "Guest", "Plantar árvores na caatinga seca"),
+             Item("005", "Host", "Por que plantar árvores na caatinga"), Item("006", "Host", "Esse foi mais um programa, tchau")]
+    ids = {i.clip_id for i in items}
+    assert heuristic(items, ids, ids) == ["001", "003", "002", "005", "004", "006"]
+
+
+def test_sequenced_clips_leave_a_fixed_clip_in_its_slot():
+    ids = {i.clip_id for i in TALK} - {"h3"}
+    order = heuristic(TALK, ids, ids)
+    assert order[3] == "h3" and sorted(order) == sorted(PLAYED)
+    assert [c for c in order if c in {"h1", "h2", "h4"}] == ["h1", "h2", "h4"]
+
+
+def test_heuristic_handles_one_clip_and_silent_clips():
+    assert heuristic([Item("001", "A", "")], {"001"}) == ["001"]
+    assert heuristic([], set()) == []
+    silent = [Item("001", "A", ""), Item("002", "B", ""), Item("003", "A", "")]
+    assert heuristic(silent, {"001", "002", "003"}) == ["001", "002", "003"]
 
 
 ITEMS = [Item("001", "A", "alpha text"), Item("002", "B", "beta text"), Item("003", "A", "gamma text")]

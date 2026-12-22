@@ -3,7 +3,9 @@
 Fallback chain, pure and offline (the only I/O is the injected `probe`):
   0. Files already matching the format's clip_pattern keep their number and speaker.
   1. Clues: a WhatsApp counter in the name (date, then counter), else the container creation_time tag.
-     Used when every unnumbered file has a clue. File mtime is never a clue.
+     Used when every unnumbered file has a clue. File mtime is never a clue. When the clues hardly alternate
+     between two speakers, each recorded in a session of their own: the clues then order each speaker's files,
+     the speakers are interleaved, and the order is uncertain (prepare matches answers to questions by content).
   2. Alternation: clue-less files are slotted between the clued ones (the anchors) by alternating speakers.
   3. Otherwise anchors first, then the clue-less files in name order, flagged uncertain.
 Every guess becomes a warning. The result is an `AutoOrder` that round-trips through episode.yaml; later steps
@@ -13,8 +15,10 @@ Every guess becomes a warning. The result is an `AutoOrder` that round-trips thr
 from __future__ import annotations
 
 import re
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import timezone
+from itertools import zip_longest
 from pathlib import Path
 
 from . import audio, i18n
@@ -65,6 +69,10 @@ class AutoOrder:
 
     def by_id(self) -> dict[str, Placement]:
         return {p.clip_id: p for p in self.placements}
+
+    def sequenced(self) -> set[str]:
+        """Clips from separate recording sessions: their place is a guess, their order within their speaker is not."""
+        return {p.clip_id for p in self.placements if p.clue and p.method in (ALTERNATION, CONTENT)}
 
     def comments(self) -> dict[str, str]:
         return {p.clip_id: p.describe() for p in self.placements}
@@ -149,6 +157,25 @@ def _alternate(anchors: list[_Item], clueless: list[_Item]) -> tuple[list[_Item]
     return out, "", uncertain
 
 
+def _separate_sessions(ordered: list[_Item]) -> bool:
+    """True when files sorted by clue hardly alternate between two known speakers, so that each one recorded in a
+    session of their own (every question, then every answer) and the clues say nothing about who follows whom."""
+    counts = Counter(i.speaker for i in ordered)
+    if len(counts) != 2 or UNKNOWN in counts or min(counts.values()) < 2:
+        return False
+    switches = sum(a.speaker != b.speaker for a, b in zip(ordered, ordered[1:]))
+    return switches <= min(counts.values()) / 2   # a clip recorded again later adds switches, so a few are allowed
+
+
+def _interleave(ordered: list[_Item], fmt: Format) -> list[_Item]:
+    """Alternate the two speakers, each in clue order. The one with more files starts, else the format's first."""
+    counts = Counter(i.speaker for i in ordered)
+    known = list(fmt.speakers)
+    first, second = sorted(counts, key=lambda s: (-counts[s], known.index(s) if s in known else len(known)))
+    pairs = zip_longest(*([i for i in ordered if i.speaker == s] for s in (first, second)))
+    return [i for pair in pairs for i in pair if i]
+
+
 def plan(files: list[Path], fmt: Format, probe=audio.probe) -> AutoOrder:
     files = sorted((f for f in files if f.suffix.lower() in AUDIO_EXT), key=lambda f: f.name)
     numbered: list[tuple[Path, str, str]] = []
@@ -172,6 +199,7 @@ def plan(files: list[Path], fmt: Format, probe=audio.probe) -> AutoOrder:
     unavailable: dict[str, str] = {}
     ordered: list[_Item] = []
     method_order: str | None = None   # key of AutoOrder.orders to fill with the final order
+    by_clue: list[_Item] = []         # the plain clue order, when the final order is not it
     if items:
         by_date: dict[str, set[int]] = {}
         for it in items:
@@ -183,7 +211,13 @@ def plan(files: list[Path], fmt: Format, probe=audio.probe) -> AutoOrder:
                 uncertain = True
         anchors = sorted((i for i in items if i.clue_key), key=lambda i: i.clue_key)
         clueless = [i for i in items if not i.clue_key]
-        if not clueless:
+        if not clueless and _separate_sessions(anchors):
+            by_clue, ordered, method_order = anchors, _interleave(anchors, fmt), "alternation"
+            for i in ordered:
+                i.method = ALTERNATION
+            uncertain = True
+            warnings = [i18n.Note("warn.separate_sessions")]   # no mixed-clues warning: nothing was placed first
+        elif not clueless:
             ordered, method_order = anchors, "timestamp"
             unavailable["alternation"] = i18n.Note("sort.every_clue")
         else:
@@ -217,8 +251,11 @@ def plan(files: list[Path], fmt: Format, probe=audio.probe) -> AutoOrder:
     for f, p in unknown_names:
         warnings.append(i18n.Note("warn.no_speaker_rule", name=f.name, codec=p.codec, handler=p.handler,
                                   clip=by_name[f.name].clip_id))
+    speakers = {p.speaker for p in placements}
+    if items and len(placements) > 1 and len(fmt.speakers) > 1 and len(speakers) == 1 and UNKNOWN not in speakers:
+        warnings.append(i18n.Note("warn.one_speaker", speaker=placements[0].speaker))
     for p in placements:
-        if p.guess:
+        if p.guess and not (by_clue and p.method == ALTERNATION):   # separate sessions: one warning covers them all
             warnings.append(i18n.Note("warn.placed_by", target=p.target_name(), original=p.original,
                                   method=i18n.Note("sort.method." + p.method)))
     if uncertain and any(p.method in (ALTERNATION, RECEIVED) for p in placements):
@@ -227,6 +264,10 @@ def plan(files: list[Path], fmt: Format, probe=audio.probe) -> AutoOrder:
     orders = {"received": [by_name[f.name].clip_id for f in files]}
     if method_order:
         orders[method_order] = [p.clip_id for p in placements]
+    if by_clue:
+        ids = iter([by_name[i.file.name].clip_id for i in by_clue])
+        taken = {cid for _, cid, _ in numbered}
+        orders["timestamp"] = [p.clip_id if p.clip_id in taken else next(ids) for p in placements]
     if items:
         why = i18n.Note("sort.runs_in_prepare" if uncertain else "sort.order_certain")
         unavailable["heuristic"] = unavailable["llm"] = why

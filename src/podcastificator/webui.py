@@ -159,7 +159,8 @@ class Editor:
             num = sorted(ids, key=clip_key)                    # guess, and the local model's check if prepare ran it
             items = [contentorder.Item(c, self.speakers[c], " ".join(w.text.strip() for w in self.sources[c].words))
                      for c in num]
-            orders = {"received": num, "heuristic": contentorder.heuristic(items, set(num)),
+            host = next(iter(self.episode.fmt.speakers), None) if self.episode else None
+            orders = {"received": num, "heuristic": contentorder.heuristic(items, set(num), host=host),
                       **(self.auto.orders if self.auto else {})}
             unavailable = {}
         else:
