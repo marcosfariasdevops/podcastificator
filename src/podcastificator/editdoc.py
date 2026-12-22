@@ -180,6 +180,10 @@ class _Token:
     struck: bool = False
 
 
+def _keys(text: str) -> list[str]:
+    return [k for k in map(tok, text.split()) if k]
+
+
 def _tokens(body: str, orig: list[str]) -> tuple[list[_Token], list[_Token]]:
     """A section's words: (the ones outside ~~strikes~~, all of them)."""
     marks, known = [], {o for o in orig if o}
@@ -189,12 +193,10 @@ def _tokens(body: str, orig: list[str]) -> tuple[list[_Token], list[_Token]]:
         if not tok(text):
             return " "
         was = tok(m[3])
-        now = " ".join(k for k in map(tok, text.split()) if k)
-        if was not in known and f" {now} " in f" {' '.join(orig)} ":   # transcribed again, and it says the correction now
-            if " " in now:
-                return text
+        now = " ".join(_keys(text))
+        if was not in known and now in known:   # transcribed again, and it says the correction now; several words: see _blocks
             was = now
-        marks.append(_Token(was, text, True))
+        marks.append(_Token(was or now, text, True))
         return f"\x02{len(marks) - 1}\x02"
 
     def words(s: str, struck: bool = False) -> list[_Token]:
@@ -209,6 +211,29 @@ def _tokens(body: str, orig: list[str]) -> tuple[list[_Token], list[_Token]]:
     kept = words(rest(STAMP_RE.sub("", STRIKE_RE.sub(" ", body))))
     parts = re.split(r"~~(.*?)~~", STAMP_RE.sub("", rest(body)), flags=re.S)
     return kept, [t for k, s in enumerate(parts) for t in words(s, struck=k % 2 == 1)]
+
+
+def _blocks(opcodes, orig: list[str], tokens: list[_Token]):
+    """The opcodes of a transcript that changed since, with a "said" block (every word kept) where the words that replace
+    a several-word correction are the correction itself; the rest of that block is aligned on its own."""
+    for op, a0, a1, b0, b1 in opcodes:
+        if op != "replace":
+            yield op, a0, a1, b0, b1
+            continue
+        a, b, found = a0, b0, []
+        for n in range(b0, b1):
+            want = _keys(tokens[n].text) if tokens[n].marked else []
+            at = [i for i in range(a, a1) if orig[i]]
+            k = next((k for k in range(len(at)) if [orig[i] for i in at[k:k + len(want)]] == want), None) if len(want) > 1 else None
+            if k is not None:
+                end = at[k + len(want) - 1] + 1
+                found += [(a, at[k], b, n), ("said", at[k], end, n, n + 1)]
+                a, b = end, n + 1
+        for block in [*found, (a, a1, b, b1)]:
+            if len(block) == 5:
+                yield block
+            elif block[0] < block[1] or block[2] < block[3]:
+                yield ("insert" if block[0] == block[1] else "delete" if block[2] == block[3] else "replace", *block)
 
 
 def _struck_text(orig: list[str], own: set[str], every: list[_Token], keep: set[int]) -> list[tuple[int, _Token]]:
@@ -256,8 +281,10 @@ def read(text: str, words_by_clip: dict[str, list[Word]]) -> tuple[list[ClipEdit
             continue
         keep, cnotes, pairs = [], [], []
         sm = difflib.SequenceMatcher(None, orig, edited, autojunk=False)
-        for op, a0, a1, b0, b1 in sm.get_opcodes():
-            if op == "equal":
+        for op, a0, a1, b0, b1 in _blocks(sm.get_opcodes(), orig, tokens) if stale else sm.get_opcodes():
+            if op == "said":
+                keep += range(a0, a1)
+            elif op == "equal":
                 keep += range(a0, a1); pairs += zip(range(a0, a1), tokens[b0:b1])
             elif op == "replace" and a1 - a0 == b1 - b0:
                 keep += range(a0, a1); pairs += zip(range(a0, a1), tokens[b0:b1])   # same-length replace = typo fix

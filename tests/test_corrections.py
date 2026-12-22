@@ -92,6 +92,19 @@ def test_a_several_word_correction_keeps_its_word_after_a_new_transcript():
         assert kept == [0, 1, 2, 3] and sel.text == text, said
 
 
+@pytest.mark.parametrize("old, now, fixed, text", [
+    ("eu amo New York mas fui a neuiorque ontem", "eu amo New York mas fui a niuiorque ontem", [8], {8: "New York"}),   # said right elsewhere
+    ("vi neuiorque e depois neuiorque hoje", "vi New York e depois neuiorque hoje", [1, 4], {5: "New York"}),   # only the first right now
+    ("vi neuiorque e depois neuiorque hoje", "vi niuiorque e depois New York hoje", [1, 4], {1: "New York"}),
+])
+def test_a_several_word_correction_of_a_name_said_twice_cuts_nothing(old, now, fixed, text):
+    c, new = {"001": clip("001", old)}, {"001": clip("001", now)}
+    md = written(c, Selection(["001"], set(), none_cut(c), {"001": {i: "New York" for i in fixed}}))
+    sel = editdoc.selection(md, words_of(new))
+    assert sel.cut == {"001": set()} and sel.text == {"001": text}
+    assert not editdoc.read(md, words_of(new))[0][0].notes
+
+
 @pytest.fixture
 def editor(tmp_path):
     c = clips3()
@@ -211,4 +224,4 @@ def test_corrections_of_a_broken_edit_md_do_not_stop_the_order_check(tmp_path, p
 
 def test_the_page_offers_the_correction_visibly():
     html = webui.PAGE.read_text()
-    assert 'id="fixw"' in html and "function setText(cid, i, text)" in html and "respelled" not in html
+    assert 'id="fixw"' in html and "function setText(cid, i, text)" in html and "data-save" in html and "respelled" not in html
