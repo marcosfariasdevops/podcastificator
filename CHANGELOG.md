@@ -13,7 +13,6 @@ formats, commands and files.
 - **Find filler words**: the AI proposes words such as "tipo" or "like" where they only fill time. The fixed list, its count and the score do not change.
 - **Settings → AI → Find retakes after Prepare** (off by default) searches for retakes and production talk at the end of Prepare; the proposals wait in the Assistant.
 - The editor has an **Assistant** tab with every AI feature, its results and a link to its instruction. They were spread over four places, each with its own "AI not set up" note.
-
 - A word's text can be corrected in the editor: **Correct words** above the transcript, or a double click on the word. Its audio, its times and the cuts do not change, Ctrl+Z undoes it, and the AI features read the corrected text. `edit.md` keeps it as `Cuité<!--was quiter-->`.
 - **Settings → AI → Instructions**: what each AI feature is asked can be rewritten, with **Restore default**. A show can have its own under `ai.prompts` in its format.
 

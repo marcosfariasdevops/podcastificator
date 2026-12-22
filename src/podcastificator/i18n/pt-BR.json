@@ -37,6 +37,7 @@
   "editor.as.fitcuts": "Escolhe o que cortar quando o episódio passa do limite.",
   "editor.as.instruction": "Instrução",
   "editor.as.instruction_title": "O que este recurso pede à IA, em Configurações",
+  "editor.as.leave": "As propostas que esperam no Assistente se perdem ao sair desta página. Abrir Configurações?",
   "editor.as.names": "Encontra nomes para o vocabulário que o Whisper usa na grafia.",
   "editor.as.order": "Compara a ordem dos clipes com o que é dito neles.",
   "editor.as.retakes": "Encontra falsos começos e conversa sobre a gravação dentro dos clipes.",
