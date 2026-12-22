@@ -36,6 +36,14 @@ def test_sentences_without_punctuation_end_at_long_pauses_and_are_never_unbounde
     assert max(map(len, got)) <= aiassist.MAX_WORDS and sum(got, []) == list(range(1000))
 
 
+def test_sentences_do_not_end_at_an_abbreviation_nor_leave_a_stray_word():
+    w = words("O Sr. Silva veio. Oi Dra. Ana.")
+    assert aiassist.sentences(w, set(range(7))) == [[0, 1, 2, 3], [4, 5, 6]]
+    n = aiassist.MAX_WORDS + 1
+    late = [Word(i + (1 if i == n - 1 else 0), i + 0.9 + (1 if i == n - 1 else 0), "a", 0) for i in range(n)]   # its longest pause is before the last word
+    assert min(map(len, aiassist.sentences(late, set(range(n))))) >= aiassist.EDGE
+
+
 def test_fit_cuts_does_not_count_the_time_of_struck_words():
     w = words("a b c d.")
     cuts, secs = aiassist.fit_cuts([("001", w, {0, 3})], 5, ask=lambda p: "[1]")

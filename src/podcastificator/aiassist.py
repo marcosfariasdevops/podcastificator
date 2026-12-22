@@ -28,7 +28,10 @@ def answer_json(answer: str):
 
 
 SENTENCE_END = re.compile(r"[.?!…][\"'”’»)\]]*$")
+# words whose full stop does not end a sentence, in Portuguese and English
+ABBREVIATIONS = {"sr", "sra", "srta", "dr", "dra", "prof", "profa", "av", "mr", "mrs", "ms", "st", "vs"}
 PAUSE = 1.5        # s between two words that ends a sentence Whisper left without punctuation
+EDGE = 5           # words a break leaves on each side, so no part is one stray word
 MAX_WORDS = 40     # a longer run without punctuation is broken at its longest pause
 
 
@@ -40,7 +43,8 @@ def sentences(words: list[Word], keep: set[int]) -> list[list[int]]:
     for i, w in enumerate(words):
         if i in keep and editdoc.tok(w.text):
             out[-1].append(i)
-        if SENTENCE_END.search(w.text.strip()) or (i + 1 < len(words) and words[i + 1].start - w.end >= PAUSE):
+        ends = SENTENCE_END.search(w.text.strip()) and editdoc.tok(w.text) not in ABBREVIATIONS
+        if ends or (i + 1 < len(words) and words[i + 1].start - w.end >= PAUSE):
             out.append([])
     return [part for idx in out if idx for part in _broken(words, idx)]
 
@@ -49,7 +53,7 @@ def _broken(words: list[Word], idx: list[int]) -> list[list[int]]:
     """`idx` in parts of at most MAX_WORDS, each break at the longest pause (the most central one on a tie)."""
     if len(idx) <= MAX_WORDS:
         return [idx]
-    k = max(range(1, len(idx)), key=lambda k: (round(words[idx[k]].start - words[idx[k - 1]].end, 2), -abs(k - len(idx) / 2)))
+    k = max(range(EDGE, len(idx) - EDGE + 1), key=lambda k: (round(words[idx[k]].start - words[idx[k - 1]].end, 2), -abs(k - len(idx) / 2)))
     return _broken(words, idx[:k]) + _broken(words, idx[k:])
 
 

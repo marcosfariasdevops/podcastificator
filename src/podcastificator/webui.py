@@ -453,7 +453,7 @@ class Editor:
             self._busy.release()
 
     def fit_cuts(self, sel: Selection, ask=None) -> dict:
-        """Start the local model's picks of whole lines to cut so the edit fits max_duration. Proposals only."""
+        """Start the local model's picks of whole sentences to cut so the edit fits max_duration. Proposals only."""
         self._allowed("fitcuts")
         if not self.max_duration:
             raise i18n.Invalid("err.no_max_duration")
