@@ -249,23 +249,26 @@ def ollama_unavailable() -> str | None:
     return None
 
 
-def _tokens(text: str) -> int:
-    """About how many tokens text takes, on the high side: 3 bytes each (Portuguese measures about 3.4)."""
-    return len(text.encode()) // 3 + 1
+def tokens(text: str) -> int:
+    """About how many tokens text takes, on the high side: one per mark and line break, and one per 3 bytes of a word.
+    Checked against a real tokenizer with Portuguese, English, Russian and Japanese, and rows of short sentences."""
+    return sum(math.ceil(len(x.encode()) / 3) if x.isalnum() else 1 for x in re.findall(r"\w+|[^\w\s]|\n", text))
 
 
 def _num_ctx(prompt: str) -> int:
     """The context to ask Ollama for. Its own default is 4096 tokens without a large GPU, and it drops what does not
     fit without a word. Raises Unavailable when not even the largest size holds the prompt and its answer."""
+    # shortcut: a model with a smaller context of its own is still cut short; read it from /api/show if one is offered
+    need = tokens(prompt) + ANSWER
     for size in CONTEXTS:
-        if _tokens(prompt) + ANSWER <= size:
+        if need <= size:
             return size
     raise Unavailable("llm: the transcript is too long for the local model")
 
 
 def prompt_limit() -> int | None:
-    """Bytes of transcript that fit in one request to the provider in use; None for a cloud one (sent whole)."""
-    return (CONTEXTS[-1] - ANSWER - INSTRUCTIONS) * 3 if aiprovider.provider() == "ollama" else None
+    """Tokens of transcript that fit in one request to the provider in use; None for a cloud one (sent whole)."""
+    return CONTEXTS[-1] - ANSWER - INSTRUCTIONS if aiprovider.provider() == "ollama" else None
 
 
 def _ollama_ask(prompt: str) -> str:

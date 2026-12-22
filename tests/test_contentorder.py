@@ -186,17 +186,17 @@ def test_ollama_gets_a_context_that_holds_the_prompt_and_its_answer(monkeypatch)
     monkeypatch.setattr(contentorder.urllib.request, "urlopen", urlopen)
     monkeypatch.setattr(contentorder, "OLLAMA", "http://127.0.0.1:1")
     limit = contentorder.prompt_limit()
-    for prompt in ("hi", "a" * 12_000, "a" * limit, "ã" * (limit // 2)):
+    for prompt in ("hi", "ab " * 4_000, "ab " * limit, "1. (1s) Sim.\n" * (limit // 9)):
         contentorder.default_ask(prompt)
     assert sent == [4096, 8192, 16384, 16384]
     with pytest.raises(contentorder.Unavailable, match="too long for the local model"):
-        contentorder.default_ask("a" * 50_000)
+        contentorder.default_ask("ab " * 16_000)
     assert len(sent) == 4   # refused before asking, not cut short by Ollama
 
 
 def test_an_episode_too_long_for_the_order_check_says_so():
     from podcastificator import aiprovider
-    p = propose(ITEMS, {"001"}, ask=lambda prompt: contentorder._num_ctx(prompt + "a" * 50_000))
+    p = propose(ITEMS, {"001"}, ask=lambda prompt: contentorder._num_ctx(prompt + "ab " * 16_000))
     assert "llm" not in p.orders
     assert aiprovider.reason_text(p.unavailable["llm"], "pt-BR") == "llm: a transcrição é longa demais para o modelo local"
     aiprovider.save("anthropic")

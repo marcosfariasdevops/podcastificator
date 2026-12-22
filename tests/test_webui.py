@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from podcastificator import aiprovider, editdoc, settings, webui
+from podcastificator import aiprovider, contentorder, editdoc, i18n, settings, webui
 from podcastificator.cutlist import Source, plan
 from podcastificator.editdoc import Selection
 from podcastificator.episode import Episode
@@ -561,6 +561,23 @@ def test_order_check_keeps_the_stored_order_while_the_new_model_is_not_available
     store = ep.prepared(ed.transcriber)
     assert ep.check_order([store.get(c, build=False) for c in ep.clips()[0]]) == []   # conftest: no local model
     assert ep.auto_order.orders["llm"] == ids[::-1]
+
+
+def test_a_transcript_over_the_limit_is_asked_in_parts_or_refused_with_a_reason(tmp_path, prepared_guest, monkeypatch):
+    ep, ed = split_editor(tmp_path, prepared_guest)
+    sel = ed._selection(ed._text())
+    monkeypatch.setattr(contentorder, "prompt_limit", lambda: 12)
+    ed.max_duration = 1
+    j = finish(ed, ed.fit_cuts(sel, ask=lambda p: "[]"))
+    assert j["error"] is None and any(x.startswith("part 2 of") for x in j["log"])
+    j = finish(ed, ed.episode_text(sel, ask=lambda p: '{"title": "T", "description": "d", "topics": []}'))
+    assert any(x.startswith("part 2 of") for x in j["log"])
+
+    def too_long(p):
+        raise contentorder.Unavailable("llm: the transcript is too long for the local model")
+    j = finish(ed, ed.check_order(ask=too_long))
+    note, = i18n.localize(j["result"], "pt-BR")["notes"]
+    assert note == "ordem dos clipes não verificada pela IA: llm: a transcrição é longa demais para o modelo local"
 
 
 def test_retakes_job_proposes_without_writing_and_needs_the_local_ai(tmp_path, prepared_guest):

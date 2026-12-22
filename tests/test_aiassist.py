@@ -4,7 +4,7 @@ import pytest
 
 from podcastificator import aiassist
 from podcastificator.aiassist import Cut
-from podcastificator.contentorder import Unavailable
+from podcastificator.contentorder import Unavailable, tokens
 from podcastificator.transcribe import Word
 from test_editing import words
 
@@ -113,8 +113,8 @@ def test_fit_cuts_asks_a_long_episode_in_parts_that_share_the_overage():
         prompts.append(p)
         numbers = [int(row.split(".")[0]) for row in p.split("\n\n", 1)[1].splitlines()]
         return str([999, 1, *numbers])   # 1 is of the first part only
-    cuts, secs = aiassist.fit_cuts([("001", w, set(range(80)))], 9, ask, limit=200)
-    assert len(prompts) > 2 and all(len(p.split("\n\n", 1)[1].encode()) <= 200 for p in prompts)
+    cuts, secs = aiassist.fit_cuts([("001", w, set(range(80)))], 9, ask, limit=60)
+    assert len(prompts) > 2 and all(tokens(p.split("\n\n", 1)[1]) <= 60 for p in prompts)
     assert 9 <= secs < 11 and len({c.words for c in cuts}) == len(cuts)
     assert max(c.words[0] for c in cuts) > 40   # not all from the start
     prompts.clear()
@@ -129,7 +129,22 @@ def test_fit_cuts_later_parts_make_up_for_one_that_gives_nothing():
         n.append(0)
         rows = p.split("\n\n", 1)[1].splitlines()
         return "[]" if len(n) == 1 else str([int(r.split(".")[0]) for r in rows])
-    assert aiassist.fit_cuts([("001", w, set(range(80)))], 9, ask, limit=200)[1] >= 9
+    assert aiassist.fit_cuts([("001", w, set(range(80)))], 9, ask, limit=60)[1] >= 9
+
+
+def test_fit_cuts_one_bad_part_does_not_lose_the_others_and_empty_parts_are_skipped():
+    w, n = words("a b. " * 40), []
+
+    def ask(p):
+        n.append(0)
+        rows = p.split("\n\n", 1)[1].splitlines()
+        return "sorry" if len(n) == 2 else str([int(r.split(".")[0]) for r in rows])
+    cuts, secs = aiassist.fit_cuts([("001", w, set(range(80)))], 9, ask, limit=60)
+    assert secs >= 9 and len(n) > 2
+    with pytest.raises(Unavailable):   # no part answered
+        aiassist.fit_cuts([("001", w, set(range(80)))], 9, lambda p: "sorry", limit=60)
+    flat = [Word(i * 0.5, i * 0.5 + (0.4 if i < 20 else 0), "a.", 0) for i in range(80)]   # the last parts last 0 s
+    assert aiassist.fit_cuts([("001", flat, set(range(80)))], 9, lambda p: "[]", limit=60) == ([], 0)
 
 
 def test_episode_text_sums_up_a_long_transcript_in_parts_first():
@@ -139,9 +154,12 @@ def test_episode_text_sums_up_a_long_transcript_in_parts_first():
         prompts.append(p)
         return '{"title": "T", "description": "short", "topics": ["x"]}'
     text = "Host: " + "olá mundo " * 100 + "\nGuest: fim"
-    assert aiassist.episode_text("E", text, ask, limit=300) == "# T\n\nshort\n\n- x\n"
+    seen = []
+    assert aiassist.episode_text("E", text, ask, limit=100, on_part=lambda *a: seen.append(a)) == "# T\n\nshort\n\n- x\n"
     bodies = [p.split("\n\n", 1)[1] for p in prompts]
-    assert "".join(bodies[:-1]) == text and all(len(b.encode()) <= 300 for b in bodies)
+    said = " ".join(b.replace("Host: ", " ") for b in bodies[:-1]).split()
+    assert said == text.replace("Host: ", "").split() and all(tokens(b) <= 100 for b in bodies)
+    assert all(b.startswith("Host: ") for b in bodies[:-2]) and seen == [(n, len(bodies) - 1) for n in range(1, len(bodies))]
     assert "part 1 of" in prompts[0] and "a summary, part by part," in prompts[-1] and "short x" in bodies[-1]
     with pytest.raises(Unavailable):   # summaries that do not get shorter must not loop for ever
-        aiassist.episode_text("E", text, lambda p: json.dumps({"title": "T", "description": "d" * 999, "topics": []}), limit=300)
+        aiassist.episode_text("E", text, lambda p: json.dumps({"title": "T", "description": "d" * 999, "topics": []}), limit=100)

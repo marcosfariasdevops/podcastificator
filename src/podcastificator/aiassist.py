@@ -12,7 +12,7 @@ import re
 from dataclasses import dataclass
 
 from . import editdoc
-from .contentorder import Unavailable
+from .contentorder import Unavailable, tokens
 from .transcribe import Word
 
 
@@ -118,23 +118,36 @@ def _parts(items: list, limit: int | None, size) -> list[list]:
     return out
 
 
-def fit_cuts(clips: list[tuple[str, list[Word], set[int]]], over: float, ask, limit: int | None = None
-             ) -> tuple[list[Cut], float]:
+def fit_cuts(clips: list[tuple[str, list[Word], set[int]]], over: float, ask, limit: int | None = None,
+             on_part=lambda n, total: None) -> tuple[list[Cut], float]:
     """Whole sentences to cut, least essential first, until their seconds reach `over`: (cuts, seconds taken). An
-    episode over `limit` bytes is asked for in parts, each to give up its share of the seconds."""
+    episode over `limit` tokens is asked for in parts, each to give up its share of the seconds; one with no usable
+    answer leaves its share to the next ones. on_part(n, total) is called before each part."""
     flat = [(cid, idx, _seconds(words, idx), " ".join(words[i].text.strip() for i in idx))
             for cid, words, keep in clips for idx in sentences(words, keep)]
     rows = [(n, secs, f"{n}. ({secs:.0f}s) {t}\n") for n, (_, _, secs, t) in enumerate(flat, 1)]
     left = sum(r[1] for r in rows) or 1.0
-    out, taken = [], 0.0
-    for part in _parts(rows, limit, lambda r: len(r[2].encode())):
+    out, taken, answered, failed = [], 0.0, False, None
+    parts = _parts(rows, limit, lambda r: tokens(r[2]))
+    for k, part in enumerate(parts, 1):
+        length = sum(r[1] for r in part)
         if taken >= over:
             break
-        length = sum(r[1] for r in part)
-        cuts, secs = _fit_part(flat, {r[0] for r in part}, "".join(r[2] for r in part), (over - taken) * length / left, ask)
-        out += cuts
-        taken += secs
-        left -= length   # what one part does not give up, the next ones share
+        if length <= 0:   # nothing to gain
+            continue
+        if len(parts) > 1:
+            on_part(k, len(parts))
+        try:
+            cuts, secs = _fit_part(flat, {r[0] for r in part}, "".join(r[2] for r in part),
+                                   (over - taken) * min(1.0, length / left), ask)
+            answered = True
+            out += cuts
+            taken += secs
+        except Unavailable as e:
+            failed = e
+        left = max(left - length, 1e-9)   # what one part does not give up, the next ones share
+    if failed and not answered:
+        raise failed
     return out, taken
 
 
@@ -169,20 +182,32 @@ def kept_text(clips: list[tuple[str, list[Word], set[int]]]) -> str:
 
 
 def _text_parts(text: str, limit: int) -> list[str]:
-    """`text` in parts of at most `limit` bytes, cut between lines (clips), or between words in a longer line."""
-    rows = [r for line in text.splitlines(keepends=True)
-            for r in ([line] if len(line.encode()) <= limit else re.findall(r"\S+\s*", line))]
-    return ["".join(p) for p in _parts(rows, limit, lambda r: len(r.encode()))]
+    """`text` in parts of at most `limit` tokens, cut between lines (clips), or between words in a longer line, whose
+    speaker is then repeated in each part."""
+    rows = []
+    for line in text.splitlines():
+        if tokens(line) < limit:
+            rows.append(line + "\n")
+            continue
+        speaker, sep, said = line.partition(": ")
+        if not sep or tokens(speaker) * 2 > limit:   # no speaker: a summary
+            speaker, sep, said = "", "", line
+        room = limit - tokens(speaker + sep) - 1
+        rows += [speaker + sep + "".join(p).strip() + "\n" for p in _parts(re.findall(r"\S+\s*", said), room, tokens)]
+    return ["".join(p) for p in _parts(rows, limit, tokens)]
 
 
-def episode_text(title: str, text: str, ask, limit: int | None = None) -> str:
-    """The title, description and topics as Markdown. A text over `limit` bytes is summed up in parts first, and the
-    episode text is written from those."""
+def episode_text(title: str, text: str, ask, limit: int | None = None, on_part=lambda n, total: None) -> str:
+    """The title, description and topics as Markdown. A text over `limit` tokens is summed up in parts first, and the
+    episode text is written from those. on_part(n, total) is called before each part."""
     what = "the edited transcript"
-    while limit is not None and len(text.encode()) > limit:
-        parts = _text_parts(text, limit)
-        shorter = "\n".join(f"{d} {'; '.join(topics)}" for _, d, topics in
-                            (_ask_text(title, f"part {n} of {len(parts)} of {what}", p, ask) for n, p in enumerate(parts, 1)))
+    while limit is not None and tokens(text) > limit:
+        parts, rows = _text_parts(text, limit), []
+        for n, part in enumerate(parts, 1):
+            on_part(n, len(parts))
+            _, d, topics = _ask_text(title, f"part {n} of {len(parts)} of {what}", part, ask)
+            rows.append(f"{d} {'; '.join(topics)}")
+        shorter = "\n".join(rows)
         if len(shorter) >= len(text):
             raise Unavailable("llm: answer was not the episode text asked for")
         text, what = shorter, "a summary, part by part,"
