@@ -69,15 +69,20 @@ larger context takes more memory. A cloud provider gets everything in one reques
 usable answer from **Suggest cuts to fit** is named in a note with the reason, and the others still count; when the server
 is gone or takes too long, the remaining parts (or clips) are not asked.
 
-**Find retakes** (Edit step) asks the AI for false starts and production talk inside clips, shown underlined
+The **Assistant** tab, beside **Steps** and **Issues**, holds every AI feature that is on: what it does, its button, its
+results and a link to its instruction in Settings. With no AI set up it says so once, with the link to set it up. The
+number on the tab counts the proposals waiting for you. Over the limit, the Edit step links to it. In the page of
+`podcastificator edit`, which has no Settings, the instruction links are left out.
+
+**Find retakes** asks the AI for false starts and production talk inside clips, shown underlined
 and listed with **Cut** / **Cut all**; nothing is cut until you accept, and the button is greyed with the reason when
 the AI is not set up.
 
-**Suggest names** (Prepare step) lists proper names the local model finds in the transcripts with checkboxes; checked
+**Suggest names** lists proper names the local model finds in the transcripts with checkboxes; checked
 ones are appended to `vocabulary` in episode.yaml, and Whisper uses them from the next **Prepare…**, which is not
 started for you.
 
-**Generate episode text** (Steps tab) asks the local model for a title, a short description and topic bullets from the
+**Generate episode text** asks the local model for a title, a short description and topic bullets from the
 text you kept, writes them to `out/<name>-notes.md` and shows them in an editable box with **Copy**; generating again
 keeps the previous file as `.bak`.
 
@@ -85,10 +90,17 @@ The same `edit.md`, as a page: click a word or drag across words to cut them (cl
 on hover, **Drop clip** per clip, drag ⠿ to reorder, and **Listen as edited** or click a timestamp to hear a clip
 with its cuts skipped. The header shows the episode length against the format's max as you go. **Save** (Ctrl+S)
 writes `edit.md` with cuts as `~~text~~` and the old file kept as `edit.md.bak`; Ctrl+Z undoes. Saving refuses if
-`edit.md` changed on disk since the page loaded. Words you corrected by hand in `edit.md` are flagged on load,
-because saving from the page writes the transcript's spelling back. **Renders** opens a drawer listing every file
+`edit.md` changed on disk since the page loaded. **Renders** opens a drawer listing every file
 in `out/`, newest first, to play in the page, each with the cut list it was made from. **Load these cuts** brings
 a render's cuts back into the page as unsaved changes (Ctrl+Z undoes); Save writes them to `edit.md`.
+
+To correct a misheard word, double-click it, or turn on **✎ Correct words** above the transcript, where a click corrects
+instead of cutting (Esc turns it off). Enter applies the text, Esc leaves it; empty text, or **Use the transcript's**,
+goes back to the original. It can be several words, needs a letter or digit, and cannot hold `~ { } < >`. A corrected
+word has a dotted line under it and shows the transcript's on hover. Only the text changes: the audio, the times and the
+cuts stay. The AI features read the corrected text, saved or not; the checks of a render count fillers in the
+transcript as it was. Words corrected by hand in `edit.md` show up the same way, and Save keeps them (see
+[Making an episode](episodes.md)). **Load these cuts** keeps your corrections and adds the render's for other words.
 
 The page runs the other steps too, one at a time, with progress and results in a strip under the length:
 **Render** (in the header and the Renders drawer) writes the saved `edit.md` as the next version in `out/` and

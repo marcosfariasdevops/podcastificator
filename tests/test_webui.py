@@ -48,12 +48,6 @@ def test_written_selection_plays_what_was_picked_without_notes():
     assert editdoc.selection(md, words_of(c)) == sel
 
 
-def test_hand_corrections_are_flagged():
-    c = clips3()
-    edits, _ = editdoc.read(doc(c).replace("cinco", "Cinko"), words_of(c))
-    assert [e.clip_id for e in edits if e.respelled] == ["003"]
-
-
 @pytest.fixture
 def editor(tmp_path):
     c = clips3()
@@ -217,7 +211,7 @@ def test_a_renders_cut_list_loads_back_as_a_selection(editor, tmp_path):
     editor.out_dir = out
     got = editor.cuts_of("ep-v1.mp3")
     assert (got["order"], got["dropped"], got["cut"]["001"]) == (old.order, ["003"], [0, 1])
-    assert got["notes"] == [] and got["respelled"] == []
+    assert got["notes"] == [] and got["text"] == {}
     assert editor.edit_md.read_text() == doc(c)                                 # loading never writes
     for bad in ("ep-v2.mp3", "ep-v1.edit.md", "../edit.md"):
         with pytest.raises(LookupError):
@@ -624,7 +618,7 @@ def test_fit_cuts_job_proposes_without_writing(tmp_path, prepared_guest):
     assert j["error"] is None and len(r["proposals"]) == 1 and r["over"] > 0
     assert ep.edit_md.read_bytes() == before
     page = webui.PAGE.read_text()
-    assert "data-ai-fit" in page and "function fitCuts" in page
+    assert "data-ai-fit" in page and "editor.ai.fit.fits" in page
 
 
 def test_episode_text_job_writes_notes_and_keeps_a_bak(tmp_path, prepared_guest):

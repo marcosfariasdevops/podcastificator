@@ -142,8 +142,9 @@ class Episode:
                              self.allow_stale)
 
     def prepare(self, log=print, rebuild: bool = False, reset_edit: bool = False,
-                transcriber: Transcriber | None = None, ask=None) -> list[str]:
-        """Bring every prepared clip up to date, check them, then write edit.md if missing (or when reset_edit)."""
+                transcriber: Transcriber | None = None, ask=None, text: dict[str, dict[int, str]] | None = None) -> list[str]:
+        """Bring every prepared clip up to date, check them, then write edit.md if missing (or when reset_edit).
+        text: the corrected words for the order check (default: the saved edit.md's)."""
         clips, warnings = self.clips()
         unknown = [c.src.name for c in clips if c.speaker == autoorder.UNKNOWN]
         if unknown:
@@ -153,7 +154,7 @@ class Episode:
         warnings += [n for p in ready for n in p.raw_notes] + check.clip_notes(ready, self.fmt.check)
         warnings += check.order_notes(clips)
         if not (self.auto_order and self.auto_order.uncertain):   # uncertain orders are content-ordered below
-            warnings += self.check_order(ready, ask)
+            warnings += self.check_order(ready, ask, {} if reset_edit else text)
         if self.edit_md.exists() and not reset_edit:
             warnings.append(i18n.Note("warn.edit_exists", doc="edit.md"))
         else:
@@ -196,17 +197,26 @@ class Episode:
             self.edit_md.write_text(editdoc.write(self.title, rows, provenance=provenance, note=note))
         return warnings
 
+    def corrections(self, words: dict[str, list]) -> dict[str, dict[int, str]]:
+        """The words corrected in the saved edit.md (Selection.text); none when it is missing or names a clip that is gone."""
+        try:
+            return editdoc.selection(self.edit_md.read_text(), words).text if self.edit_md.exists() else {}
+        except ValueError:
+            return {}
+
     def instruction(self, feature: str) -> str:
         """What the AI is asked for `feature` in this show: the format's own instruction, else the one in Settings."""
         return self.fmt.prompts.get(feature) or settings.ai_prompt(feature)
 
-    def check_order(self, ready: list, ask=None) -> list[str]:
+    def check_order(self, ready: list, ask=None, text: dict[str, dict[int, str]] | None = None) -> list[str]:
         """Ask the local model to order the numbered clips; warn when it disagrees with the numbering. Its answer
         is kept in auto_order (offered under Sorting) and asked again only when the prompt (so a clip, a transcript or
-        the instruction), the provider, its base URL or the model changes."""
+        the instruction), the provider, its base URL or the model changes. text: the corrected words (default: the saved edit.md's)."""
         if not settings.ai_enabled("order"):   # switched off in Settings: skipped, no note
             return []
-        items = [contentorder.Item(p.clip.id, p.clip.speaker, " ".join(w.text.strip() for w in p.words)) for p in ready]
+        text = self.corrections({p.clip.id: p.words for p in ready}) if text is None else text
+        items = [contentorder.Item(p.clip.id, p.clip.speaker, " ".join(
+            w.text.strip() for w in editdoc.corrected(p.words, text.get(p.clip.id)))) for p in ready]
         ids = [i.clip_id for i in items]
         provider = aiprovider.provider()
         asked = (provider, aiprovider.base_url() if provider == "openai" else None, contentorder.model_label(),

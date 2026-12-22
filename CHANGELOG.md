@@ -8,6 +8,9 @@ formats, commands and files.
 
 ### Added
 
+- The editor has an **Assistant** tab with every AI feature, its results and a link to its instruction. They were spread over four places, each with its own "AI not set up" note.
+
+- A word's text can be corrected in the editor: **Correct words** above the transcript, or a double click on the word. Its audio, its times and the cuts do not change, Ctrl+Z undoes it, and the AI features read the corrected text. `edit.md` keeps it as `Cuité<!--was quiter-->`.
 - **Settings → AI → Instructions**: what each AI feature is asked can be rewritten, with **Restore default**. A show can have its own under `ai.prompts` in its format.
 
 ### Changed
@@ -17,6 +20,7 @@ formats, commands and files.
 
 ### Fixed
 
+- Saving from the page keeps the words corrected by hand in `edit.md`; it wrote the transcript's spelling back.
 - The AI order check asks again after the provider or the model changes; it kept returning the previous model's order.
 - Host and guest files recorded in separate sessions were placed as every question, then every answer (or the reverse), and the order was called certain. The speakers are now interleaved, each in recording order, then matched by content in `prepare`, with a warning to check the order.
 - **Find retakes** and **Suggest cuts to fit** propose whole sentences. They took each Whisper segment for a sentence, and an accepted cut could leave half of one.
