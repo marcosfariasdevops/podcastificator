@@ -170,7 +170,7 @@ CHECKS = {"episodes": _folder, "local_ai": _answer, "appearance": _appearance, "
 
 def ai_enabled(feature: str | None = None) -> bool:
     """False when the AI is off as a whole or, with a feature of AI_FEATURES, when that one is. The switches are about
-    the feature, so they hold for every provider (Ollama, Claude, OpenAI)."""
+    the feature, so they hold for every provider (Ollama, Claude, OpenAI, OpenCode)."""
     data = load()
     return data["ai_on"] is not False and (feature is None or (data["ai_features"] or {}).get(feature) is not False)
 

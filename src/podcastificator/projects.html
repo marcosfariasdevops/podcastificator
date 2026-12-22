@@ -304,6 +304,9 @@ function prefs(sec, body) {
   return `<div class="prefs"><nav class="prefs-nav" aria-label="${esc(t("settings.sections"))}">${nav}</nav><div class="prefs-page"><h2>${esc(t("settings.section." + sec))}</h2>${body}</div></div>`;
 }
 
+// OpenCode's models are picked from what the account has enabled; a saved one that is no longer listed stays visible.
+const modelOptions = (models, cur) => (cur ? "" : `<option value="">${esc(t("settings.provider.pick_model"))}</option>`)
+  + [...(cur && !models.includes(cur) ? [cur] : []), ...models].map(m => `<option value="${esc(m)}"${m === cur ? " selected" : ""}>${esc(m)}</option>`).join("");
 // AI provider: which model the AI features ask. The keys never come back from the server, only whether one is saved.
 function providerForm(a) {
   const c = a.cloud[a.provider], cloud = !!c;
@@ -313,7 +316,8 @@ function providerForm(a) {
   if (cloud) {
     rows += prow(esc(t("settings.provider.api_key")), keyHint, `<input id="ai-key" type="password" autocomplete="off" placeholder="${c.saved || c.env ? "••••••••" : ""}">`, "ai-key");
     rows += prow(esc(t("settings.provider.model")), `<span id="ai-mh"><button class="quiet" id="ai-list" type="button">${esc(t("settings.provider.list_models"))}</button></span>`,
-      `<input id="ai-m" list="ai-models" value="${esc(c.model)}"><datalist id="ai-models"></datalist>`, "ai-m");
+      a.provider === "opencode" ? `<select id="ai-m">${modelOptions([], c.model)}</select>`
+        : `<input id="ai-m" list="ai-models" value="${esc(c.model)}"><datalist id="ai-models"></datalist>`, "ai-m");
     if (a.provider === "openai") rows += expander(esc(t("settings.provider.base_url")),
       `<input id="ai-url" aria-label="${esc(t("settings.provider.base_url"))}" value="${esc(a.baseUrl)}" placeholder="https://api.openai.com/v1"><p class="hint">${esc(t("settings.provider.base_url_hint"))}</p>`);
   }
@@ -326,14 +330,21 @@ function providerForm(a) {
 function wireProvider(a) {
   const $ = id => document.getElementById(id);
   $("ai-p").onchange = e => { a.provider = e.target.value; settings(); saveProvider(a, { provider: a.provider }); };
-  if ($("ai-list")) $("ai-list").onclick = async () => {
+  const list = async save => {
+    const field = $("ai-m");
     try {
-      await saveProvider(a, providerBody(a), true);
+      if (save) await saveProvider(a, providerBody(a), true);
       const r = await api(`/api/ai-provider/models?provider=${enc(a.provider)}`);
-      $("ai-models").innerHTML = r.models.map(m => `<option value="${esc(m)}">`).join("");
-      $("ai-mh").textContent = tn("settings.provider.models_found", r.models.length);
-    } catch (e) { $("ai-err").textContent = e.message; }
+      if (!field.isConnected) return;   // the page was drawn again while the list was loading
+      $("ai-err").textContent = "";
+      if (field.tagName === "SELECT") field.innerHTML = modelOptions(r.models, field.value);
+      else $("ai-models").innerHTML = r.models.map(m => `<option value="${esc(m)}">`).join("");
+      $("ai-mh").textContent = r.models.length ? tn("settings.provider.models_found", r.models.length) : t("settings.provider.models_none");
+    } catch (e) { if (field.isConnected) $("ai-err").textContent = e.message; }
   };
+  if ($("ai-list")) $("ai-list").onclick = () => list(true);
+  const c = a.cloud[a.provider];
+  if (a.provider === "opencode" && (c.env || c.saved)) list(false);
   if ($("ai-save")) $("ai-save").onclick = () => saveProvider(a, providerBody(a));
 }
 function providerBody(a) {

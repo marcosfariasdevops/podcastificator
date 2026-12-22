@@ -57,7 +57,7 @@ Cada versão gerada fica ao lado dos cortes de que saiu, então voltar a um cort
 | **Nota** | Cada versão recebe uma nota de 0 a 100 para áudio e edição, para comparar versões do mesmo programa. |
 | **Caber no tempo** | A correção automática leva as bordas dos cortes para momentos de silêncio; acelerar para caber toca os clipes mais lentos mais rápido, no mesmo tom, até o episódio caber. |
 | **Formatos de programa** | Tudo o que muda de um programa para outro (vozes, cadeias, frases de corte, duração, loudness, vinheta de abertura e de encerramento) fica num arquivo YAML por programa. |
-| **IA opcional** | Conferir a ordem, achar regravações, cortes para caber, nomes próprios e texto do episódio, com um modelo local do [Ollama](https://ollama.com/) ou com a API do Claude ou da OpenAI. |
+| **IA opcional** | Conferir a ordem, achar regravações, cortes para caber, nomes próprios e texto do episódio, com um modelo local do [Ollama](https://ollama.com/) ou com a API do Claude, da OpenAI ou do OpenCode. |
 | **Janela nativa** | GTK 4 e libadwaita, tema claro e escuro, notificação quando um trabalho longo termina, em inglês e português do Brasil. |
 
 ## Instalação
@@ -94,7 +94,7 @@ podcastificator render ~/Música/Podcastificator/meu-programa     # out/meu-prog
 
 A IA é opcional e cada recurso pode ser desligado. Na primeira execução o Podcastificator pergunta se você quer usá-la; se sim, instala o [Ollama](https://ollama.com/) na pasta de dados do próprio app, inicia e baixa o `llama3.2:3b`, e nada sai do seu computador. **Configurações → IA → IA local** refaz essa instalação ou aponta para o Ollama do sistema, outra URL ou outro modelo.
 
-Para usar um modelo na nuvem, escolha **Claude (Anthropic API)** ou **OpenAI API** em **Configurações → IA → Provedor de IA** e adicione uma chave de API. Com um provedor na nuvem, as transcrições que os recursos de IA leem são enviadas a ele. O Claude usa `claude-opus-5-5` por padrão; um servidor compatível com a OpenAI funciona pela **URL base**. As chaves ficam no `ai.yaml`, que só você pode ler; `ANTHROPIC_API_KEY` ou `OPENAI_API_KEY` no ambiente vale mais que uma chave salva, e `PODCASTIFICATOR_AI` (`ollama`, `anthropic`, `openai`) mais que o provedor salvo.
+Para usar um modelo na nuvem, escolha **Claude (Anthropic API)**, **OpenAI API** ou **OpenCode API** em **Configurações → IA → Provedor de IA** e adicione uma chave de API. Com um provedor na nuvem, as transcrições que os recursos de IA leem são enviadas a ele. O Claude usa `claude-opus-5-5` por padrão; um servidor compatível com a OpenAI funciona pela **URL base**; o OpenCode lista os modelos de chat pagos ativados na sua conta (não o OpenCode Go, que é para agentes de programação, nem os gratuitos, que só respondem dentro do OpenCode). As chaves ficam no `ai.yaml`, que só você pode ler; `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` ou `OPENCODE_API_KEY` no ambiente vale mais que uma chave salva, e `PODCASTIFICATOR_AI` (`ollama`, `anthropic`, `openai`, `opencode`) mais que o provedor salvo.
 
 ## Onde fica cada coisa
 

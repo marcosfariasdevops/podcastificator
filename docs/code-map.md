@@ -22,7 +22,7 @@ flowchart TD
     prepared --> transcribe["transcribe.py<br/>faster-whisper"]
     prepared --> audio["audio.py<br/>every ffmpeg call"]
     render --> audio
-    contentorder --> aiprovider["aiprovider.py<br/>Ollama, Claude, OpenAI"]
+    contentorder --> aiprovider["aiprovider.py<br/>Ollama, Claude, OpenAI, OpenCode"]
     aiassist --> contentorder
 ```
 
@@ -34,7 +34,7 @@ flowchart TD
 | `clips.py` | find raw files, parse `NNN[.n]_Speaker`, order, flag gaps and identical copies |
 | `autoorder.py` | order and name raw files with no number: clues, speaker_rules, alternation; the auto_order record |
 | `contentorder.py` | propose a play order from transcripts: heuristic, optional AI model; `default_ask` asks the chosen provider |
-| `aiprovider.py` | the AI provider (Ollama, Anthropic, OpenAI): `ai.yaml` settings, keys, cloud asks |
+| `aiprovider.py` | the AI provider (Ollama, Anthropic, OpenAI, OpenCode): `ai.yaml` settings, keys, cloud asks |
 | `localai.py` | the local AI setup: the first-run question, the app's own Ollama (download, `ollama serve`, pulls, removals) |
 | `aiassist.py` | the local model's suggestions on an edit: retakes to cut, cuts to fit max_duration, episode text, vocabulary names (more in later features) |
 | `audio.py` | all ffmpeg calls: enhance chain, decode, loudness measurement, two-pass master |
