@@ -12,6 +12,6 @@ Closes #
 
 ## Review
 
-<!-- The review:<tier> label is added for you from the paths the pull request touches: skip needs no review and merges once CI is green; light, standard and deep wait for a review at that tier. See docs/testing.md. -->
+<!-- pr.sh, or a maintainer when it was not used, adds the review:<tier> label from the paths the pull request touches: skip needs no review and merges once CI is green; light, standard and deep wait for a review at that tier. See docs/testing.md. -->
 
 - [ ] I read the tier label and know what review this pull request waits for
