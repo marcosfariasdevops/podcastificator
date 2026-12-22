@@ -588,30 +588,36 @@ function wireAiFeatures(g) {
 }
 
 // The instruction of each AI feature, which the user can change; the answer format is shown but fixed (prompts.py).
+const drafts = {};   // {feature: text} typed and not saved: a redraw keeps it
+let shownPrompt = "";   // the address whose instruction was scrolled to, so a redraw does not scroll again
 function promptsForm(g) {
-  const open = location.hash.split("/")[2];   // the episode page links to one: #settings/ai/<feature>
+  const open = location.hash.split("/")[2];   // #settings/ai/<feature> opens the one of that feature
   return group(esc(t("settings.prompts.title")), Object.entries(g.aiPrompts).map(([k, p]) => expander(
     `<span id="prompt-${esc(k)}">${esc(g.aiFeatures[k])}</span> <small class="mute" data-changed="${esc(k)}" ${p.text === p.default ? "hidden" : ""}>${esc(t("settings.prompts.changed"))}</small>`,
-    `<textarea rows="6" data-prompt="${esc(k)}" aria-labelledby="prompt-${esc(k)}">${esc(p.text)}</textarea>
+    `<textarea rows="6" data-prompt="${esc(k)}" aria-labelledby="prompt-${esc(k)}">${esc(drafts[k] ?? p.text)}</textarea>
      <p class="mute">${esc(t("settings.prompts.fixed"))}</p><p class="mute"><code>${esc(p.answer)}</code></p>
      <p><button type="button" data-prompt-save="${esc(k)}">${esc(t("settings.prompts.save"))}</button>
        <button type="button" class="quiet" data-prompt-reset="${esc(k)}">${esc(t("settings.prompts.restore"))}</button>
-       <span class="mute" role="status" data-prompt-msg="${esc(k)}"></span></p>`, k === open)).join(""), { desc: esc(t("settings.prompts.hint")) });
+       <span class="mute" role="status" data-prompt-msg="${esc(k)}"></span></p>`, k === open || k in drafts)).join(""), { desc: esc(t("settings.prompts.hint")) });
 }
 function wirePrompts(g) {
   const at = (attr, k) => document.querySelector(`[data-${attr}="${k}"]`);
   const put = async (k, text) => {   // the others are sent as saved, so what is typed in them stays unsaved
     const msg = at("prompt-msg", k);
     try {
-      const all = { ...(g.saved.ai_prompts || {}), [k]: text };
+      const all = Object.fromEntries(Object.entries(g.aiPrompts).filter(([, p]) => p.text !== p.default).map(([n, p]) => [n, p.text]));
+      all[k] = text;
       const got = await api("/api/settings", { method: "PUT", body: JSON.stringify({ ai_prompts: all }) });
-      g.saved = got.saved; at("prompt", k).value = got.aiPrompts[k].text;
+      g.aiPrompts = got.aiPrompts; delete drafts[k]; at("prompt", k).value = got.aiPrompts[k].text;
       at("changed", k).hidden = got.aiPrompts[k].text === got.aiPrompts[k].default;
       msg.className = "mute"; msg.textContent = t("settings.prompts.saved");
     } catch (e) { msg.className = "err"; msg.textContent = e.message; }
   };
+  document.querySelectorAll("[data-prompt]").forEach(a => a.oninput = () => { drafts[a.dataset.prompt] = a.value; });
   document.querySelectorAll("[data-prompt-save]").forEach(b => b.onclick = () => put(b.dataset.promptSave, at("prompt", b.dataset.promptSave).value));
   document.querySelectorAll("[data-prompt-reset]").forEach(b => b.onclick = () => put(b.dataset.promptReset, null));
+  if (shownPrompt === location.hash) return;
+  shownPrompt = location.hash;
   at("prompt", location.hash.split("/")[2])?.closest("details").scrollIntoView({ block: "center" });
 }
 
@@ -740,7 +746,7 @@ document.addEventListener("submit", async e => {
     setProject(p); document.getElementById("dlg").close(); location.hash = enc(p.name);
   } catch (err) { document.getElementById("create-err").textContent = err.message; }
 });
-addEventListener("hashchange", () => { warnings = []; error = ""; render(); const p = P(); if (p?.busy) poll(p.name); });
+addEventListener("hashchange", () => { shownPrompt = ""; warnings = []; error = ""; render(); const p = P(); if (p?.busy) poll(p.name); });
 load().catch(e => document.getElementById("main").innerHTML = `<p class="err">${esc(e.message)}</p>`);
 </script>
 </body>

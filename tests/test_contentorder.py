@@ -205,6 +205,7 @@ def test_an_episode_too_long_for_the_order_check_says_so():
 
 def test_tokens_are_counted_on_the_high_side_for_numbers_and_underscores():
     assert contentorder.tokens("1234") == 4 and contentorder.tokens("a_b") == 3 and contentorder.tokens("snake_case_name") > 4
+    assert contentorder.tokens("abcdefghijklmnop²") == 6 and contentorder.tokens("²") == 1
 
 
 def test_a_slow_or_missing_server_is_told_from_a_bad_answer(monkeypatch):
@@ -216,3 +217,8 @@ def test_a_slow_or_missing_server_is_told_from_a_bad_answer(monkeypatch):
         monkeypatch.setattr(contentorder.urllib.request, "urlopen", urlopen)
         with pytest.raises(contentorder.NoAnswer, match=text):
             contentorder.default_ask("hi")
+    monkeypatch.setattr(contentorder.urllib.request, "urlopen", lambda *a, **k: (_ for _ in ()).throw(
+        contentorder.urllib.error.HTTPError("http://x", 500, "no", {}, None)))
+    with pytest.raises(contentorder.Unavailable) as e:   # it answered, so the next prompt is still asked
+        contentorder.default_ask("hi")
+    assert not isinstance(e.value, contentorder.NoAnswer)

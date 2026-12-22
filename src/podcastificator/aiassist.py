@@ -141,6 +141,7 @@ def fit_cuts(clips: list[tuple[str, list[Word], set[int]]], over: float, ask, li
             if not answered and (k == len(parts) or isinstance(e, NoAnswer)):
                 raise
             if isinstance(e, NoAnswer):   # the server is gone or too slow: do not wait for it once per part
+                failed += [(n, len(parts), str(e)) for n in range(k + 1, len(parts) + 1)]
                 break
         left = max(left - length, 1e-9)   # what one part does not give up, the next ones share
     if failed and not answered:   # the last parts had nothing to gain

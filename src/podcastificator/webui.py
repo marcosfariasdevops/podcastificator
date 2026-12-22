@@ -403,9 +403,12 @@ class Editor:
         self._allowed("retakes")
 
         def work(log, ask):
-            cuts, notes = [], []
+            cuts, notes, gone = [], [], None
             for cid in sel.order:
                 if cid in sel.dropped:
+                    continue
+                if gone:   # gone or too slow: the next clips would only wait again
+                    notes.append(i18n.t("note.not_checked", cid=cid, detail=gone))
                     continue
                 words = self.sources[cid].words
                 keep = set(range(len(words))) - sel.cut.get(cid, set())
@@ -413,9 +416,9 @@ class Editor:
                 try:
                     cuts += aiassist.retakes(cid, words, keep, ask, self.episode.instruction("retakes"))
                 except contentorder.Unavailable as e:
-                    notes.append(i18n.t("note.not_checked", cid=cid, detail=aiprovider.reason_text(str(e))))
-                    if isinstance(e, contentorder.NoAnswer):   # gone or too slow: the next clips would only wait again
-                        break
+                    why = aiprovider.reason_text(str(e))
+                    notes.append(i18n.t("note.not_checked", cid=cid, detail=why))
+                    gone = why if isinstance(e, aiprovider.NoAnswer) else None
             return {"proposals": [c.dump() for c in cuts], "notes": notes}
         return self._ai("retakes", work, ask)
 
@@ -426,15 +429,18 @@ class Editor:
         """Start the local model's search for proper names in the transcripts that the vocabulary lacks. Proposals only."""
         self._allowed("names")
         def work(log, ask):
-            found, notes = [], []
+            found, notes, gone = [], [], None
             for cid, src in self.sources.items():
+                if gone:
+                    notes.append(i18n.t("note.not_read", cid=cid, detail=gone))
+                    continue
                 log(i18n.t("log.asking", cid=cid, model=contentorder.model_label()))
                 try:
                     found += aiassist.names(" ".join(w.text.strip() for w in src.words), ask, self.episode.instruction("names"))
                 except contentorder.Unavailable as e:
-                    notes.append(i18n.t("note.not_read", cid=cid, detail=aiprovider.reason_text(str(e))))
-                    if isinstance(e, contentorder.NoAnswer):
-                        break
+                    why = aiprovider.reason_text(str(e))
+                    notes.append(i18n.t("note.not_read", cid=cid, detail=why))
+                    gone = why if isinstance(e, aiprovider.NoAnswer) else None
             return {"names": aiassist.new_names(found, self._vocabulary()), "notes": notes}
         return self._ai("names", work, ask)
 

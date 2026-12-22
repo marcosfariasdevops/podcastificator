@@ -38,6 +38,10 @@ class Unavailable(RuntimeError):
     pass
 
 
+class NoAnswer(Unavailable):
+    """The server is gone or too slow, so asking it for more is no use (another bad answer may be worth it)."""
+
+
 def load() -> dict:
     try:
         data = yaml.safe_load(SETTINGS.read_text())
@@ -194,7 +198,8 @@ def ask(prompt: str, p: str | None = None) -> str:
         r = _client(p).chat.completions.create(model=model(p), messages=[{"role": "user", "content": prompt}])
         return r.choices[0].message.content or ""
     except tuple(e for e, _ in _errors(p)) as e:
-        raise Unavailable(f"llm: {_reason(p, e)}") from e
+        gone = isinstance(e, __import__(SDK[p]).APIConnectionError)   # also a timeout
+        raise (NoAnswer if gone else Unavailable)(f"llm: {_reason(p, e)}") from e
 
 
 def _ask_anthropic(client, prompt: str) -> str:

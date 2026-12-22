@@ -202,8 +202,8 @@ class Episode:
 
     def check_order(self, ready: list, ask=None) -> list[str]:
         """Ask the local model to order the numbered clips; warn when it disagrees with the numbering. Its answer
-        is kept in auto_order (offered under Sorting) and asked again only when the prompt (so a clip or transcript),
-        the provider, its base URL or the model changes."""
+        is kept in auto_order (offered under Sorting) and asked again only when the prompt (so a clip, a transcript or
+        the instruction), the provider, its base URL or the model changes."""
         if not settings.ai_enabled("order"):   # switched off in Settings: skipped, no note
             return []
         items = [contentorder.Item(p.clip.id, p.clip.speaker, " ".join(w.text.strip() for w in p.words)) for p in ready]

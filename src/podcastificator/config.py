@@ -349,6 +349,8 @@ def _build(path: Path, d: dict) -> Format:
         raise FormatError(f"check.fillers must be a list of words, got {fillers!r}")
     check = CheckSettings(*(float(c[k]) for k in nums), tuple(f.strip() for f in fillers))
 
+    if not isinstance(d["ai"] or {}, dict):
+        raise FormatError("ai must be a mapping, with the instructions under prompts")
     own = (d["ai"] or {}).get("prompts") or {}
     if not isinstance(own, dict):
         raise FormatError("ai.prompts must map an AI feature to its instruction")

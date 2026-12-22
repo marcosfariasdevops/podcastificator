@@ -18,13 +18,14 @@ import os
 import random
 import re
 import unicodedata
+import urllib.error
 import urllib.request
 from collections import Counter
 from dataclasses import dataclass, field
 from functools import lru_cache
 
 from . import aiprovider, prompts, settings
-from .aiprovider import Unavailable  # noqa: F401  (raised by every ask, local or cloud)
+from .aiprovider import NoAnswer, Unavailable  # noqa: F401  (raised by every ask, local or cloud)
 from .autocut import norm
 
 MODEL = "llama3.2:3b"   # the default; model() is the one in use (Settings, or PODCASTIFICATOR_LLM)
@@ -49,10 +50,6 @@ EDGE = 15        # words at a clip's start and end where a greeting or a goodbye
 STEM = 6         # letters of a word compared, so "exame" and "exames" or "prevenir" and "prevenção" meet
 STARTS = 4       # orders the search starts from: the one given and shuffles of it
 MAX_TRIES = 60_000   # orders scored per search, so a long episode cannot hang the editor
-
-
-class NoAnswer(Unavailable):
-    """The server is gone or too slow, so asking it for more is no use (another bad answer may be worth it)."""
 
 
 @dataclass(frozen=True)
@@ -256,7 +253,8 @@ def ollama_unavailable() -> str | None:
 def tokens(text: str) -> int:
     """About how many tokens text takes, on the high side: one per digit, mark and line break, and one per 3 bytes of a word.
     Checked against a real tokenizer with Portuguese, English, Russian and Japanese, and rows of short sentences."""
-    return sum(math.ceil(len(x.encode()) / 3) if x.isalpha() else 1 for x in re.findall(r"[^\W\d_]+|[\d_]|[^\w\s]|\n", text))
+    return sum(math.ceil(len(x.encode()) / 3) if len(x) > 1 or x.isalpha() else 1
+               for x in re.findall(r"[^\W\d_]+|[\d_]|[^\w\s]|\n", text))
 
 
 def _num_ctx(prompt: str) -> int:
@@ -283,6 +281,8 @@ def _ollama_ask(prompt: str) -> str:
     try:
         with urllib.request.urlopen(req, timeout=900) as r:   # CPU inference over every transcript is slow
             return json.load(r)["message"]["content"]
+    except urllib.error.HTTPError as e:   # it answered, so the next prompt may do better
+        raise Unavailable(f"llm: {e.__class__.__name__}") from e
     except OSError as e:
         slow = isinstance(e, TimeoutError) or isinstance(getattr(e, "reason", None), TimeoutError)
         raise NoAnswer("llm: the local model took too long to answer" if slow else f"llm: {e.__class__.__name__}") from e

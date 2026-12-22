@@ -40,8 +40,8 @@ OpenAI or OpenCode API (see the README). With OpenCode, the model is picked from
 **Restore default**. Only the instruction is yours: the app always adds what it needs around it, so there are no
 placeholders to keep. That is the transcript, the episode's title or the seconds to cut, and the answer format, which is
 shown read-only. An instruction equal to the default is not stored (`ai_prompts` in `settings.json`), and a show can set
-its own in its [format](formats.md), which wins. Changing the order check's instruction makes the next **Prepare** ask
-for the order again.
+its own in its [format](formats.md), which wins. After a change to the order check's instruction, **Check order with
+AI** (and **Prepare**, for files that came numbered) asks again.
 
 Which model an AI button asks, and when it answers no:
 

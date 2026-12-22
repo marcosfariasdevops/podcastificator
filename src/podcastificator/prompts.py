@@ -2,7 +2,7 @@
 the code always adds so that a changed instruction cannot break reading the answer.
 
 The instruction in use is the show format's (`ai.prompts` in its YAML), else the one saved in Settings, else DEFAULTS.
-Pure: settings and config check what the user wrote with check(), the callers pass the instruction in use.
+Pure: settings and config check what the user wrote with problem(), the callers pass the instruction in use.
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ DEFAULTS = {
 }
 
 ANSWER = {
-    "order": ("Clips marked fixed must stay in their current positions; only movable clips may change place. "
+    "order": ("Clips marked fixed must stay in their current positions; only movable clips may change place.\n"
               'Answer with a JSON array of the clip ids as strings, e.g. ["001", "002"], and nothing else.'),
     "retakes": ('Answer with a JSON array of objects like [{"line": 3, "why": "retake"}] where why is a word or two, '
                 'such as "retake" or "production talk", and nothing else. Answer [] if nothing should be cut.'),

@@ -178,7 +178,8 @@ def test_fit_cuts_says_which_parts_got_no_answer_and_stops_at_a_dead_server():
     cuts, _, failed = aiassist.fit_cuts([("001", w, set(range(80)))], 30, ask, limit=60)
     total = failed[0][1]
     assert len(n) == 3 < total and len(cuts) == 1
-    assert failed == [(2, total, "llm: answer was not valid JSON"), (3, total, "llm: the local model took too long to answer")]
+    assert failed[0] == (2, total, "llm: answer was not valid JSON")
+    assert failed[1:] == [(k, total, "llm: the local model took too long to answer") for k in range(3, total + 1)]
 
 
 def test_a_changed_instruction_replaces_the_default_and_keeps_the_answer_format():

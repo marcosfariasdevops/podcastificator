@@ -36,6 +36,7 @@ flowchart TD
 | `contentorder.py` | propose a play order from transcripts: heuristic, optional AI model; `default_ask` asks the chosen provider |
 | `aiprovider.py` | the AI provider (Ollama, Anthropic, OpenAI, OpenCode): `ai.yaml` settings, keys, cloud asks |
 | `localai.py` | the local AI setup: the first-run question, the app's own Ollama (download, `ollama serve`, pulls, removals) |
+| `prompts.py` | what each AI feature is asked: the default instructions, the fixed answer formats, and the check of an edited one |
 | `aiassist.py` | the local model's suggestions on an edit: retakes to cut, cuts to fit max_duration, episode text, vocabulary names (more in later features) |
 | `audio.py` | all ffmpeg calls: enhance chain, decode, loudness measurement, two-pass master |
 | `transcribe.py` | the transcriber interface and its faster-whisper adapter |

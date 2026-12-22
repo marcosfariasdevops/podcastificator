@@ -45,6 +45,9 @@ def test_a_format_can_set_its_own_and_a_bad_one_fails_when_it_loads(tmp_path):
         f.write_text(f"ai:\n  prompts:\n    {bad}\n")
         with pytest.raises(config.FormatError, match=match):
             config.load_format(f)
+    f.write_text("ai: text\n")
+    with pytest.raises(config.FormatError, match="ai must be a mapping"):
+        config.load_format(f)
     f.write_text("ai:\n")
     assert config.load_format(f).prompts == {}
 
@@ -67,6 +70,21 @@ def test_the_format_wins_over_settings_and_a_new_instruction_asks_for_the_order_
     assert len(seen) == 3 and "FROM THE SHOW" in seen[-1] and "FROM SETTINGS" not in seen[-1]
 
 
+def test_each_job_sends_the_instruction_of_its_own_feature(tmp_path, prepared_guest):
+    ep, ed = split_editor(tmp_path, prepared_guest)
+    own = {"retakes": "ASK-R", "names": "ASK-N", "fitcuts": "ASK-F", "eptext": "ASK-E"}
+    settings.save({"ai_prompts": own})
+    ed.max_duration = 1
+    sel, seen = ed._selection(ed._text()), []
+    ask = lambda p: seen.append(p) or "[]"  # noqa: E731
+    jobs = {"retakes": lambda: ed.retakes(sel, ask=ask), "names": lambda: ed.suggest_names(ask=ask),
+            "fitcuts": lambda: ed.fit_cuts(sel, ask=ask), "eptext": lambda: ed.episode_text(sel, ask=ask)}
+    for feature, start in jobs.items():
+        seen.clear()
+        finish(ed, start())
+        assert seen and all([k for k, v in own.items() if v in p] == [feature] for p in seen)
+
+
 def test_a_long_instruction_leaves_less_room_for_the_transcript():
     assert contentorder.prompt_limit("ab " * 100) == contentorder.prompt_limit() - 100
 
@@ -78,7 +96,9 @@ def test_retakes_stop_at_a_dead_server_and_the_page_has_the_form(tmp_path, prepa
     def ask(p):
         n.append(0)
         raise contentorder.NoAnswer("llm: the local model took too long to answer")
-    j = finish(ed, ed.retakes(ed._selection(ed._text()), ask=ask))
-    assert len(n) == 1 and "took too long" in j["result"]["notes"][0]
+    for start in (lambda: ed.retakes(ed._selection(ed._text()), ask=ask), lambda: ed.suggest_names(ask=ask)):
+        n.clear()
+        notes = finish(ed, start())["result"]["notes"]
+        assert len(n) == 1 and len(notes) == len(ed.sources) > 1 and all("took too long" in x for x in notes)
     page = webui.PAGE.with_name("projects.html").read_text()
     assert "function promptsForm" in page and "data-prompt-reset" in page
