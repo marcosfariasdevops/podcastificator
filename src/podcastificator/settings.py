@@ -134,7 +134,8 @@ def _flag(key: str):
 
 
 AI_FEATURES = {"order": "Order check", "retakes": "Retakes and production talk", "fitcuts": "Cuts to fit the length",
-               "eptext": "Episode text", "names": "Proper names"}
+               "eptext": "Episode text", "names": "Proper names", "review": "Transcript corrections",
+               "topics": "Split by topic", "fillers": "Filler words by context"}
 
 
 def _features(v) -> dict | None:

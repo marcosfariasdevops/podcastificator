@@ -81,9 +81,7 @@ def retakes(clip_id: str, words: list[Word], keep: set[int], ask, instruction: s
     ls = sentences(words, keep)
     if not ls:
         return []
-    text = "\n".join(f"{n}. {' '.join(words[i].text.strip() for i in idx)}" for n, idx in enumerate(ls, 1))
-    got = answer_json(ask(prompts.build(
-        "retakes", "This is the transcript of one audio clip of a podcast, one numbered line per sentence.", text, instruction)))
+    got = answer_json(ask(prompts.build("retakes", CLIP, _numbered(words, ls), instruction)))
     if not isinstance(got, list):
         raise Unavailable("llm: answer was not a list of lines")
     out, seen = [], set()
@@ -94,6 +92,117 @@ def retakes(clip_id: str, words: list[Word], keep: set[int], ask, instruction: s
         seen.add(n)
         out.append(Cut(clip_id, tuple(ls[n - 1]), str(e.get("why") or "") if isinstance(e, dict) else ""))
     return out
+
+
+def _numbered(words: list[Word], ls: list[list[int]]) -> str:
+    return "\n".join(f"{n}. {' '.join(words[i].text.strip() for i in idx)}" for n, idx in enumerate(ls, 1))
+
+
+def _line(e, ls: list[list[int]]) -> list[int] | None:
+    """The word indices of the line an answer's entry names, None when there is no such line."""
+    n = e.get("line") if isinstance(e, dict) else None
+    return ls[n - 1] if isinstance(n, int) and not isinstance(n, bool) and 1 <= n <= len(ls) else None
+
+
+def _places(words: list[Word], idx: list[int], quote) -> list[tuple[int, ...]]:
+    """Where in a line the quoted words are, as word indices; [] when they are not there as quoted."""
+    want = [t for t in map(editdoc.tok, quote.split()) if t] if isinstance(quote, str) else []
+    said = [editdoc.tok(words[i].text) for i in idx]
+    return [tuple(idx[k:k + len(want)]) for k in range(len(idx) - len(want) + 1) if want and said[k:k + len(want)] == want]
+
+
+CLIP = "This is the transcript of one audio clip of a podcast, one numbered line per sentence."
+
+
+def corrections(clip_id: str, words: list[Word], keep: set[int], ask, vocabulary: str = "",
+                instruction: str | None = None) -> list[dict]:
+    """Words likely misheard: {clip, words, heard, text}, text holding one text per word of `words`. A quote that is not
+    in its line is dropped, and so is one with fewer words said than heard: a word cannot be left without a text."""
+    ls = sentences(words, keep)
+    if not ls:
+        return []
+    known = f"Names and terms of this show, spelled right: {vocabulary}." if vocabulary else ""
+    got = answer_json(ask(prompts.build("review", CLIP, _numbered(words, ls), instruction, known)))
+    if not isinstance(got, list):
+        raise Unavailable("llm: answer was not a list of lines")
+    out, used = [], set()
+    for e in got:
+        if (idx := _line(e, ls)) is None or not isinstance(e.get("said"), str):
+            continue
+        said = editdoc.clean(e["said"]).split()
+        at = next((p for p in _places(words, idx, e.get("heard")) if not used & set(p)), None)
+        if at is None or len(said) < len(at):
+            continue
+        said = [*said[:len(at) - 1], " ".join(said[len(at) - 1:])]
+        text = [_dressed(words[i].text.strip(), s) for i, s in zip(at, said)]
+        # why: only the marks differ, so nothing was misheard
+        if any(not editdoc.tok(s) for s in text) or all(_bare(words[i].text) == _bare(s) for i, s in zip(at, text)):
+            continue
+        used |= set(at)
+        out.append({"clip": clip_id, "words": list(at), "heard": " ".join(words[i].text.strip() for i in at), "text": text})
+    return out
+
+
+def _bare(s: str) -> str:
+    return re.sub(r"[^\w\s]", "", s).strip()
+
+
+def _dressed(own: str, said: str) -> str:
+    """said with the marks around the word it replaces ("quiter," and "Cuité" give "Cuité,")."""
+    before, after = re.match(r"[^\w]*", own)[0], re.search(r"[^\w]*$", own)[0]
+    return editdoc.clean(before + re.sub(r"^[^\w]+|[^\w]+$", "", said) + after)
+
+
+def topics(words: list[Word], ask, count: int | None = None, instruction: str | None = None) -> tuple[list[float], list[str]]:
+    """Where a clip's subject changes: (cut times halfway through the gap before a sentence, a label per piece). With
+    `count`, exactly that many pieces: the breaks with the longest pauses when the model names more."""
+    ls = sentences(words, set(range(len(words))))
+    if len(ls) < 2 or (count and count > len(ls)):
+        raise Unavailable("llm: the clip has too few sentences to split by topic")
+    rule = f"Split it into exactly {count} pieces." if count else ""
+    got = answer_json(ask(prompts.build("topics", CLIP, _numbered(words, ls), instruction, rule)))
+    if not isinstance(got, list):
+        raise Unavailable("llm: answer was not a list of lines")
+    label = {}
+    for e in got:
+        if (idx := _line(e, ls)) is not None:
+            label.setdefault(idx[0], " ".join(str(e.get("label") or "").split())[:60])
+    first = ls[0][0]
+    starts = sorted(i for i in label if i != first and i > 0)
+    if count and len(starts) > count - 1:
+        starts = sorted(sorted(starts, key=lambda i: words[i - 1].end - words[i].start)[:count - 1])
+    if not starts or (count and len(starts) != count - 1):
+        raise Unavailable("llm: the model found no topics to split at" if not starts else
+                          "llm: the model did not split into the number of pieces asked for")
+    return [round((words[i - 1].end + words[i].start) / 2, 3) for i in starts], [label.get(i, "") for i in (first, *starts)]
+
+
+def fillers(clip_id: str, words: list[Word], keep: set[int], ask, known: set[str] = frozenset(),
+            instruction: str | None = None) -> list[dict]:
+    """Words that only fill time where they are: Cut's keys and `line`, the word indices of the sentence around. Only at the
+    exact place named: a word its line has more than once needs its `nth`. `known`: the format's own list, which has its
+    own button."""
+    ls = sentences(words, keep)
+    if not ls:
+        return []
+    got = answer_json(ask(prompts.build("fillers", CLIP, _numbered(words, ls), instruction)))
+    if not isinstance(got, list):
+        raise Unavailable("llm: answer was not a list of lines")
+    out, used = [], set()
+    for e in got:
+        if (idx := _line(e, ls)) is None:
+            continue
+        at, nth = _places(words, idx, e.get("word")), e.get("nth")
+        if nth is None and len(at) == 1:
+            nth = 1
+        if isinstance(nth, bool) or not isinstance(nth, int) or not 1 <= nth <= len(at):
+            continue
+        place = at[nth - 1]
+        if used & set(place) or all(editdoc.tok(words[i].text) in known for i in place):
+            continue
+        used |= set(place)
+        out.append({"clip": clip_id, "words": list(place), "why": "", "line": idx})
+    return sorted(out, key=lambda x: x["words"])
 
 
 def _parts(items: list, limit: int | None, size) -> list[list]:
