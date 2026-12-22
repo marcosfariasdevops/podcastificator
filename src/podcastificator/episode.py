@@ -216,15 +216,14 @@ class Episode:
             try:
                 got = contentorder.llm(items, set(ids), ask or contentorder.default_ask)
             except contentorder.Unavailable as e:
-                return [f"numbering not checked by the local model: {e}"]
+                return [i18n.Note("note.order_unchecked", reason=i18n.Reason(str(e)))]
             auto.orders["llm"] = got
             self.meta["auto_order"], self.meta["order_check"] = auto.to_yaml(), key
             self.save_meta()
         if got == ids:
             return []
         moved = [c for c, g in zip(ids, got) if c != g]
-        return [f"the local model would order the clips {' '.join(got)} ({len(moved)} of {len(ids)} moved): check the "
-                "numbering, or pick 'Content (local model)' under Sorting"]
+        return [i18n.Note("note.order_differs", order=" ".join(got), moved=len(moved), total=len(ids))]
 
     def sources(self, transcriber: Transcriber | None = None
                 ) -> tuple[dict[str, tuple[str, Source]], Source | None, Source | None]:

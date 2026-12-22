@@ -2,6 +2,8 @@ import json
 import random
 from itertools import permutations
 
+import pytest
+
 from podcastificator import contentorder
 from podcastificator.contentorder import Item, propose, heuristic
 
@@ -169,3 +171,33 @@ def test_llm_bad_answer_falls_back_to_heuristic_only():
         assert "llm" not in p.orders, answer
         assert p.unavailable["llm"] == "llm: answer was not a valid order"
         assert "heuristic" in p.orders
+
+
+def test_ollama_gets_a_context_that_holds_the_prompt_and_its_answer(monkeypatch):
+    sent = []
+
+    class Answer(Tags):
+        def read(self, *a):
+            return b'{"message": {"content": "[]"}}'
+
+    def urlopen(req, timeout):
+        sent.append(json.loads(req.data)["options"]["num_ctx"])
+        return Answer([])
+    monkeypatch.setattr(contentorder.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(contentorder, "OLLAMA", "http://127.0.0.1:1")
+    limit = contentorder.prompt_limit()
+    for prompt in ("hi", "ab " * 4_000, "ab " * limit, "1. (1s) Sim.\n" * (limit // 9)):
+        contentorder.default_ask(prompt)
+    assert sent == [4096, 8192, 16384, 16384]
+    with pytest.raises(contentorder.Unavailable, match="too long for the local model"):
+        contentorder.default_ask("ab " * 16_000)
+    assert len(sent) == 4   # refused before asking, not cut short by Ollama
+
+
+def test_an_episode_too_long_for_the_order_check_says_so():
+    from podcastificator import aiprovider
+    p = propose(ITEMS, {"001"}, ask=lambda prompt: contentorder._num_ctx(prompt + "ab " * 16_000))
+    assert "llm" not in p.orders
+    assert aiprovider.reason_text(p.unavailable["llm"], "pt-BR") == "llm: a transcrição é longa demais para o modelo local"
+    aiprovider.save("anthropic")
+    assert contentorder.prompt_limit() is None   # a cloud provider gets the whole transcript

@@ -55,6 +55,11 @@ flowchart TD
 **Find retakes** and **Suggest cuts to fit** propose whole sentences: they end at punctuation or a pause of 1.5 s, not where
 a line of the transcript does.
 
+The app asks Ollama for a context of 4k, 8k or 16k tokens, the smallest that holds the transcript and the answer. A longer
+episode is sent in parts for **Suggest cuts to fit** and **Generate episode text**; the order check needs all clips at
+once and says when they are too long. These sizes replace the default of the Ollama instance, also a larger one, and a
+larger context takes more memory. A cloud provider gets everything in one request.
+
 **Find retakes** (Edit step) asks the AI for false starts and production talk inside clips, shown underlined
 and listed with **Cut** / **Cut all**; nothing is cut until you accept, and the button is greyed with the reason when
 the AI is not set up.
