@@ -6,6 +6,8 @@ formats, commands and files.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-22
+
 ### Added
 
 - **Find** (Ctrl+F) looks for a word or a phrase in every clip, ignoring case, accents and punctuation, with a count and next and previous. **Redo** (Ctrl+Shift+Z or Ctrl+Y) repeats an undone change.
@@ -21,13 +23,13 @@ formats, commands and files.
 
 ### Changed
 
+- An `edit.md` with corrected words, or a show format with `ai.prompts`, needs this version or a newer one: 0.5.0 can cut a word corrected to several, and it refuses the format.
 - Clips without numbers are ordered by what they say: each answer goes after the question it shares the most telling words with, and Portuguese and English greetings and goodbyes mark the start and the end.
 - A warning says when every file was taken for the same speaker in a format with two or more.
 
 ### Fixed
 
 - Saving from the page keeps the words corrected by hand in `edit.md`; it wrote the transcript's spelling back.
-- A word corrected to several keeps its audio after a new transcription also when the clip says the name more than once, and the note about clips transcribed again has its own **Save**, so it can be cleared without a change to the edit.
 - The AI order check asks again after the provider or the model changes; it kept returning the previous model's order.
 - Host and guest files recorded in separate sessions were placed as every question, then every answer (or the reverse), and the order was called certain. The speakers are now interleaved, each in recording order, then matched by content in `prepare`, with a warning to check the order.
 - **Find retakes** and **Suggest cuts to fit** propose whole sentences. They took each Whisper segment for a sentence, and an accepted cut could leave half of one.
@@ -117,7 +119,8 @@ The first release: what the project does before it had releases.
 - Optional local AI with its own Ollama: retakes, cuts to fit, order check, proper names and episode text.
 - `podcastifiator --version`.
 
-[Unreleased]: https://github.com/marcosfariasdevops/podcastificator/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/marcosfariasdevops/podcastificator/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/marcosfariasdevops/podcastificator/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/marcosfariasdevops/podcastificator/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/marcosfariasdevops/podcastificator/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/marcosfariasdevops/podcastificator/compare/v0.2.0...v0.3.0
