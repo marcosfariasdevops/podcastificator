@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from podcastificator import editdoc, webui
+from podcastificator import aiprovider, editdoc, settings, webui
 from podcastificator.cutlist import Source, plan
 from podcastificator.editdoc import Selection
 from podcastificator.episode import Episode
@@ -527,6 +527,26 @@ def test_order_check_job_offers_the_models_order_or_says_why_it_cannot(tmp_path,
     assert j["error"] is None and any("moved" in n for n in j["result"]["notes"])
     by = {o["method"]: o["order"] for o in j["result"]["sorting"]["options"]}
     assert by["llm"] == ids[::-1] and ed.state()["sorting"] == j["result"]["sorting"]
+
+
+def test_order_check_asks_again_only_when_the_model_or_provider_changes(tmp_path, prepared_guest):
+    ep, ed = split_editor(tmp_path, prepared_guest)
+    ids, asked = sorted(ed.sources), []
+
+    def check():
+        asked.append(0)
+        def ask(p):
+            asked[-1] += 1
+            return json.dumps(ids[::-1])
+        assert finish(ed, ed.check_order(ask=ask))["error"] is None
+        return asked[-1]
+    assert [check(), check()] == [1, 0]
+    settings.save({"ollama_model": "qwen2.5:7b"})
+    assert [check(), check()] == [1, 0]
+    aiprovider.save("anthropic")
+    assert [check(), check()] == [1, 0]
+    ep.meta["order_check"] = "0123456789abcdef"      # a key from before it covered the model
+    assert [check(), check()] == [1, 0]
 
 
 def test_retakes_job_proposes_without_writing_and_needs_the_local_ai(tmp_path, prepared_guest):

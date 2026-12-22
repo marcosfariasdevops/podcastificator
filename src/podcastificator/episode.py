@@ -22,7 +22,7 @@ from pathlib import Path
 
 import yaml
 
-from . import audio, autocut, autoorder, check, contentorder, editdoc, fix, i18n, render, settings
+from . import aiprovider, audio, autocut, autoorder, check, contentorder, editdoc, fix, i18n, render, settings
 from .clips import Clip, clip_key, discover, duplicates
 from .config import CODECS, Format, load_format, safe_join
 from .editdoc import mmss
@@ -198,12 +198,14 @@ class Episode:
 
     def check_order(self, ready: list, ask=None) -> list[str]:
         """Ask the local model to order the numbered clips; warn when it disagrees with the numbering. Its answer
-        is kept in auto_order (offered under Sorting) and asked again only when a clip or transcript changes."""
+        is kept in auto_order (offered under Sorting) and asked again only when the prompt (so a clip or transcript),
+        the provider or the model changes."""
         if not settings.ai_enabled("order"):   # switched off in Settings: skipped, no note
             return []
         items = [contentorder.Item(p.clip.id, p.clip.speaker, " ".join(w.text.strip() for w in p.words)) for p in ready]
         ids = [i.clip_id for i in items]
-        key = hashlib.sha256(repr(items).encode()).hexdigest()[:16]
+        asked = (aiprovider.provider(), contentorder.model_label(), contentorder.order_prompt(items, set(ids)))
+        key = hashlib.sha256(repr(asked).encode()).hexdigest()[:16]
         auto = self.auto_order or autoorder.AutoOrder()
         got = auto.orders.get("llm")
         if self.meta.get("order_check") != key or got is None:
