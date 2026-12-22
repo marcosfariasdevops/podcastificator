@@ -460,8 +460,8 @@ async function save() {
 
 // ---- audio: plays a clip as edited, skipping struck words ----
 const au = document.getElementById('au');
-let playing = null, pausedAt = null, stopAt = null;   // pausedAt: { cid, t } after Pause, so Listen resumes there
-let whole = false, gapT = null, held = null, gliding = 0;   // whole: the episode plays, not one clip; gapT: the silence before its next clip; held: the current word when it was paused; gliding: until when our own scroll may move
+let playing = null, pausedAt = null, stopAt = null;   // pausedAt: { cid, t, at } after a clip's Pause, so Listen resumes there, and Space while the current word is still `at`
+let whole = false, gapT = null, held = null, gliding = 0;   // whole: the episode plays, not one clip; gapT: the silence before its next clip; held: the current word when the episode was paused; gliding: until when our own scroll may move
 function playFrom(cid, t, end = null, episode = false) {   // end: stop there (a split piece), else play to the clip's end
   clearTimeout(gapT); gapT = null; whole = episode; source(cid);
   playing = cid; pausedAt = held = null; stopAt = end; markPlay();
@@ -473,8 +473,8 @@ function stop() { const was = playing; clearTimeout(gapT); gapT = null; whole = 
   if (was && SP && !SP.busy) drawSplit(); }   // the dialog's ■ Stop goes back to ▶ Listen
 function pause() {   // the episode pauses on a word, which becomes the current one: cut it, or play on from it
   const p = { cid:playing, t:au.currentTime }, on = whole && ((gapT && nextKept(playing, Infinity)) || S.now); stop();
-  if (on) { setAt(on.cid, on.i, document.activeElement.matches('.w, body')); sayWord(); } else pausedAt = p;
-  held = S.at; markPlay();
+  if (on) { setAt(on.cid, on.i, document.activeElement.matches('.w, body')); sayWord(); held = S.at; } else pausedAt = { ...p, at:S.at };
+  markPlay();
 }
 function listen(cid) {
   if (playing === cid) pause();
@@ -515,7 +515,7 @@ function clipEnd() {
   gapT = setTimeout(() => { const at = nextKept(playing, Infinity); at ? playWord(at, S.now) : stop(); }, 1000 * S.gap);   // asked again: an edit may have come in the gap
 }
 function space() {
-  if (playing) pause(); else if (pausedAt && held === S.at) listen(pausedAt.cid); else playEpisode();
+  if (playing) pause(); else if (pausedAt && pausedAt.at === S.at) listen(pausedAt.cid); else playEpisode();
 }
 au.addEventListener('timeupdate', () => {
   if (!playing || gapT || !au.readyState || au.seeking) return;

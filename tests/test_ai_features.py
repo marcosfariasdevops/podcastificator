@@ -192,6 +192,18 @@ def test_ollama_that_does_not_start_is_a_warning_and_starts_only_when_needed(tmp
     assert len(started) == 2   # every clip was read already
 
 
+def test_proposals_that_cannot_be_written_are_a_warning(tmp_path, prepared_guest, monkeypatch):
+    ep, ed = split_editor(tmp_path, prepared_guest)
+    settings.save({"ai_after_prepare": True})
+
+    def full(data):
+        raise OSError("No space left on device")
+    monkeypatch.setattr(ep, "_keep_retakes", full)
+    ep.edit_md.unlink()
+    notes = ep.find_retakes({"001": words("um dois.")}, log=lambda m: None, ask=lambda p: "[]")
+    assert len(notes) == 1 and "No space left" in str(notes[0])
+
+
 def test_dismiss_while_prepare_asks_is_kept(tmp_path, prepared_guest):
     ep, ed = split_editor(tmp_path, prepared_guest)
     settings.save({"ai_after_prepare": True, "ai_features": {"order": False}})

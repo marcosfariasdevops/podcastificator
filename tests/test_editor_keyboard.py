@@ -150,8 +150,10 @@ def test_a_pause_is_forgotten_once_the_episode_plays_again(tmp_path):
 Object.assign(au, { readyState:1, play() { events.push([playing, au.currentTime]); } });
 S.now = { cid:'001', i:3 }; playing = '001'; whole = true; space();   // paused on a word
 visible = false; space(); out(events.at(-1));                         // goes on from it
-stop(); cur = '003'; space(); out(events.at(-1));                     // stopped and scrolled away: the clip on top""")
-    assert got == [["001", 3], ["003", 0]]
+stop(); cur = '003'; space(); out(events.at(-1));                     // stopped and scrolled away: the clip on top
+stop(); playing = '003'; whole = false; pause(); playEpisode(); out(events.at(-1));   // a clip's own pause holds no word
+stop(); playing = '003'; whole = false; pause(); stop(); space(); out(events.at(-1));""")
+    assert got == [["001", 3], ["003", 0], ["003", 0], ["003", 0]]
 
 
 def test_the_page_is_told_the_gap_and_says_what_the_preview_leaves_out(tmp_path, prepared_guest):
