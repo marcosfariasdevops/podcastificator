@@ -44,7 +44,9 @@ def sentences(words: list[Word], keep: set[int]) -> list[list[int]]:
     for i, w in enumerate(words):
         if i in keep and editdoc.tok(w.text):
             out[-1].append(i)
-        ends = SENTENCE_END.search(w.text.strip()) and editdoc.tok(w.text) not in ABBREVIATIONS
+        text = w.text.strip()
+        short = editdoc.tok(text) in ABBREVIATIONS and re.search(r"\w\.$", text)   # "Sr.", not "Sr..." or "prof?"
+        ends = SENTENCE_END.search(text) and not short
         if ends or (i + 1 < len(words) and words[i + 1].start - w.end >= PAUSE):
             out.append([])
     return [part for idx in out if idx for part in _broken(words, idx)]
