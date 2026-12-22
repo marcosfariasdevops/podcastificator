@@ -211,7 +211,9 @@ class Editor:
         """Everything the page starts from: clips with their words, the current selection, a version to save against."""
         text = self._text()
         sel = self._selection(text)
+        notes = editdoc.read(text, self._words())[1] if text else []
         return {
+            "retranscribed": [n.values["cid"] for n in notes if n.key == "note.transcript_changed"],   # until a save
             "title": self.title, "maxDuration": self.max_duration, "maxSpeedup": self.edit.max_speedup, "gap": self.edit.gap,
             "version": _version(text), "savedAt": self.saved_at(), "outdated": self.outdated,
             "canSplit": self.episode is not None, "canRun": self.episode is not None,
@@ -305,9 +307,10 @@ class Editor:
             old = self._current(version)
             sel = self._selection(old)
             sp, _ = self._split_plan(clip_id, pieces, at, fill)
+            said = {cid: v for cid, v in sel.text.items() if cid != clip_id}
             self.episode.split(sp)
-            try:
-                warnings = self.episode.prepare(log=log, transcriber=self.transcriber)
+            try:   # with the corrections: edit.md still names the clip that is gone, so prepare cannot read them there
+                warnings = self.episode.prepare(log=log, transcriber=self.transcriber, text=said)
                 self._reload()
             except Exception as e:
                 raise PrepareFailed("err.split_prepare_failed", detail=i18n.message(e)) from e
@@ -316,7 +319,6 @@ class Editor:
             cut = {cid: v for cid, v in sel.cut.items() if cid != clip_id}
             for cid in ids:
                 cut[cid] = autocut.suggest(self.sources[cid].words, list(self.edit.autocut_phrases), self.edit.edge_window)
-            said = {cid: v for cid, v in sel.text.items() if cid != clip_id}
             text = self.preview(Selection(_place(sel.order, clip_id, ids, sp.fills_gaps), dropped, cut, said))["text"]
             return {"version": self._write(old, text), "pieces": ids,
                     "warnings": [w for w in warnings if not _edit_exists(w)]}

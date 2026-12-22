@@ -7,7 +7,7 @@ import urllib.request
 
 import pytest
 
-from podcastificator import editdoc, webui
+from podcastificator import contentorder, editdoc, webui
 from podcastificator.cutlist import plan
 from podcastificator.editdoc import Selection
 from podcastificator.episode import Episode
@@ -80,6 +80,31 @@ def test_a_new_transcript_keeps_marked_corrections_only():
     assert editdoc.selection(md, words_of(same)).text == {"001": {2: "Cuité"}}
 
 
+def test_a_several_word_correction_keeps_its_word_after_a_new_transcript():
+    c = {"001": clip("001", "fui a neuiorque ontem")}
+    md = written(c, Selection(["001"], set(), none_cut(c), {"001": {2: "New York"}}))
+    for said, text in (("fui a niuiorque ontem", {"001": {2: "New York"}}),         # neither the old word nor the correction
+                       ("fui a niuiorque ontem york new", {"001": {2: "New York"}}),   # its words, but not together
+                       ("fui a New York ontem", {})):                               # the transcript says it now
+        new = {"001": clip("001", said)}
+        sel = editdoc.selection(md, words_of(new))
+        kept = [i for i in range(4) if i not in sel.cut["001"]]
+        assert kept == [0, 1, 2, 3] and sel.text == text, said
+
+
+@pytest.mark.parametrize("old, now, fixed, text", [
+    ("eu amo New York mas fui a neuiorque ontem", "eu amo New York mas fui a niuiorque ontem", [8], {8: "New York"}),   # said right elsewhere
+    ("vi neuiorque e depois neuiorque hoje", "vi New York e depois neuiorque hoje", [1, 4], {5: "New York"}),   # only the first right now
+    ("vi neuiorque e depois neuiorque hoje", "vi niuiorque e depois New York hoje", [1, 4], {1: "New York"}),
+])
+def test_a_several_word_correction_of_a_name_said_twice_cuts_nothing(old, now, fixed, text):
+    c, new = {"001": clip("001", old)}, {"001": clip("001", now)}
+    md = written(c, Selection(["001"], set(), none_cut(c), {"001": {i: "New York" for i in fixed}}))
+    sel = editdoc.selection(md, words_of(new))
+    assert sel.cut == {"001": set()} and sel.text == {"001": text}
+    assert not editdoc.read(md, words_of(new))[0][0].notes
+
+
 @pytest.fixture
 def editor(tmp_path):
     c = clips3()
@@ -98,6 +123,15 @@ def test_the_page_saves_and_reloads_corrections_with_the_same_cut(editor):
     editor.save(sel, st["version"])
     again = editor.state()
     assert again["text"] == {"001": {0: "Vô", 3: "Dia!"}, "003": {0: "Cinko"}} and again["cut"]["001"] == [0]
+
+
+def test_the_page_says_a_clip_was_transcribed_again_until_it_is_saved(editor):
+    assert editor.state()["retranscribed"] == []
+    editor.sources["003"] = clip("003", "cinco sete")
+    st = editor.state()
+    assert st["retranscribed"] == ["003"]
+    editor.save(webui._load(st, editor.sources), st["version"])
+    assert editor.state()["retranscribed"] == []
 
 
 def test_a_renders_cut_list_brings_its_corrections(editor, tmp_path):
@@ -167,6 +201,21 @@ def test_the_ai_features_read_the_corrected_text(tmp_path, prepared_guest):
         assert "Xique-Xique" in "".join(prompts)
 
 
+def test_the_order_check_of_a_split_reads_the_corrections_and_is_not_asked_again(tmp_path, prepared_guest, monkeypatch):
+    ep, ed = split_editor(tmp_path, prepared_guest)
+    st, prompts = ed.state(), []
+    version = ed.save(webui._load({**st, "cut": {}, "text": {"001": {"0": "Xique-Xique"}}}, ed.sources), st["version"])
+
+    def ask(p):
+        prompts.append(p)
+        return json.dumps(sorted(c.id for c in ep.clips()[0]))
+    monkeypatch.setattr(contentorder, "llm_unavailable", lambda: None)
+    monkeypatch.setattr(contentorder, "default_ask", ask)
+    ed.split("002", version)
+    assert len(prompts) == 1 and "Xique-Xique" in prompts[0]
+    assert finish(ed, ed.check_order(ask))["error"] is None and len(prompts) == 1
+
+
 def test_corrections_of_a_broken_edit_md_do_not_stop_the_order_check(tmp_path, prepared_guest):
     ep = Episode.open(prepared_guest(tmp_path))
     ep.edit_md.write_text("## 099 · Host\nx\n")
@@ -175,4 +224,4 @@ def test_corrections_of_a_broken_edit_md_do_not_stop_the_order_check(tmp_path, p
 
 def test_the_page_offers_the_correction_visibly():
     html = webui.PAGE.read_text()
-    assert 'id="fixw"' in html and "function setText(cid, i, text)" in html and "respelled" not in html
+    assert 'id="fixw"' in html and "function setText(cid, i, text)" in html and "data-save" in html and "respelled" not in html

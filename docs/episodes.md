@@ -76,7 +76,8 @@ word replaced by several, or by one that looks nothing like it next to a cut, ma
 those in the page.
 
 Corrections stay through `prepare`. When a clip's transcript changed (new vocabulary, another Whisper model), only the
-ones with a note are kept, since any other difference may be the old transcript's. Like cuts, corrections are lost for a
+ones with a note are kept, since any other difference may be the old transcript's; the page lists such clips under
+**Issues** until you save, there if nothing else changed. Like cuts, corrections are lost for a
 clip whose section is deleted (dropped and saved), a clip you split, and with `--reset-edit`.
 
 Pauses longer than `edit.max_pause` are shortened automatically, and every clip is trimmed to its first and last word.

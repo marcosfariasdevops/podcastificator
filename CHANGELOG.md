@@ -12,7 +12,6 @@ formats, commands and files.
 - **Listen to episode** plays the whole episode as edited without a render: cuts and dropped clips are skipped, clips are apart by the format's gap, and the transcript follows. Space plays and pauses.
 - The transcript can be edited with the keyboard: arrow keys move by word and by line, Shift selects, Delete or Enter cuts or restores, F2 corrects the word. It is one tab stop, and a screen reader hears each word and whether it is cut. **Keyboard shortcuts** above the transcript lists the keys.
 - The editor has an **Assistant** tab with every AI feature, its results and a link to its instruction. They were spread over four places, each with its own "AI not set up" note.
-
 - A word's text can be corrected in the editor: **Correct words** above the transcript, or a double click on the word. Its audio, its times and the cuts do not change, Ctrl+Z undoes it, and the AI features read the corrected text. `edit.md` keeps it as `Cuité<!--was quiter-->`.
 - **Settings → AI → Instructions**: what each AI feature is asked can be rewritten, with **Restore default**. A show can have its own under `ai.prompts` in its format.
 
@@ -24,6 +23,7 @@ formats, commands and files.
 ### Fixed
 
 - Saving from the page keeps the words corrected by hand in `edit.md`; it wrote the transcript's spelling back.
+- A word corrected to several keeps its audio after a new transcription also when the clip says the name more than once, and the note about clips transcribed again has its own **Save**, so it can be cleared without a change to the edit.
 - The AI order check asks again after the provider or the model changes; it kept returning the previous model's order.
 - Host and guest files recorded in separate sessions were placed as every question, then every answer (or the reverse), and the order was called certain. The speakers are now interleaved, each in recording order, then matched by content in `prepare`, with a warning to check the order.
 - **Find retakes** and **Suggest cuts to fit** propose whole sentences. They took each Whisper segment for a sentence, and an accepted cut could leave half of one.
