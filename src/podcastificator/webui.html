@@ -564,7 +564,7 @@ const findings = r => grouped((r?.score?.notes ?? []).filter((n, i) => !isOver(r
   (r?.score?.notesCodes ?? []).filter((c, i) => !isOver(r.score.notesCodes, i)));
 const renderOld = () => !S.renders[0] || (S.savedAt ?? 0) > S.renders[0].mtime;   // edit.md saved after the newest file
 function editNotes(p) {   // what the edit itself still has: clips transcribed again since it was saved, kept fillers, the plan's notes
-  const f = keptFillers(), out = S.retranscribed.length ? [`<li>${th('editor.retranscribed', { clips:S.retranscribed.join(', ') })}</li>`] : [];
+  const f = keptFillers(), out = S.retranscribed.length ? [`<li class="warn"><span>${th('editor.retranscribed', { clips:S.retranscribed.join(', ') })}</span><button data-save ${running() ? 'disabled' : ''}>${th('editor.save')}</button></li>`] : [];
   if (f.length) out.push(`<li class="warn"><span>${esc(tn('editor.fillers_kept', f.length))}<small>${esc(Object.entries(
       f.reduce((n, [cid, i]) => { const w = norm(wt(cid, i)); n[w] = (n[w] ?? 0) + 1; return n; }, {}))
       .sort((a, b) => b[1] - a[1]).map(([w, n]) => `${w} ×${n}`).join(', '))}</small></span>
@@ -1292,7 +1292,7 @@ document.addEventListener('click', e => {
   if (g && !e.target.closest('.row .grip')) { goClip(g.dataset.goto); return; }
   if (sp.open || pp.open) return;   // the dialogs handle their own clicks
   const el = e.target.closest('button,.ts,a.spot'); if (!el) return;
-  if (el.id === 'save') save();
+  if (el.id === 'save' || el.dataset.save !== undefined) save();
   if (el.id === 'undo') undo();
   if (el.id === 'fixw') { S.fix = !S.fix; render(); }
   if (el.id === 'quit' && askQuit()) quit();
@@ -1356,7 +1356,7 @@ document.addEventListener('drop', e => {
 });
 document.addEventListener('keydown', e => {
   if (sp.open || pp.open) return;   // the editor's shortcuts would act behind a dialog
-  if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); if (dirty() && !running()) save(); }
+  if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); if ((dirty() || S.retranscribed.length) && !running()) save(); }
   else if ((e.ctrlKey || e.metaKey) && e.key === 'z') { e.preventDefault(); undo(); }
   else if (e.key === 'Escape' && S.fix) { S.fix = false; render(); }
   else if (e.key === 'Escape') stop();
