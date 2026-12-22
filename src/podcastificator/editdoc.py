@@ -27,6 +27,7 @@ EDIT THIS FILE, then run `podcastificator render`.
   - delete words/lines to cut them           - ~~text~~ is cut (remove the ~~ to keep it)
   - fixing a misheard word keeps its audio   - move or delete whole "## " sections to reorder/drop clips
   - [m:ss] at line starts are just timestamps; leave or delete them, they are ignored
+  - a "was" note against a word holds the transcript's word: edit the text before it, or delete both to cut
 -->
 """
 SECTION_RE = re.compile(r"^##\s+(\S+)", re.M)
@@ -188,10 +189,11 @@ def _tokens(body: str, orig: list[str]) -> tuple[list[_Token], list[_Token]]:
         if not tok(text):
             return " "
         was = tok(m[3])
-        if was not in known:   # transcribed again since: the correction may be what the transcript says now
-            if " " in text:
+        now = " ".join(k for k in map(tok, text.split()) if k)
+        if was not in known and f" {now} " in f" {' '.join(orig)} ":   # transcribed again, and it says the correction now
+            if " " in now:
                 return text
-            was = tok(text)
+            was = now
         marks.append(_Token(was, text, True))
         return f"\x02{len(marks) - 1}\x02"
 

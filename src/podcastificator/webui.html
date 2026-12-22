@@ -347,7 +347,7 @@
 <audio id="au" preload="metadata"></audio>
 <script>
 const S = { clips:{}, order:[], dropped:new Set(), cut:{}, text:{}, fix:false, preview:null, now:null, version:'', saved:'', undo:[], msg:'', speakers:[], renders:[], sorting:null, provenance:{}, canSplit:false,
-            canRun:false, vocabulary:'', fillers:new Set(), job:null, flag:null, maxSpeedup:1, speed:false, target:null, props:null, names:null, openGroups:new Set() };
+            canRun:false, vocabulary:'', fillers:new Set(), job:null, flag:null, maxSpeedup:1, speed:false, target:null, props:null, names:null, openGroups:new Set(), retranscribed:[] };
 const fmt = t => `${Math.floor(t/60)}:${String(Math.floor(t%60)).padStart(2,'0')}`;
 const th = (k, v) => esc(t(k, v));   // t() as HTML text or attribute: a plain-text string, escaped. t() alone is for text that already holds markup (values passed in must be escaped by the caller; catalogue strings have no markup)
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -409,7 +409,7 @@ function changed() {
 async function save() {
   const r = await fetch('api/save', { method:'POST', body:body() });
   const j = await r.json();
-  if (r.ok) { S.version = j.version; S.savedAt = j.savedAt; S.saved = snapshot(); S.msg = t('editor.saved'); }
+  if (r.ok) { S.version = j.version; S.savedAt = j.savedAt; S.saved = snapshot(); S.retranscribed = []; S.msg = t('editor.saved'); }
   else S.msg = j.error;
   render();
 }
@@ -563,8 +563,8 @@ const finding = (g, where) => g.notes.length < 2 ? linkNote(g.notes[0]) : `<deta
 const findings = r => grouped((r?.score?.notes ?? []).filter((n, i) => !isOver(r.score.notesCodes, i)),
   (r?.score?.notesCodes ?? []).filter((c, i) => !isOver(r.score.notesCodes, i)));
 const renderOld = () => !S.renders[0] || (S.savedAt ?? 0) > S.renders[0].mtime;   // edit.md saved after the newest file
-function editNotes(p) {   // what the edit itself still has: kept fillers, the plan's notes
-  const f = keptFillers(), out = [];
+function editNotes(p) {   // what the edit itself still has: clips transcribed again since it was saved, kept fillers, the plan's notes
+  const f = keptFillers(), out = S.retranscribed.length ? [`<li>${th('editor.retranscribed', { clips:S.retranscribed.join(', ') })}</li>`] : [];
   if (f.length) out.push(`<li class="warn"><span>${esc(tn('editor.fillers_kept', f.length))}<small>${esc(Object.entries(
       f.reduce((n, [cid, i]) => { const w = norm(wt(cid, i)); n[w] = (n[w] ?? 0) + 1; return n; }, {}))
       .sort((a, b) => b[1] - a[1]).map(([w, n]) => `${w} ×${n}`).join(', '))}</small></span>
@@ -1237,7 +1237,8 @@ function editWord(cid, i) {
     <p class="we-err" role="alert"></p><p>${th('editor.word.was', { text:own })}</p>
     <div>${S.text[cid]?.[i] ? `<button type="button" class="quiet" data-we-own>${th('editor.word.own')}</button>` : ''}<button class="primary">${th('editor.word.apply')}</button></div>`;
   we.hidden = false; placeWord();
-  we.querySelector('input').focus(); we.querySelector('input').select();
+  const inp = we.querySelector('input'), [lead, tail] = [/^[^\p{L}\p{M}\p{N}]*/u, /[^\p{L}\p{M}\p{N}]*$/u].map(re => re.exec(inp.value)[0].length);
+  inp.focus(); inp.setSelectionRange(lead, inp.value.length - tail);   // not the punctuation: typing over a full stop would join two sentences
 }
 function closeWord() { WE = null; we.hidden = true; document.querySelector('.w.editing')?.classList.remove('editing'); }
 function applyWord() {   // false: the text was refused and the box stays
@@ -1366,7 +1367,7 @@ async function load() {   // the episode from the server, as saved; also after a
   const d = await (await fetch('api/state')).json();
   closeWord();
   Object.assign(S, { title:d.title, max:d.maxDuration, maxSpeedup:d.maxSpeedup ?? 1, savedAt:d.savedAt, clips:d.clips, order:d.order, dropped:new Set(d.dropped),
-                     version:d.version, text:d.text, renders:d.renders, sorting:d.sorting, provenance:d.provenance,
+                     version:d.version, text:d.text, retranscribed:d.retranscribed, renders:d.renders, sorting:d.sorting, provenance:d.provenance,
                      canSplit:d.canSplit, canRun:d.canRun, aiUnavailable:d.aiUnavailable, aiStartable:d.aiStartable, aiFeatures:d.aiFeatures, outdated:d.outdated, vocabulary:d.vocabulary, fillers:new Set(d.fillers.map(norm)), cut:{}, undo:[], preview:null, props:null, names:null, episodeText:d.episodeText,
                      speakers:[...new Set(d.order.map(cid => d.clips[cid].speaker))] });
   for (const cid of Object.keys(d.clips)) S.cut[cid] = new Set(d.cut[cid] || []);

@@ -142,8 +142,9 @@ class Episode:
                              self.allow_stale)
 
     def prepare(self, log=print, rebuild: bool = False, reset_edit: bool = False,
-                transcriber: Transcriber | None = None, ask=None) -> list[str]:
-        """Bring every prepared clip up to date, check them, then write edit.md if missing (or when reset_edit)."""
+                transcriber: Transcriber | None = None, ask=None, text: dict[str, dict[int, str]] | None = None) -> list[str]:
+        """Bring every prepared clip up to date, check them, then write edit.md if missing (or when reset_edit).
+        text: the corrected words for the order check (default: the saved edit.md's)."""
         clips, warnings = self.clips()
         unknown = [c.src.name for c in clips if c.speaker == autoorder.UNKNOWN]
         if unknown:
@@ -153,7 +154,7 @@ class Episode:
         warnings += [n for p in ready for n in p.raw_notes] + check.clip_notes(ready, self.fmt.check)
         warnings += check.order_notes(clips)
         if not (self.auto_order and self.auto_order.uncertain):   # uncertain orders are content-ordered below
-            warnings += self.check_order(ready, ask, {} if reset_edit else None)
+            warnings += self.check_order(ready, ask, {} if reset_edit else text)
         if self.edit_md.exists() and not reset_edit:
             warnings.append(i18n.Note("warn.edit_exists", doc="edit.md"))
         else:
