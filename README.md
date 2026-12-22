@@ -57,7 +57,7 @@ Every render is a new version beside the cuts it was made from, so going back to
 | **Score** | Each render is rated 0-100 for audio and edit, so you can compare versions of the same show. |
 | **Fit to length** | Auto fix moves cut edges to quiet moments; speed to fit plays the slowest clips faster, at the same pitch, until the episode fits. |
 | **Show formats** | Everything that differs between shows (speakers, chains, cut phrases, length, loudness, intro and outro) lives in one YAML file per show. |
-| **Optional AI** | Order check, retakes, cuts to fit, proper names and episode notes, from a local [Ollama](https://ollama.com/) model or the Claude or OpenAI API. |
+| **Optional AI** | Order check, retakes, cuts to fit, proper names and episode notes, from a local [Ollama](https://ollama.com/) model or the Claude, OpenAI or OpenCode API. |
 | **Native window** | GTK 4 and libadwaita, light and dark style, desktop notifications when a long job ends, English and Brazilian Portuguese. |
 
 ## Install
@@ -94,7 +94,7 @@ podcastificator render ~/Music/Podcastificator/my-show     # out/my-show-v1.mp3,
 
 The AI is optional and every feature can be switched off. On the first run Podcastificator asks whether to use it; on yes it installs [Ollama](https://ollama.com/) into its own data folder, starts it and pulls `llama3.2:3b`, so nothing leaves your computer. **Settings → AI → Local AI** runs that setup again, or points at the system's Ollama, another URL or another model.
 
-To use a cloud model instead, pick **Claude (Anthropic API)** or **OpenAI API** under **Settings → AI → AI provider** and add an API key. With a cloud provider, the transcripts the AI features read are sent to it. Claude defaults to `claude-opus-5-5`; an OpenAI-compatible server works through **Base URL**. The keys are kept in `ai.yaml`, readable only by you; `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` in the environment wins over a saved key, and `PODCASTIFICATOR_AI` (`ollama`, `anthropic`, `openai`) over the saved provider.
+To use a cloud model instead, pick **Claude (Anthropic API)**, **OpenAI API** or **OpenCode API** under **Settings → AI → AI provider** and add an API key. With a cloud provider, the transcripts the AI features read are sent to it. Claude defaults to `claude-opus-5-5`; an OpenAI-compatible server works through **Base URL**; OpenCode lists the paid chat models your account has enabled (not OpenCode Go, which is for coding agents, nor the free ones, which only answer inside OpenCode). The keys are kept in `ai.yaml`, readable only by you; `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` or `OPENCODE_API_KEY` in the environment wins over a saved key, and `PODCASTIFICATOR_AI` (`ollama`, `anthropic`, `openai`, `opencode`) over the saved provider.
 
 ## Where things live
 

@@ -30,7 +30,7 @@ flowchart TD
     commit --> test["uv run pytest tests/test_x.py<br/>only the tests you changed"]
     test --> commit
     commit --> pr["sh scripts/dev/pr.sh --body-file f<br/>draft pull request into dev"]
-    pr --> label["review-tier.yml labels it<br/>review:skip, light, standard or deep"]
+    pr --> label["pr.sh labels it<br/>review:skip, light, standard or deep"]
     pr --> ci["CI: uv run pytest -n auto<br/>the required test check"]
     label --> review["review at that tier<br/>none for skip"]
     review --> fixes["apply every finding, one push"]
@@ -44,9 +44,9 @@ flowchart TD
 - Commit headers follow [Conventional Commits](https://www.conventionalcommits.org/): `fix(split): number pieces past the last clip`. Each commit ends with `Refs #12`.
 - Keep a pull request to one change, and say in its description which issue it closes (`Closes #12`).
 - CI runs on the pull request and has to pass before it is merged; run only the tests you changed before you push. Don't rebase a branch after review starts; to catch up with `dev`, merge `dev` into it.
-- Every pull request gets a `review:<tier>` label from the paths it touches: `skip` for docs, `light` for tests, dev scripts and agent rules, `standard` for code, `deep` for the workflows, packaging, dependencies, `SECURITY.md` and the code that guards paths, the web server and the AI keys. A `skip` pull request merges once CI is green; the others wait for a review at their tier. The scripts and the rules are in [scripts/README.md](scripts/README.md) and [docs/testing.md](docs/testing.md).
+- `pr.sh` gives the pull request a `review:<tier>` label from the paths it touches: `skip` for docs, `light` for tests, dev scripts and agent rules, `standard` for code, `deep` for the workflows, packaging, dependencies, `SECURITY.md` and the code that guards paths, the web server and the AI keys. A `skip` pull request merges once CI is green; the others wait for a review at their tier. The scripts and the rules are in [scripts/README.md](scripts/README.md) and [docs/testing.md](docs/testing.md).
 
-The scripts need `gh` (logged in), `jq` and `git`. You can do every step by hand with `git` and `gh`: the scripts only save the typing. If you work from a fork, push your branch there and open the pull request into `dev` of this repository with `gh pr create --base dev`; the label is added for you, and a maintainer takes it from the review on.
+The scripts need `gh` (logged in), `jq` and `git`. You can do every step by hand with `git` and `gh`: the scripts only save the typing. If you work from a fork, push your branch there and open the pull request into `dev` of this repository with `gh pr create --base dev`; a maintainer adds the label and takes it from the review on.
 
 ## Licence
 

@@ -1,8 +1,9 @@
 """Which model the AI features ask: the local Ollama one (see contentorder and localai) or a cloud API.
 
-The settings live in ai.yaml in the XDG config folder, beside formats/: provider (ollama, anthropic, openai), the
-model for each cloud provider, its API key, and a base URL for an OpenAI-compatible server. An API key in the
-environment (ANTHROPIC_API_KEY, OPENAI_API_KEY) wins over a saved one; PODCASTIFICATOR_AI picks the provider.
+The settings live in ai.yaml in the XDG config folder, beside formats/: provider (ollama, anthropic, openai,
+opencode), the model for each cloud provider, its API key, and a base URL for an OpenAI-compatible server. An API key
+in the environment (ANTHROPIC_API_KEY, OPENAI_API_KEY, OPENCODE_API_KEY) wins over a saved one; PODCASTIFICATOR_AI
+picks the provider.
 With a cloud provider, the transcripts the AI features read go to that provider; with Ollama they stay local.
 Every ask raises Unavailable with a short reason when the provider cannot answer, as the Ollama one does.
 """
@@ -19,9 +20,14 @@ import yaml
 from . import i18n
 
 SETTINGS = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "podcastificator" / "ai.yaml"
-PROVIDERS = {"ollama": "Local (Ollama)", "anthropic": "Claude (Anthropic API)", "openai": "OpenAI API"}
-CLOUD = ("anthropic", "openai")
-ENV_KEY = {"anthropic": "ANTHROPIC_API_KEY", "openai": "OPENAI_API_KEY"}
+PROVIDERS = {"ollama": "Local (Ollama)", "anthropic": "Claude (Anthropic API)", "openai": "OpenAI API",
+             "opencode": "OpenCode API"}
+CLOUD = ("anthropic", "openai", "opencode")
+ENV_KEY = {"anthropic": "ANTHROPIC_API_KEY", "openai": "OPENAI_API_KEY", "opencode": "OPENCODE_API_KEY"}
+SDK = {"anthropic": "anthropic", "openai": "openai", "opencode": "openai"}   # the package that speaks to each one
+# OpenCode Console, paid from the account's credits: every text model answers on Chat Completions, whatever its own
+# protocol is. OpenCode Go has another URL and is not used: it is limited to coding agents.
+OPENCODE = "https://opencode.ai/inference"
 DEFAULT_MODEL = {"anthropic": "claude-opus-5-5"}
 # Claude models that take server-side fallbacks: a declined request is answered by another model in the same call
 FALLBACKS = {"claude-fable-5-2", "claude-fable-5-1", "claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5"}
@@ -108,7 +114,7 @@ def status() -> dict:
 REASONS = ("status.ollama_not_running", "status.ollama_unreachable", "status.model_not_pulled", "status.no_key",
            "status.no_model", "status.ai_off", "status.key_refused", "status.key_no_access", "status.no_such_model",
            "status.rate_limit", "status.api_error_code", "status.api_error", "status.cannot_reach_provider",
-           "status.declined")
+           "status.declined", "status.key_no_list", "status.no_credits")
 
 
 @cache
@@ -133,17 +139,32 @@ def reason_text(reason: str | None, lang: str | None = None) -> str | None:
     return reason
 
 
+def _opencode_headers(request) -> None:
+    """Send OpenCode only its own key and what the request needs: the OpenAI SDK also adds what the environment sets for
+    OpenAI (OPENAI_ORG_ID, OPENAI_PROJECT_ID, OPENAI_CUSTOM_HEADERS, which can hold another provider's token)."""
+    needed = ("host", "accept", "accept-encoding", "connection", "content-type", "content-length", "transfer-encoding")
+    for name in set(request.headers) - set(needed):
+        del request.headers[name]
+    request.headers["Authorization"] = f"Bearer {api_key('opencode')}"
+    request.headers["User-Agent"] = "podcastificator"
+
+
 def _client(p: str):
     if p == "anthropic":
         import anthropic
         return anthropic.Anthropic(api_key=api_key(p), timeout=TIMEOUT)
     import openai
+    if p == "opencode":
+        return openai.OpenAI(api_key=api_key(p), base_url=f"{OPENCODE}/openai/v1", timeout=TIMEOUT,
+                             # the hook runs on every hop, so a redirect would take the key to another host
+                             http_client=openai.DefaultHttpxClient(event_hooks={"request": [_opencode_headers]},
+                                                                   follow_redirects=False))
     return openai.OpenAI(api_key=api_key(p), base_url=base_url(), timeout=TIMEOUT)
 
 
 def _errors(p: str):
     """The SDK's errors, most specific first, each with the reason it gives."""
-    sdk = __import__(p)
+    sdk = __import__(SDK[p])
     name = PROVIDERS[p]
     return [(sdk.AuthenticationError, f"{name} refused the API key"),
             (sdk.PermissionDeniedError, f"{name} key lacks access to this model"),
@@ -151,6 +172,15 @@ def _errors(p: str):
             (sdk.RateLimitError, f"{name} rate limit reached; try again later"),
             (sdk.APIStatusError, f"{name} error"),
             (sdk.APIConnectionError, f"cannot reach the {name}")]
+
+
+def _reason(p: str, e: Exception) -> str:
+    """The reason an SDK error gives, with the status code when nothing more is known."""
+    code = getattr(e, "status_code", None)
+    if p == "opencode" and code == 402:
+        return f"{PROVIDERS[p]} account is out of credits"
+    reason = next(r for cls, r in _errors(p) if isinstance(e, cls))
+    return f"{reason} ({code})" if code and reason.endswith("error") else reason
 
 
 def ask(prompt: str, p: str | None = None) -> str:
@@ -164,9 +194,7 @@ def ask(prompt: str, p: str | None = None) -> str:
         r = _client(p).chat.completions.create(model=model(p), messages=[{"role": "user", "content": prompt}])
         return r.choices[0].message.content or ""
     except tuple(e for e, _ in _errors(p)) as e:
-        reason = next(r for cls, r in _errors(p) if isinstance(e, cls))
-        status_code = getattr(e, "status_code", None)
-        raise Unavailable(f"llm: {reason}" + (f" ({status_code})" if status_code and reason.endswith("error") else "")) from e
+        raise Unavailable(f"llm: {_reason(p, e)}") from e
 
 
 def _ask_anthropic(client, prompt: str) -> str:
@@ -181,11 +209,26 @@ def _ask_anthropic(client, prompt: str) -> str:
     return "".join(b.text for b in r.content if b.type == "text")
 
 
+def _opencode_models(client) -> list[str]:
+    """The models the key's workspace has enabled, without the ones that cannot answer here: other types than chat
+    (images, embeddings...) and the free ones, which OpenCode refuses outside its own client. A model listed with
+    only its id (OpenCode does that when its model data is down) stays in."""
+    def free(m) -> bool:
+        text = (getattr(m, "cost", None) or {}).get("text") or {}
+        return [(text.get(side) or {}).get("price") for side in ("input", "output")] == [0, 0]
+    listed = client.with_options(base_url=f"{OPENCODE}/v1").models.list()
+    return sorted(m.id for m in listed if getattr(m, "type", "chat") == "chat" and not free(m))
+
+
 def models(p: str) -> list[str]:
-    """The model ids the provider's API lists for the key, newest first as the API gives them."""
+    """The model ids the provider's API lists for the key: newest first as the API gives them, OpenCode's by name."""
     if not api_key(p):
         raise Unavailable(f"llm: {unavailable(p)}")
     try:
+        if p == "opencode":
+            return _opencode_models(_client(p))
         return [m.id for m in _client(p).models.list()]
     except tuple(e for e, _ in _errors(p)) as e:
-        raise Unavailable(f"llm: {next(r for cls, r in _errors(p) if isinstance(e, cls))}") from e
+        if p == "opencode" and getattr(e, "status_code", None) == 403:   # here it is about the list, not about a model
+            raise Unavailable(f"llm: {PROVIDERS[p]} key cannot list models (it needs the Models › Read permission)") from e
+        raise Unavailable(f"llm: {_reason(p, e)}") from e
