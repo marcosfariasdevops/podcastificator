@@ -216,7 +216,7 @@ def plan(files: list[Path], fmt: Format, probe=audio.probe) -> AutoOrder:
             for i in ordered:
                 i.method = ALTERNATION
             uncertain = True
-            warnings.append(i18n.Note("warn.separate_sessions"))
+            warnings = [i18n.Note("warn.separate_sessions")]   # no mixed-clues warning: nothing was placed first
         elif not clueless:
             ordered, method_order = anchors, "timestamp"
             unavailable["alternation"] = i18n.Note("sort.every_clue")

@@ -75,15 +75,18 @@ class _Scorer:
     """How well clips follow each other: an answer shares words with its question, speakers alternate, the show opens
     with a greeting and closes with a goodbye."""
 
-    def __init__(self, items: list[Item]) -> None:
+    def __init__(self, items: list[Item], host: str | None = None) -> None:
         words = {i.clip_id: _plain(i.text) for i in items}
         self.speaker = {i.clip_id: i.speaker for i in items}
         self.asks = {i.clip_id: i.text.rstrip().endswith("?") for i in items}
-        self.opens = {c: _score(w[:EDGE], GREETING) + (_score(w[-EDGE:], GREETING) if len(w) > EDGE else 0)
+        # a greeting at each end counts once, however long: "olá, bom dia" greets no more than "bom dia"
+        self.opens = {c: (_score(w[:EDGE], GREETING) > 0) + (len(w) > EDGE and _score(w[-EDGE:], GREETING) > 0)
                       for c, w in words.items()}
         self.closes = {c: _score(w[-EDGE:], GOODBYE) for c, w in words.items()}
         # the host opens the show and asks: only a step from the host to someone else is question to answer
-        self.host = self.speaker[max(items, key=lambda i: self.opens[i.clip_id]).clip_id] if items else None
+        if host not in self.speaker.values():   # not told, or not in these clips: whoever greets the most
+            host = self.speaker[max(items, key=lambda i: self.opens[i.clip_id]).clip_id]
+        self.host = host
         counts = {c: Counter(x[:STEM] for x in w if len(x) > 2) for c, w in words.items()}
         found_in = Counter(x for n in counts.values() for x in n)
         self._vectors = {}
@@ -105,9 +108,13 @@ class _Scorer:
             self._steps[a, b] = s
         return self._steps[a, b]
 
+    def first(self, cid: str) -> float:
+        """The score of cid opening the episode."""
+        return 3 * self.opens[cid] + (2 if self.speaker[cid] == self.host else 0)
+
     def total(self, order: list[str]) -> float:
         back = sum(self.opens[c] for c in order[1:2])   # the guest greets back
-        return (3 * self.opens[order[0]] + back + 3 * self.closes[order[-1]]
+        return (self.first(order[0]) + back + 3 * self.closes[order[-1]]
                 + sum(self.step(a, b) for a, b in zip(order, order[1:])))
 
 
@@ -129,7 +136,7 @@ def _merge(order: list[str], movable: set[str], sc: _Scorer) -> list[str]:
                 choices = [(taken[:k] + (taken[k] + 1,) + taken[k + 1:], queues[s][taken[k]])
                            for k, s in enumerate(names) if taken[k] < len(queues[s])]
             for now, cid in choices:
-                s = score + (sc.step(last, cid) if last else 3 * sc.opens[cid])
+                s = score + (sc.step(last, cid) if last else sc.first(cid))
                 if slot == len(order) - 1:
                     s += 3 * sc.closes[cid]
                 if (now, cid) not in nxt or s > nxt[now, cid][0]:
@@ -173,18 +180,20 @@ def _search(order: list[str], movable: set[str], sc: _Scorer) -> list[str]:
     return fill(best)
 
 
-def heuristic(items: list[Item], movable: set[str], sequenced: set[str] = frozenset()) -> list[str]:
+def heuristic(items: list[Item], movable: set[str], sequenced: set[str] = frozenset(), host: str | None = None) -> list[str]:
     """A play order from what the clips say. Clips not in `movable` keep their slots. When every movable clip is in
-    `sequenced` (its order within its speaker is known), only how the speakers interleave is worked out."""
-    return list(_heuristic(tuple(items), frozenset(movable), frozenset(sequenced)))
+    `sequenced` (its order within its speaker is known), only how the speakers interleave is worked out.
+    `host` is the speaker who opens and asks (the format's first); without it, the one who greets the most."""
+    return list(_heuristic(tuple(items), frozenset(movable), frozenset(sequenced), host))
 
 
 @lru_cache(maxsize=8)   # the editor asks for it on every page load
-def _heuristic(items: tuple[Item, ...], movable: frozenset[str], sequenced: frozenset[str]) -> tuple[str, ...]:
+def _heuristic(items: tuple[Item, ...], movable: frozenset[str], sequenced: frozenset[str],
+               host: str | None) -> tuple[str, ...]:
     order = [i.clip_id for i in items]
     if not movable.intersection(order):
         return tuple(order)
-    sc = _Scorer(items)
+    sc = _Scorer(items, host)
     return tuple((_merge if movable <= sequenced else _search)(order, movable, sc))
 
 
@@ -275,8 +284,9 @@ def llm(items: list[Item], movable: set[str], ask) -> list[str]:
     return got
 
 
-def propose(items: list[Item], movable: set[str], ask=None, sequenced: set[str] = frozenset()) -> Proposal:
-    p = Proposal(orders={"heuristic": heuristic(items, movable, sequenced)})
+def propose(items: list[Item], movable: set[str], ask=None, sequenced: set[str] = frozenset(),
+            host: str | None = None) -> Proposal:
+    p = Proposal(orders={"heuristic": heuristic(items, movable, sequenced, host)})
     if ask is None and not settings.ai_enabled("order"):
         return p   # the order check is switched off: no model order, and no "not available" note
     reason = llm_unavailable() if ask is None else None

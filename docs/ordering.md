@@ -9,6 +9,8 @@
    time is never used.
    When the clues hardly alternate between two speakers, each recorded in a session of their own (every question, then
    every answer). The clues then order each speaker's files, the speakers are interleaved, and the order is uncertain.
+   Only files added together are compared: add both speakers' files at once, since clips already in the episode keep
+   their numbers.
 3. Alternation of Host and Guest around the clued files.
 4. In `prepare`, content ordering. It always runs a heuristic: each answer goes after the question it shares the most
    telling words with, greetings first, goodbyes last. For separate sessions each speaker's files stay in recording
@@ -36,7 +38,7 @@ flowchart TD
     inter --> spk
     spk --> unc{"prepare: was any place<br/>a guess?"}
     unc -- yes --> fresh{"edit.md written now?"}
-    fresh -- yes --> content["content order:<br/>heuristic, then the AI if it answers"]
+    fresh -- yes --> content["content order:<br/>the AI's if it answers, else the heuristic's<br/>(always the heuristic's for separate sessions)"]
     fresh -- no --> left["edit.md left as it is"]
     unc -- no --> check["AI order check, when on:<br/>a warning if it disagrees"]
     content --> edit["sections of edit.md"]

@@ -170,7 +170,8 @@ class Episode:
                 items = [contentorder.Item(cid, spk, " ".join(w.text.strip() for w in words))
                          for cid, spk, words, _ in rows]
                 sequenced = auto.sequenced()
-                prop = contentorder.propose(items, movable, ask=ask, sequenced=sequenced)
+                prop = contentorder.propose(items, movable, ask=ask, sequenced=sequenced,
+                                            host=next(iter(self.fmt.speakers), None))
                 # why: the model orders from scratch and ignores the recording times; its order stays under Sorting
                 method = "llm" if "llm" in prop.orders and not movable <= sequenced else "heuristic"
                 auto.orders.pop("heuristic", None)

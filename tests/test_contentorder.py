@@ -44,7 +44,7 @@ PLAYED = ["h1", "g1", "h2", "g2", "h3", "g3", "h4"]
 def test_heuristic_puts_each_answer_after_the_question_it_shares_words_with():
     ids = {i.clip_id for i in TALK}
     for shift in range(len(TALK)):
-        order = heuristic(TALK[shift:] + TALK[:shift], ids)
+        order = heuristic(TALK[shift:] + TALK[:shift], ids, host="Host")
         assert order[:2] == ["h1", "g1"] and order[-1] == "h4"
         assert order.index("g2") == order.index("h2") + 1 and order.index("g3") == order.index("h3") + 1
 
@@ -52,6 +52,14 @@ def test_heuristic_puts_each_answer_after_the_question_it_shares_words_with():
 def test_sequenced_clips_keep_the_order_within_their_speaker():
     ids = {i.clip_id for i in TALK}
     assert heuristic(TALK, ids, ids) == PLAYED
+
+
+def test_a_guest_who_greets_more_than_the_host_does_not_open_the_show():
+    items = [Item("h1", "Host", "Bom dia, ouvinte, começa mais um programa"), *TALK[1:2],
+             Item("g1", "Guest", "Olá, bom dia a todos, eu sou médico"), *TALK[3:]]
+    ids = {i.clip_id for i in items}
+    assert heuristic(items, ids, ids, "Host") == PLAYED
+    assert heuristic(items, ids, host="Host")[:2] == ["h1", "g1"]
 
 
 def test_sequenced_clips_allow_two_in_a_row_from_one_speaker():

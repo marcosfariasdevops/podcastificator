@@ -97,6 +97,15 @@ def test_separate_sessions_with_as_many_files_start_with_the_formats_first_speak
     assert names(plan(files, FMT, pr)) == ["h0.m4a", "g0.mp3", "h1.m4a", "g1.mp3"]
 
 
+def test_separate_sessions_with_mixed_clues_give_one_warning(tmp_path):
+    whatsapp = Probe("opus", None, None)
+    files, pr = make(tmp_path, {"PTT-20261106-WA0001.opus": whatsapp, "PTT-20261106-WA0002.opus": whatsapp,
+                                "h0.m4a": host("2026-11-06T09:00:00"), "h1.m4a": host("2026-11-06T09:01:00")})
+    a = plan(files, FMT, pr)
+    assert names(a) == ["h0.m4a", "PTT-20261106-WA0001.opus", "h1.m4a", "PTT-20261106-WA0002.opus"]
+    assert any("separate sessions" in w for w in a.warnings) and not any("mixed" in w for w in a.warnings)
+
+
 def test_separate_sessions_fill_the_numbers_left_free(tmp_path):
     files, pr = make(tmp_path, {"002_Host.m4a": None,
                                 "g0.mp3": guest("2026-11-06T08:00:00"), "g1.mp3": guest("2026-11-06T08:01:00"),

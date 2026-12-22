@@ -47,7 +47,7 @@ def from_clues(ep: Episode, truth: list[contentorder.Item], known: bool) -> tupl
         return planned, planned
     items = [contentorder.Item(p.clip_id, p.speaker, text[real[p.clip_id]].text) for p in auto.placements]
     movable = {p.clip_id for p in auto.placements if p.method != autoorder.TIMESTAMP}
-    return planned, [real[c] for c in contentorder.heuristic(items, movable, auto.sequenced())]
+    return planned, [real[c] for c in contentorder.heuristic(items, movable, auto.sequenced(), next(iter(ep.fmt.speakers), None))]
 
 
 def main() -> None:
@@ -77,11 +77,12 @@ def main() -> None:
             planned, prepared = from_clues(ep, truth, known)
             report(root, "clues", f"new, {label}", planned, want)
             report(root, "clues", f"prepare, {label}", prepared, want)
+        host = next(iter(ep.fmt.speakers), None)
         for run in range(a.runs):
             shuffled = random.Random(run).sample(truth, len(truth))
             alias = {f"{n + 1:03}": i.clip_id for n, i in enumerate(shuffled)}
             items = [contentorder.Item(new, i.speaker, i.text) for new, i in zip(alias, shuffled)]
-            orderers = {"shuffled": lambda: list(alias), "heuristic": lambda: contentorder.heuristic(items, set(alias))}
+            orderers = {"shuffled": lambda: list(alias), "heuristic": lambda: contentorder.heuristic(items, set(alias), host=host)}
             if not why:
                 orderers["llm"] = lambda: contentorder.llm(items, set(alias), contentorder._ollama_ask)
             for name, f in orderers.items():
