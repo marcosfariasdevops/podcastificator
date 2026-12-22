@@ -6,7 +6,7 @@
   "ai_feature.retakes": "Retakes and production talk",
   "editor.ai.fit.busy": "Picking cuts…",
   "editor.ai.fit.label": "Suggest cuts to fit",
-  "editor.ai.fit.title": "Ask the AI for whole lines to cut, least essential first, adding up to the {over} over. Nothing is cut until you accept; works with Speed up to fit",
+  "editor.ai.fit.title": "Ask the AI for whole sentences to cut, least essential first, adding up to the {over} over. Nothing is cut until you accept; works with Speed up to fit",
   "editor.ai.names.busy": "Finding names…",
   "editor.ai.names.label": "Suggest names",
   "editor.ai.names.title": "Ask the AI for proper names in the transcripts, to add to the vocabulary Whisper uses to spell them",

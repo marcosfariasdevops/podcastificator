@@ -60,7 +60,7 @@ shows a mm:ss field prefilled with the limit, and the command line takes `render
 too). It can be any time up to the edit's length as recorded, even above `max_duration` (a longer target speeds up less and ends over the limit; a target at or past the recorded length speeds nothing up), and `edit.max_speedup` still caps the speed-up: if the target is out of reach,
 the note reads `OVER target 12:10 by 20s even at ×1.15`. Preview, render, export and a fix all use the same target.
 
-When over the limit the web editor also offers **Suggest cuts to fit**: the local model's whole-line cuts (least essential first, adding up to the overage) as proposals to accept. With both on, the cuts shorten the edit and the speed-up covers the rest.
+When over the limit the web editor also offers **Suggest cuts to fit**: the local model's whole-sentence cuts (least essential first, adding up to the overage) as proposals to accept. With both on, the cuts shorten the edit and the speed-up covers the rest.
 
 ## Score
 

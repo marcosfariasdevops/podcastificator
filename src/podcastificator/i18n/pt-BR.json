@@ -6,7 +6,7 @@
   "ai_feature.retakes": "Repetições e conversa de bastidores",
   "editor.ai.fit.busy": "Escolhendo cortes…",
   "editor.ai.fit.label": "Sugerir cortes para caber",
-  "editor.ai.fit.title": "Peça à IA linhas inteiras para cortar, das menos essenciais às mais, somando os {over} excedentes. Nada é cortado até você aceitar; funciona junto com Acelerar para caber",
+  "editor.ai.fit.title": "Peça à IA frases inteiras para cortar, das menos essenciais às mais, somando os {over} excedentes. Nada é cortado até você aceitar; funciona junto com Acelerar para caber",
   "editor.ai.names.busy": "Procurando nomes…",
   "editor.ai.names.label": "Sugerir nomes",
   "editor.ai.names.title": "Peça à IA os nomes próprios nas transcrições, para adicionar ao vocabulário que o Whisper usa para grafá-los",
