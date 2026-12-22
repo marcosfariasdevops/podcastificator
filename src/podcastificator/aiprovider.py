@@ -118,7 +118,8 @@ def status() -> dict:
 REASONS = ("status.ollama_not_running", "status.ollama_unreachable", "status.model_not_pulled", "status.no_key",
            "status.no_model", "status.ai_off", "status.key_refused", "status.key_no_access", "status.no_such_model",
            "status.rate_limit", "status.api_error_code", "status.api_error", "status.cannot_reach_provider",
-           "status.declined", "status.too_long", "status.timeout", "status.key_no_list", "status.no_credits")
+           "status.declined", "status.too_long", "status.timeout", "status.no_topics", "status.topics_count", "status.topics_few",
+           "status.key_no_list", "status.no_credits")
 
 
 @cache

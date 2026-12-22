@@ -87,6 +87,14 @@ S.dropped = new Set(S.order); checkAt(); out(S.at);""")
     assert got == [["001", 0, None], ["001", 3, None], ["003", 0, None], ["002", 0, None], None]
 
 
+def test_a_selection_whose_start_is_gone_after_a_new_prepare_is_dropped(tmp_path):
+    got = run(tmp_path, KEYS, """
+S.at = { cid:'001', i:4 }; press('ArrowLeft', { shiftKey:true }); press('ArrowLeft', { shiftKey:true }); out(where());
+S.clips['001'].words.length = 3; checkAt(); out(where());""")
+    assert got == [["001", 2, 4], ["001", 2, None]]
+    assert "from:null, textEdited:false" in PAGE[PAGE.index("async function load() {"):]
+
+
 def test_the_page_has_one_tab_stop_for_the_words_and_lists_its_shortcuts():
     assert 'tabindex' not in re.search(r'<span class="w \$.*?</span>', PAGE, re.S)[0]     # markAt gives it to the current word only
     assert 'id="say" class="sr" role="status" aria-live="polite"' in PAGE
@@ -134,6 +142,16 @@ stop(); S.at = { cid:'001', i:1 }; cur = '003'; space(); out(events.at(-1));
 playing = '001'; whole = false; space(); space(); out(events.at(-1));      // a clip's Listen, paused, goes on with Space
 playing = '001'; whole = false; space(); S.at = { cid:'001', i:2 }; visible = true; space(); out(events.at(-1));""")
     assert got == [["001", 3], [None, {"cid": "001", "i": 4}], ["001", 4], ["003", 0], "listen 001", ["001", 2]]
+
+
+def test_a_pause_is_forgotten_once_the_episode_plays_again(tmp_path):
+    stub = re.search(r"function playFrom.*\n", PLAYER)[0]
+    got = run(tmp_path, PLAY + " playFrom", PLAYER.replace(stub, "") + """
+Object.assign(au, { readyState:1, play() { events.push([playing, au.currentTime]); } });
+S.now = { cid:'001', i:3 }; playing = '001'; whole = true; space();   // paused on a word
+visible = false; space(); out(events.at(-1));                         // goes on from it
+stop(); cur = '003'; space(); out(events.at(-1));                     // stopped and scrolled away: the clip on top""")
+    assert got == [["001", 3], ["003", 0]]
 
 
 def test_the_page_is_told_the_gap_and_says_what_the_preview_leaves_out(tmp_path, prepared_guest):

@@ -223,6 +223,8 @@ class Editor:
             "vocabulary": (self.episode.meta.get("vocabulary") or "") if self.episode else "",
             "fillers": list(self.episode.fmt.check.fillers) if self.episode else [],
             "job": self.job.dump() if self.job else None,
+            "proposals": self.episode.kept_retakes(
+                {cid: w for cid, w in self._words().items() if cid not in sel.dropped}, sel.cut) if self.episode else [],
             "episodeText": f.read_text() if self.episode and (f := self.episode.notes_file).exists() else None,
             "renders": self.renders(), "sorting": self.sorting(),
             "provenance": self.provenance(), **_dump(sel),
@@ -310,7 +312,7 @@ class Editor:
             said = {cid: v for cid, v in sel.text.items() if cid != clip_id}
             self.episode.split(sp)
             try:   # with the corrections: edit.md still names the clip that is gone, so prepare cannot read them there
-                warnings = self.episode.prepare(log=log, transcriber=self.transcriber, text=said)
+                warnings = self.episode.prepare(log=log, transcriber=self.transcriber, text=said, retakes=False)
                 self._reload()
             except Exception as e:
                 raise PrepareFailed("err.split_prepare_failed", detail=i18n.message(e)) from e
@@ -403,30 +405,54 @@ class Editor:
             return work(log, ask or contentorder.default_ask)
         return self._start(kind, run)
 
-    def retakes(self, sel: Selection, ask=None) -> dict:
-        """Start the local model's search for retakes and production talk in each kept clip. Proposals only:
+    def _per_clip(self, feature: str, sel: Selection, read, ask=None, key: str = "proposals") -> dict:
+        """Start read(cid, words, keep, ask, instruction) over each kept clip, as the job of an AI feature. Proposals only:
         it never writes edit.md."""
-        self._allowed("retakes")
+        self._allowed(feature)
 
         def work(log, ask):
-            cuts, notes, gone = [], [], None
-            for cid in sel.order:
-                if cid in sel.dropped:
-                    continue
-                if gone:   # gone or too slow: the next clips would only wait again
-                    notes.append(i18n.t("note.not_checked", cid=cid, detail=gone))
-                    continue
-                words = self._said(sel, cid)
-                keep = set(range(len(words))) - sel.cut.get(cid, set())
+            own = self.episode.instruction(feature)
+
+            def one(cid, words, keep):
                 log(i18n.t("log.asking", cid=cid, model=contentorder.model_label()))
-                try:
-                    cuts += aiassist.retakes(cid, words, keep, ask, self.episode.instruction("retakes"))
-                except contentorder.Unavailable as e:
-                    why = aiprovider.reason_text(str(e))
-                    notes.append(i18n.t("note.not_checked", cid=cid, detail=why))
-                    gone = why if isinstance(e, aiprovider.NoAnswer) else None
-            return {"proposals": [c.dump() for c in cuts], "notes": notes}
-        return self._ai("retakes", work, ask)
+                return read(cid, words, keep, ask, own)
+            clips = [(cid, words := self._said(sel, cid), set(range(len(words))) - sel.cut.get(cid, set()))
+                     for cid in sel.order if cid not in sel.dropped]
+            found, failed = aiassist.per_clip(clips, one)
+            return {key: found, "notes": [i18n.t("note.not_checked", cid=cid, detail=aiprovider.reason_text(why)) for cid, why in failed]}
+        return self._ai(feature, work, ask)
+
+    def retakes(self, sel: Selection, ask=None) -> dict:
+        """Start the search for retakes and production talk."""
+        return self._per_clip("retakes", sel, lambda cid, words, keep, ask, own: [
+            c.dump() for c in aiassist.retakes(cid, words, keep, ask, own)], ask)
+
+    def find_fillers(self, sel: Selection, ask=None) -> dict:
+        """Start the search for words that are fillers where they are, beyond the format's list (check.fillers)."""
+        known = {editdoc.tok(f) for f in self.episode.fmt.check.fillers} if self.episode else set()
+        return self._per_clip("fillers", sel, lambda cid, words, keep, ask, own: aiassist.fillers(
+            cid, words, keep, ask, known, own), ask)
+
+    def review(self, sel: Selection, ask=None) -> dict:
+        """Start the search for misheard words; the vocabulary of the show and the episode says how names are spelled."""
+        return self._per_clip("review", sel, lambda cid, words, keep, ask, own: aiassist.corrections(
+            cid, words, keep, ask, self._vocabulary(), own), ask, key="corrections")
+
+    def topics(self, clip_id: str, count: int | None = None, text: dict[str, dict[int, str]] | None = None, ask=None) -> dict:
+        """Start the search for where a clip's subject changes, for the split dialog, in `count` pieces when given."""
+        self._allowed("topics")
+        if clip_id not in self.sources:
+            raise i18n.Missing("err.no_clip", clip_id=clip_id)
+
+        def work(log, ask):
+            log(i18n.t("log.asking", cid=clip_id, model=contentorder.model_label()))
+            try:
+                cuts, labels = aiassist.topics(editdoc.corrected(self.sources[clip_id].words, (text or {}).get(clip_id)), ask,
+                                               count, self.episode.instruction("topics"))
+            except contentorder.Unavailable as e:
+                raise i18n.Failed("err.topics", detail=aiprovider.reason_text(str(e))) from e
+            return {"clip": clip_id, "cuts": cuts, "labels": labels, "notes": []}
+        return self._ai("topics", work, ask)
 
     def _vocabulary(self) -> str:
         return ", ".join(v for v in (self.episode.fmt.vocabulary, self.episode.meta.get("vocabulary")) if v)
@@ -1170,6 +1196,12 @@ def _handler(editor: Editor | None = None, ws: Workspace | None = None):
                                                      bool(body.get("resetEdit")), None if vocab is None else str(vocab)))
                 if self.path == "/api/names":
                     return self._json(editor.suggest_names(text=_load_text(body, editor.sources) if "text" in body else None))
+                if self.path == "/api/topics":
+                    n = body.get("pieces")
+                    return self._json(editor.topics(str(body.get("clip", "")), None if n is None else int(n), _load_text(body, editor.sources)))
+                if self.path == "/api/proposals/forget":
+                    editor.episode.forget_retakes() if editor.episode else None
+                    return self._json({"ok": True})
                 if self.path == "/api/vocabulary":
                     return self._json(editor.add_vocabulary(body.get("names")))
                 sel = _load(body, editor.sources)
@@ -1179,6 +1211,10 @@ def _handler(editor: Editor | None = None, ws: Workspace | None = None):
                     return self._json(editor.episode_text(sel))
                 if self.path == "/api/retakes":
                     return self._json(editor.retakes(sel))
+                if self.path == "/api/fillers":
+                    return self._json(editor.find_fillers(sel))
+                if self.path == "/api/review":
+                    return self._json(editor.review(sel))
                 if self.path == "/api/preview":
                     return self._json(editor.preview(sel, bool(body.get("speed")), _target(body)))
                 if self.path == "/api/save":

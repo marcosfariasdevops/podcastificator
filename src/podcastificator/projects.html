@@ -572,7 +572,8 @@ function wireOllama(s) {
 function aiFeaturesForm(g) {
   const off = g.saved.ai_features || {};
   const rows = prow(esc(t("settings.ai.use")), "", sw('id="aif-on"', g.saved.ai_on), "aif-on")
-    + Object.entries(g.aiFeatures).map(([k, label]) => prow(esc(label), "", sw(`id="aif-${esc(k)}" data-aif="${esc(k)}"`, off[k] !== false, !g.saved.ai_on), `aif-${esc(k)}`)).join("");
+    + Object.entries(g.aiFeatures).map(([k, label]) => prow(esc(label), "", sw(`id="aif-${esc(k)}" data-aif="${esc(k)}"`, off[k] !== false, !g.saved.ai_on), `aif-${esc(k)}`)).join("")
+    + prow(esc(t("settings.ai.after_prepare")), esc(t("settings.ai.after_prepare_sub")), sw('id="aif-after"', g.saved.ai_after_prepare, !g.saved.ai_on || off.retakes === false), "aif-after");
   return group(esc(t("settings.ai.title")), rows, { desc: esc(t("settings.ai.hint")) }) + `<p class="err" id="aif-err"></p>`;
 }
 function wireAiFeatures(g) {
@@ -583,6 +584,7 @@ function wireAiFeatures(g) {
     catch (e) { $("aif-err").textContent = e.message; undo(); }
   };
   $("aif-on").onchange = e => put({ ai_on: e.target.checked }, () => { e.target.checked = !e.target.checked; });
+  $("aif-after").onchange = e => put({ ai_after_prepare: e.target.checked }, () => { e.target.checked = !e.target.checked; });
   boxes().forEach(b => b.onchange = () =>
     put({ ai_features: Object.fromEntries(boxes().map(x => [x.dataset.aif, x.checked])) }, () => { b.checked = !b.checked; }));
 }

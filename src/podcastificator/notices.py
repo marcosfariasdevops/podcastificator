@@ -16,7 +16,7 @@ from . import i18n, settings
 # The English labels; describe() words them through the catalogue (notice.kind.<kind>).
 KINDS = {"prepare": "Prepare", "export": "Export", "render": "Render", "fix": "Fix", "check": "Check",
          "order": "Order check", "retakes": "Retakes search", "fitcuts": "Cuts to fit", "eptext": "Episode text",
-         "names": "Names search"}
+         "names": "Names search", "review": "Transcript review", "topics": "Split by topic", "fillers": "Filler search"}
 
 
 @dataclass(frozen=True)

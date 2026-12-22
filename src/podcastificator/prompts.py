@@ -25,6 +25,14 @@ DEFAULTS = {
     "names": (
         "List the proper names: people, places, organisations, brands and show names, spelled as they are normally "
         "written."),
+    "review": (
+        "List the words the speech recognition misheard: misspelled names, and words that make no sense where they are "
+        "but sound like ones that do. Do not change grammar, style, slang or repetition: people talk that way."),
+    "topics": "Find where the subject changes or a new question starts, so that each piece is about one thing.",
+    "fillers": (
+        "List the filler words: words said only to gain time or keep contact, such as 'tipo', 'né', 'assim', 'like' or "
+        "'you know', that can go without changing the sentence. Leave out the ones that carry meaning, such as 'um tipo "
+        "de música' or 'I like it'."),
 }
 
 ANSWER = {
@@ -36,6 +44,14 @@ ANSWER = {
     "eptext": ('Answer with a JSON object {"title": "...", "description": "...", "topics": ["...", "..."]} and nothing '
                "else."),
     "names": "Answer with a JSON array of strings and nothing else; [] if there are none.",
+    "review": ('Answer with a JSON array of objects like [{"line": 3, "heard": "quiter", "said": "Cuité", "nth": 1}], where '
+               "heard is copied from that line, said is what was spoken and nth tells which one when the line has heard more "
+               "than once, and nothing else. Answer [] if nothing was misheard."),
+    "topics": ('Answer with a JSON array with one object per piece, like [{"line": 1, "label": "childhood"}, {"line": 12, '
+               '"label": "first record"}], where line is the first line of the piece and label is two to five words, and '
+               "nothing else."),
+    "fillers": ('Answer with a JSON array of objects like [{"line": 3, "word": "tipo", "nth": 1}], where nth tells which one '
+                "when the line has the word more than once, and nothing else. Answer [] if there are none."),
 }
 
 
