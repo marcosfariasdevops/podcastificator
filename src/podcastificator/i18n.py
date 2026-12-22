@@ -117,8 +117,15 @@ class Coded:
         self.key, self.values = key, values
         super().__init__(t(key, DEFAULT, **values))
 
+    def __reduce__(self):   # why: an exception is copied by calling its class with str(self), which is no key
+        return _coded, (type(self), self.key, self.values)
+
     def message(self, lang: str | None = None) -> str:
         return t(self.key, lang, **self.values)
+
+
+def _coded(cls, key: str, values: dict) -> Coded:
+    return cls(key, **values)
 
 
 class Invalid(Coded, ValueError):

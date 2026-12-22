@@ -1,5 +1,6 @@
 """Checks and score in the page: no English left in pt-BR, from a new or an older score.json, and repeated findings
 about the recordings show and count as one (#121)."""
+import copy
 import json
 import re
 import shutil
@@ -7,7 +8,7 @@ import subprocess
 
 import pytest
 
-from podcastificator import check, i18n, score, webui
+from podcastificator import check, editdoc, i18n, score, webui
 
 BAD = score.Measured(loudness=-19.5, target=-16, true_peak_over=1.5, lra=12.5, clip_spread=2.5, worst_snr=20,
                      dead_air=3.5, splices=4, hard_cuts=2, fillers=7, minutes=2, over=0.1)
@@ -49,8 +50,11 @@ def test_the_times_left_out_are_worded_live_and_from_an_older_score():
 
 
 def test_a_stale_render_says_why_in_portuguese():
-    note = i18n.Note("warn.render_stale", name="a.mp3", detail=i18n.Invalid("warn.clip_twice", id="001"))
-    assert i18n.t("warn.clip_twice", "pt-BR", id="001") in note.message("pt-BR")
+    with pytest.raises(ValueError, match="section '## 009' does not match any clip") as e:   # a clip split or renamed since
+        editdoc.read("# T\n\n## 009 · Host\n\nhi\n", {})
+    note = i18n.Note("warn.render_stale", name="a.mp3", detail=e.value)
+    for n in (note, copy.deepcopy(note)):
+        assert "a seção '## 009' não corresponde a nenhum clipe" in n.message("pt-BR")
 
 
 def test_the_page_groups_repeated_findings_about_the_recordings(tmp_path):
@@ -58,11 +62,15 @@ def test_the_page_groups_repeated_findings_about_the_recordings(tmp_path):
     if not node:
         pytest.skip("no node")
     page = webui.PAGE.read_text(encoding="utf-8")
-    script = re.search(r"^const RECORDING = .*?(?=^// a group opens)", page, re.S | re.M)[0] + """
-const tn = () => '';
+    script = re.search(r"^const esc = .*?$", page, re.M)[0] + re.search(
+        r"^const RECORDING = .*?(?=^const findings)", page, re.S | re.M)[0] + """
+const tn = () => '', linkNote = n => n, S = { openGroups: new Set() };
 const codes = ['note.raw_clips', 'note.hard_cuts.one', 'note.raw_clips', 'note.clip_noisy', 'note.raw_clips', null];
 console.log(JSON.stringify(grouped(['a', 'b', 'c', 'd', 'e', 'f'], codes)));
+console.log(finding({ code: 'note.raw_clips', notes: ['a', 'c'] }, 'x"><img>.mp3'));
 """
     (tmp_path / "g.js").write_text(script)
-    out = json.loads(subprocess.run([node, str(tmp_path / "g.js")], capture_output=True, text=True, check=True).stdout)
+    listed, html = subprocess.run([node, str(tmp_path / "g.js")], capture_output=True, text=True, check=True).stdout.split("\n", 1)
+    out = json.loads(listed)
+    assert "<img>" not in html and 'data-group="x&quot;&gt;' in html   # a render's file name is not markup
     assert [g["notes"] for g in out] == [["b"], ["f"], ["a", "c", "e"], ["d"]]   # fixable first; clipping is one item

@@ -383,6 +383,7 @@
   "err.project_name_required": "give the project a name",
   "err.pull_failed": "pull of {name} failed ({kind}: {detail})",
   "err.remove_refused": "ollama refused to remove {name} ({code})",
+  "err.section_no_clip": "edit.md: section '## {cid}' does not match any clip",
   "err.serve_exited": "ollama serve exited with {code}",
   "err.serve_not_started": "ollama serve did not start",
   "err.settings_obj": "settings: a JSON object of keys to change",

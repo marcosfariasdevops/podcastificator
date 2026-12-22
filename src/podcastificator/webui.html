@@ -531,7 +531,7 @@ function grouped(notes = [], codes) {   // findings as {code, notes}: what the e
   return [...edit, ...[...rec].map(([code, notes]) => ({ code, notes }))];
 }
 // a group opens to its clips; `where` keeps each list's open ones apart when the page is drawn again
-const finding = (g, where) => g.notes.length < 2 ? linkNote(g.notes[0]) : `<details class="grp" data-group="${where}:${g.code}" ${
+const finding = (g, where) => g.notes.length < 2 ? linkNote(g.notes[0]) : `<details class="grp" data-group="${esc(where)}:${g.code}" ${
   S.openGroups.has(`${where}:${g.code}`) ? 'open' : ''}><summary>${esc(RECORDING[g.code](g.notes.length))}</summary>${g.notes.map(n => `<p>${linkNote(n)}</p>`).join('')}</details>`;
 const findings = r => grouped((r?.score?.notes ?? []).filter((n, i) => !isOver(r.score.notesCodes, i)),
   (r?.score?.notesCodes ?? []).filter((c, i) => !isOver(r.score.notesCodes, i)));

@@ -383,6 +383,7 @@
   "err.project_name_required": "dê um nome ao projeto",
   "err.pull_failed": "o download de {name} falhou ({kind}: {detail})",
   "err.remove_refused": "o Ollama se recusou a remover {name} ({code})",
+  "err.section_no_clip": "edit.md: a seção '## {cid}' não corresponde a nenhum clipe",
   "err.serve_exited": "ollama serve terminou com o código {code}",
   "err.serve_not_started": "ollama serve não iniciou",
   "err.settings_obj": "settings: um objeto JSON com as chaves a mudar",
