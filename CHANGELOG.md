@@ -9,6 +9,7 @@ formats, commands and files.
 ### Added
 
 - A word's text can be corrected in the editor: **Correct words** above the transcript, or a double click on the word. Its audio, its times and the cuts do not change, Ctrl+Z undoes it, and the AI features read the corrected text. `edit.md` keeps it as `Cuité<!--was quiter-->`.
+- **Settings → AI → Instructions**: what each AI feature is asked can be rewritten, with **Restore default**. A show can have its own under `ai.prompts` in its format.
 
 ### Changed
 
@@ -22,7 +23,10 @@ formats, commands and files.
 - Host and guest files recorded in separate sessions were placed as every question, then every answer (or the reverse), and the order was called certain. The speakers are now interleaved, each in recording order, then matched by content in `prepare`, with a warning to check the order.
 - **Find retakes** and **Suggest cuts to fit** propose whole sentences. They took each Whisper segment for a sentence, and an accepted cut could leave half of one.
 - The local model gets a context that holds the whole transcript: Ollama's default of 4096 tokens cut longer episodes short without a word. Cuts to fit and the episode text of a longer episode are asked for in parts, and what still does not fit is reported instead of answered from half the text.
+- **Suggest cuts to fit** says which parts of a long transcript got no answer, and why. When the model's server is gone or too slow, the AI jobs stop instead of waiting once per part or clip.
 - The notes of the AI order check are translated.
+- Clipping, dropouts and other findings of one kind about the recordings show as one item that opens to list each clip, and what the edit can fix comes first; one clipping note per clip hid the rest.
+- In Portuguese, the score's grade and breakdown, the "+N more" of a list of times and the reason an old render can no longer be checked are no longer in English.
 
 ## [0.5.0] - 2026-12-21
 

@@ -10,10 +10,12 @@ import copy
 import os
 import re
 import shutil
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import yaml
+
+from . import prompts
 
 DEFAULTS: dict = {
     "name": None,  # falls back to the file name
@@ -34,6 +36,7 @@ DEFAULTS: dict = {
     "check": {"silence_db": -50, "silence_min": 1.5, "loudness_tolerance": 1.0, "clip_spread": 3.0,
               "lra_max": 10, "snr_min": 20,
               "fillers": None},
+    "ai": {"prompts": {}},   # {feature: instruction} of this show, over the ones in Settings (prompts.DEFAULTS)
 }
 # None for edit.autocut_phrases and check.fillers: the format's language picks them (LANGUAGES).
 
@@ -91,7 +94,7 @@ def defaults() -> dict:
     return d
 
 
-FREE_FORM = {"speakers", "chains"}  # user-named keys inside these maps
+FREE_FORM = {"speakers", "chains", "ai.prompts"}  # user-named keys inside these maps (_build checks the prompts')
 
 # ffmpeg encoder arguments per output format.
 CODECS = {
@@ -213,6 +216,7 @@ class Format:
     transcription: TranscriptionSettings
     check: CheckSettings
     speaker_rules: tuple[SpeakerRule, ...] = ()
+    prompts: dict[str, str] = field(default_factory=dict)   # AI feature -> this show's instruction (prompts.py)
 
     def guess_speaker(self, p) -> str | None:
         """Speaker of the first speaker_rules entry that matches probe `p` (.codec, .handler), else None."""
@@ -345,12 +349,25 @@ def _build(path: Path, d: dict) -> Format:
         raise FormatError(f"check.fillers must be a list of words, got {fillers!r}")
     check = CheckSettings(*(float(c[k]) for k in nums), tuple(f.strip() for f in fillers))
 
+    if not isinstance(d["ai"] or {}, dict):
+        raise FormatError("ai must be a mapping, with the instructions under prompts")
+    own = (d["ai"] or {}).get("prompts") or {}
+    if not isinstance(own, dict):
+        raise FormatError("ai.prompts must map an AI feature to its instruction")
+    for k, v in own.items():
+        if why := prompts.problem(k, v):
+            raise FormatError(f"ai.prompts.{k}: " + {
+                "unknown": f"unknown AI feature (known: {', '.join(prompts.DEFAULTS)})",
+                "empty": "must be a text; leave the key out to use the one in Settings",
+                "long": f"longer than {prompts.MAX_LENGTH} characters"}[why])
+
     return Format(
         path=path, name=d["name"] or path.stem, language=d["language"], max_duration=d["max_duration"],
         vocabulary=d["vocabulary"] or "", clip_re=clip_re, chains=chains, speakers=speakers,
         edit=edit, output=output,
         transcription=TranscriptionSettings(d["transcription"]["model"], d["transcription"]["compute_type"]),
         check=check, speaker_rules=_speaker_rules(d["speaker_rules"]),
+        prompts={k: v.strip() for k, v in own.items()},
     )
 
 

@@ -100,7 +100,12 @@ def test_a_refusal_or_a_refused_key_is_unavailable(monkeypatch):
     resp = httpx2.Response(401, request=httpx2.Request("POST", "https://api.anthropic.com/v1/messages"))
     err = anthropic.AuthenticationError("bad key", response=resp, body=None)
     monkeypatch.setattr(aiprovider, "_client", lambda p: FakeClaude(error=err))
-    with pytest.raises(contentorder.Unavailable, match="refused the API key"):
+    with pytest.raises(contentorder.Unavailable, match="refused the API key") as e:
+        aiprovider.ask("hi")
+    assert not isinstance(e.value, aiprovider.NoAnswer)
+    slow = anthropic.APITimeoutError(request=resp.request)   # gone or too slow: the job does not ask for more
+    monkeypatch.setattr(aiprovider, "_client", lambda p: FakeClaude(error=slow))
+    with pytest.raises(aiprovider.NoAnswer, match="cannot reach"):
         aiprovider.ask("hi")
 
 
