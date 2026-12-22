@@ -618,7 +618,7 @@ def test_fit_cuts_job_proposes_without_writing(tmp_path, prepared_guest):
     assert j["error"] is None and len(r["proposals"]) == 1 and r["over"] > 0
     assert ep.edit_md.read_bytes() == before
     page = webui.PAGE.read_text()
-    assert "data-ai-fit" in page and "function fitCuts" in page
+    assert "data-ai-fit" in page and "editor.ai.fit.fits" in page
 
 
 def test_episode_text_job_writes_notes_and_keeps_a_bak(tmp_path, prepared_guest):

@@ -598,7 +598,7 @@ function promptsForm(g) {
      <p class="mute">${esc(t("settings.prompts.fixed"))}</p><p class="mute"><code>${esc(p.answer)}</code></p>
      <p><button type="button" data-prompt-save="${esc(k)}">${esc(t("settings.prompts.save"))}</button>
        <button type="button" class="quiet" data-prompt-reset="${esc(k)}">${esc(t("settings.prompts.restore"))}</button>
-       <span class="mute" role="status" data-prompt-msg="${esc(k)}"></span></p>`, k === open || k in drafts)).join(""), { desc: esc(t("settings.prompts.hint")) });
+       <span class="mute" role="status" data-prompt-msg="${esc(k)}">${k in drafts ? esc(t("settings.prompts.unsaved")) : ""}</span></p>`, k === open || k in drafts)).join(""), { desc: esc(t("settings.prompts.hint")) });
 }
 function wirePrompts(g) {
   const at = (attr, k) => document.querySelector(`[data-${attr}="${k}"]`);
@@ -613,7 +613,10 @@ function wirePrompts(g) {
       msg.className = "mute"; msg.textContent = t("settings.prompts.saved");
     } catch (e) { msg.className = "err"; msg.textContent = e.message; }
   };
-  document.querySelectorAll("[data-prompt]").forEach(a => a.oninput = () => { drafts[a.dataset.prompt] = a.value; });
+  document.querySelectorAll("[data-prompt]").forEach(a => a.oninput = () => {
+    const k = a.dataset.prompt, msg = at("prompt-msg", k);
+    drafts[k] = a.value; msg.className = "mute"; msg.textContent = t("settings.prompts.unsaved");
+  });
   document.querySelectorAll("[data-prompt-save]").forEach(b => b.onclick = () => put(b.dataset.promptSave, at("prompt", b.dataset.promptSave).value));
   document.querySelectorAll("[data-prompt-reset]").forEach(b => b.onclick = () => put(b.dataset.promptReset, null));
   if (shownPrompt === location.hash) return;

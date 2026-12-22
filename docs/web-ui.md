@@ -69,15 +69,20 @@ larger context takes more memory. A cloud provider gets everything in one reques
 usable answer from **Suggest cuts to fit** is named in a note with the reason, and the others still count; when the server
 is gone or takes too long, the remaining parts (or clips) are not asked.
 
-**Find retakes** (Edit step) asks the AI for false starts and production talk inside clips, shown underlined
+The **Assistant** tab, beside **Steps** and **Issues**, holds every AI feature that is on: what it does, its button, its
+results and a link to its instruction in Settings. With no AI set up it says so once, with the link to set it up. The
+number on the tab counts the proposals waiting for you. Over the limit, the Edit step links to it. In the page of
+`podcastificator edit`, which has no Settings, the instruction links are left out.
+
+**Find retakes** asks the AI for false starts and production talk inside clips, shown underlined
 and listed with **Cut** / **Cut all**; nothing is cut until you accept, and the button is greyed with the reason when
 the AI is not set up.
 
-**Suggest names** (Prepare step) lists proper names the local model finds in the transcripts with checkboxes; checked
+**Suggest names** lists proper names the local model finds in the transcripts with checkboxes; checked
 ones are appended to `vocabulary` in episode.yaml, and Whisper uses them from the next **Prepare…**, which is not
 started for you.
 
-**Generate episode text** (Steps tab) asks the local model for a title, a short description and topic bullets from the
+**Generate episode text** asks the local model for a title, a short description and topic bullets from the
 text you kept, writes them to `out/<name>-notes.md` and shows them in an editable box with **Copy**; generating again
 keeps the previous file as `.bak`.
 
