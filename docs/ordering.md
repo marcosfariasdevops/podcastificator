@@ -47,7 +47,7 @@ flowchart TD
 ```
 
 The answer of the AI order check is kept in `episode.yaml`, and the AI is asked again only when the clips, their
-transcripts, the AI provider (or its base URL) or the model change. **Check order with AI** follows the same rule.
+transcripts, the instruction, the AI provider (or its base URL) or the model change. **Check order with AI** follows the same rule.
 
 Every guess prints a warning, for example `005_Guest.mp3 ← guest-a.mp3 (placed by alternation, check it)`.
 `new --dry-run` previews and writes nothing. The result is recorded under `auto_order:` in `episode.yaml`.

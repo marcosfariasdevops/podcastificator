@@ -36,6 +36,13 @@ OpenAI or OpenCode API (see the README). With OpenCode, the model is picked from
 
 **Settings → AI** has a switch per AI feature (order check, retakes, cuts to fit, episode text, proper names), all on by default, and a **Use the AI features** switch for the whole AI. The switches are about the feature, so they hold for every provider (local, Claude, OpenAI, OpenCode). A feature that is off has no button in the episode page and its endpoint (`/api/order`, `/api/retakes`, `/api/fit-cuts`, `/api/episode-text`, `/api/names`) answers 403 with the reason; `prepare` skips the order check, with no "AI not available" note, and still orders by the heuristic. Turning the whole AI off also stops the app's own `ollama serve` and keeps it from starting (the system's Ollama or a URL is left alone, as are the cloud providers' keys); it is refused while a job runs. While the AI is off the Local AI setup and the model pull are refused (their buttons are greyed) rather than starting Ollama, and Sorting offers no "Content (local model)" order. They are the `ai_on` and `ai_features` keys of `settings.json`.
 
+**Settings → AI → Instructions** shows what each feature is asked and lets you rewrite it (up to 2,000 characters), with
+**Restore default**. Only the instruction is yours: the app always adds what it needs around it, so there are no
+placeholders to keep. That is the transcript, the episode's title or the seconds to cut, and the answer format, which is
+shown read-only. An instruction equal to the default is not stored (`ai_prompts` in `settings.json`), and a show can set
+its own in its [format](formats.md), which wins. After a change to the order check's instruction, **Check order with
+AI** (and **Prepare**, for files that came numbered) asks again.
+
 Which model an AI button asks, and when it answers no:
 
 ```mermaid
@@ -58,7 +65,9 @@ a line of the transcript does.
 The app asks Ollama for a context of 4k, 8k or 16k tokens, the smallest that holds the transcript and the answer. A longer
 episode is sent in parts for **Suggest cuts to fit** and **Generate episode text**; the order check needs all clips at
 once and says when they are too long. These sizes replace the default of the Ollama instance, also a larger one, and a
-larger context takes more memory. A cloud provider gets everything in one request.
+larger context takes more memory. A cloud provider gets everything in one request. A part of the transcript that gets no
+usable answer from **Suggest cuts to fit** is named in a note with the reason, and the others still count; when the server
+is gone or takes too long, the remaining parts (or clips) are not asked.
 
 **Find retakes** (Edit step) asks the AI for false starts and production talk inside clips, shown underlined
 and listed with **Cut** / **Cut all**; nothing is cut until you accept, and the button is greyed with the reason when

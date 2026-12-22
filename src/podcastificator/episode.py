@@ -171,7 +171,7 @@ class Episode:
                          for cid, spk, words, _ in rows]
                 sequenced = auto.sequenced()
                 prop = contentorder.propose(items, movable, ask=ask, sequenced=sequenced,
-                                            host=next(iter(self.fmt.speakers), None))
+                                            host=next(iter(self.fmt.speakers), None), instruction=self.instruction("order"))
                 # why: the model orders from scratch and ignores the recording times; its order stays under Sorting
                 method = "llm" if "llm" in prop.orders and not movable <= sequenced else "heuristic"
                 auto.orders.pop("heuristic", None)
@@ -196,17 +196,21 @@ class Episode:
             self.edit_md.write_text(editdoc.write(self.title, rows, provenance=provenance, note=note))
         return warnings
 
+    def instruction(self, feature: str) -> str:
+        """What the AI is asked for `feature` in this show: the format's own instruction, else the one in Settings."""
+        return self.fmt.prompts.get(feature) or settings.ai_prompt(feature)
+
     def check_order(self, ready: list, ask=None) -> list[str]:
         """Ask the local model to order the numbered clips; warn when it disagrees with the numbering. Its answer
-        is kept in auto_order (offered under Sorting) and asked again only when the prompt (so a clip or transcript),
-        the provider, its base URL or the model changes."""
+        is kept in auto_order (offered under Sorting) and asked again only when the prompt (so a clip, a transcript or
+        the instruction), the provider, its base URL or the model changes."""
         if not settings.ai_enabled("order"):   # switched off in Settings: skipped, no note
             return []
         items = [contentorder.Item(p.clip.id, p.clip.speaker, " ".join(w.text.strip() for w in p.words)) for p in ready]
         ids = [i.clip_id for i in items]
         provider = aiprovider.provider()
         asked = (provider, aiprovider.base_url() if provider == "openai" else None, contentorder.model_label(),
-                 contentorder.order_prompt(items, set(ids)))
+                 contentorder.order_prompt(items, set(ids), self.instruction("order")))
         key = hashlib.sha256(repr(asked).encode()).hexdigest()[:16]
         auto = self.auto_order or autoorder.AutoOrder()
         got = auto.orders.get("llm")
@@ -214,7 +218,7 @@ class Episode:
             if ask is None and contentorder.llm_unavailable():
                 return []
             try:
-                got = contentorder.llm(items, set(ids), ask or contentorder.default_ask)
+                got = contentorder.llm(items, set(ids), ask or contentorder.default_ask, self.instruction("order"))
             except contentorder.Unavailable as e:
                 return [i18n.Note("note.order_unchecked", reason=i18n.Reason(str(e)))]
             auto.orders["llm"] = got
