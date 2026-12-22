@@ -26,6 +26,7 @@
   "editor.as.fitcuts": "Picks what to cut when the episode is over its limit.",
   "editor.as.instruction": "Instruction",
   "editor.as.instruction_title": "What this feature asks the AI, in Settings",
+  "editor.as.leave": "The proposals waiting in the Assistant are lost when this page closes. Open Settings?",
   "editor.as.names": "Finds names for the vocabulary Whisper spells by.",
   "editor.as.order": "Compares the order of the clips with what is said in them.",
   "editor.as.retakes": "Finds false starts and talk about the recording inside the clips.",

@@ -1296,6 +1296,9 @@ document.addEventListener('click', e => {   // a button pressed with the box ope
   away = false;
 }, true);
 document.addEventListener('input', e => { if (e.target.id === 'ep-text') S.episodeText = e.target.value; });
+document.addEventListener('click', e => {   // the app window has one page: a link to Settings replaces this one, with what waits in the Assistant
+  if (e.target.closest('.as .go a') && document.documentElement.dataset.shell === 'window' && aiWaiting() && !confirm(t('editor.as.leave'))) e.preventDefault();
+});
 function askQuit() {   // the editor's own question before a quit: unsaved edits, or a split dialog with work in it
   const split = typeof SP !== 'undefined' && SP && !spDefault();
   return !(dirty() || split) || confirm(t('editor.quit.unsaved'));
