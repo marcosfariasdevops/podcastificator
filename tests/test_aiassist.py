@@ -2,9 +2,9 @@ import json
 
 import pytest
 
-from podcastificator import aiassist
+from podcastificator import aiassist, contentorder, prompts
 from podcastificator.aiassist import Cut
-from podcastificator.contentorder import Unavailable, tokens
+from podcastificator.contentorder import NoAnswer, Unavailable, tokens
 from podcastificator.transcribe import Word
 from test_editing import words
 
@@ -50,7 +50,7 @@ def test_sentences_do_not_end_at_an_abbreviation_nor_leave_a_stray_word():
 
 def test_fit_cuts_does_not_count_the_time_of_struck_words():
     w = words("a b c d.")
-    cuts, secs = aiassist.fit_cuts([("001", w, {0, 3})], 5, ask=lambda p: "[1]")
+    cuts, secs, _ = aiassist.fit_cuts([("001", w, {0, 3})], 5, ask=lambda p: "[1]")
     assert cuts[0].words == (0, 3) and secs == pytest.approx(0.8)
 
 
@@ -74,10 +74,10 @@ def test_retakes_without_kept_words_does_not_ask():
 
 def test_fit_cuts_takes_sentences_in_the_models_order_until_the_overage_is_covered():
     w, seen = words("a b. c d. e f."), []
-    cuts, secs = aiassist.fit_cuts([("001", w, set(range(6)))], 1.0, ask=lambda p: seen.append(p) or "[3, 1, 2]")
+    cuts, secs, _ = aiassist.fit_cuts([("001", w, set(range(6)))], 1.0, ask=lambda p: seen.append(p) or "[3, 1, 2]")
     assert cuts == [Cut("001", (4, 5), "1s"), Cut("001", (0, 1), "1s")] and secs == pytest.approx(1.8)
     assert "1 seconds longer" in seen[0] and "3. (1s) e f." in seen[0]
-    assert aiassist.fit_cuts([("001", w, set(range(6)))], 1.0, ask=lambda p: "[99, true]") == ([], 0)
+    assert aiassist.fit_cuts([("001", w, set(range(6)))], 1.0, ask=lambda p: "[99, true]") == ([], 0, [])
     with pytest.raises(Unavailable):
         aiassist.fit_cuts([("001", w, set(range(6)))], 1.0, ask=lambda p: "no")
 
@@ -113,7 +113,7 @@ def test_fit_cuts_asks_a_long_episode_in_parts_that_share_the_overage():
         prompts.append(p)
         numbers = [int(row.split(".")[0]) for row in p.split("\n\n", 1)[1].splitlines()]
         return str([999, 1, *numbers])   # 1 is of the first part only
-    cuts, secs = aiassist.fit_cuts([("001", w, set(range(80)))], 9, ask, limit=60)
+    cuts, secs, _ = aiassist.fit_cuts([("001", w, set(range(80)))], 9, ask, limit=60)
     assert len(prompts) > 2 and all(tokens(p.split("\n\n", 1)[1]) <= 60 for p in prompts)
     assert 9 <= secs < 11 and len({c.words for c in cuts}) == len(cuts)
     assert max(c.words[0] for c in cuts) > 40   # not all from the start
@@ -139,12 +139,12 @@ def test_fit_cuts_one_bad_part_does_not_lose_the_others_and_empty_parts_are_skip
         n.append(0)
         rows = p.split("\n\n", 1)[1].splitlines()
         return "sorry" if len(n) == 2 else str([int(r.split(".")[0]) for r in rows])
-    cuts, secs = aiassist.fit_cuts([("001", w, set(range(80)))], 9, ask, limit=60)
+    cuts, secs, _ = aiassist.fit_cuts([("001", w, set(range(80)))], 9, ask, limit=60)
     assert secs >= 9 and len(n) > 2
     with pytest.raises(Unavailable):   # no part answered
         aiassist.fit_cuts([("001", w, set(range(80)))], 9, lambda p: "sorry", limit=60)
     flat = [Word(i * 0.5, i * 0.5 + (0.4 if i < 20 else 0), "a.", 0) for i in range(80)]   # the last parts last 0 s
-    assert aiassist.fit_cuts([("001", flat, set(range(80)))], 9, lambda p: "[]", limit=60) == ([], 0)
+    assert aiassist.fit_cuts([("001", flat, set(range(80)))], 9, lambda p: "[]", limit=60) == ([], 0, [])
 
 
 def test_episode_text_sums_up_a_long_transcript_in_parts_first():
@@ -163,3 +163,34 @@ def test_episode_text_sums_up_a_long_transcript_in_parts_first():
     assert "part 1 of" in prompts[0] and "a summary, part by part," in prompts[-1] and "short x" in bodies[-1]
     with pytest.raises(Unavailable):   # summaries that do not get shorter must not loop for ever
         aiassist.episode_text("E", text, lambda p: json.dumps({"title": "T", "description": "d" * 999, "topics": []}), limit=100)
+
+
+def test_fit_cuts_says_which_parts_got_no_answer_and_stops_at_a_dead_server():
+    w, n = words("a b. " * 40), []
+
+    def ask(p):
+        n.append(0)
+        if len(n) == 2:
+            return "sorry"
+        if len(n) == 3:
+            raise NoAnswer("llm: the local model took too long to answer")
+        return "[1]"
+    cuts, _, failed = aiassist.fit_cuts([("001", w, set(range(80)))], 30, ask, limit=60)
+    total = failed[0][1]
+    assert len(n) == 3 < total and len(cuts) == 1
+    assert failed == [(2, total, "llm: answer was not valid JSON"), (3, total, "llm: the local model took too long to answer")]
+
+
+def test_a_changed_instruction_replaces_the_default_and_keeps_the_answer_format():
+    w, seen = words("a b. c d."), []
+    ask = lambda p: seen.append(p) or '["x"]'  # noqa: E731
+    text = lambda p: seen.append(p) or '{"title": "T", "description": "", "topics": []}'  # noqa: E731
+    aiassist.retakes("001", w, {0, 1}, ask, "MINE")
+    aiassist.fit_cuts([("001", w, {0, 1})], 1, ask, instruction="MINE")
+    aiassist.names("x", ask, "MINE")
+    aiassist.episode_text("Show", "x", text, instruction="MINE")
+    order = contentorder.order_prompt([contentorder.Item("001", "Host", "x")], set(), "MINE")
+    for feature, p in zip(("retakes", "fitcuts", "names", "eptext", "order"), [*seen, order]):
+        assert "MINE" in p and prompts.DEFAULTS[feature] not in p and prompts.ANSWER[feature] in p
+    assert "at least 1." in seen[1] and '"Show"' in seen[3]   # what the request itself needs is always said
+    assert prompts.DEFAULTS["names"] in prompts.build("names", "", "x")

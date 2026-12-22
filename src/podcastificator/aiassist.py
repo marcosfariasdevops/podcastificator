@@ -11,8 +11,8 @@ import math
 import re
 from dataclasses import dataclass
 
-from . import editdoc
-from .contentorder import Unavailable, tokens
+from . import editdoc, prompts
+from .contentorder import NoAnswer, Unavailable, tokens
 from .transcribe import Word
 
 
@@ -76,23 +76,14 @@ class Cut:
         return {"clip": self.clip_id, "words": list(self.words), "why": self.why}
 
 
-PROMPT = (
-    "This is the transcript of one audio clip of a podcast, one numbered line per sentence. "
-    "List the lines to cut: (a) false starts and retakes: a sentence the speaker abandons or gets wrong and then "
-    "says again; keep the last complete take and list the earlier ones; (b) production talk meant for the people "
-    "recording, not for listeners (about the recording itself, e.g. 'vou gravar de novo', 'pode cortar essa parte', "
-    "'deixa eu começar de novo'). Answer with a JSON array of objects like [{\"line\": 3, \"why\": \"retake\"}] "
-    "where why is \"retake\" or \"production talk\", and nothing else. Answer [] if nothing should be cut."
-)
-
-
-def retakes(clip_id: str, words: list[Word], keep: set[int], ask) -> list[Cut]:
+def retakes(clip_id: str, words: list[Word], keep: set[int], ask, instruction: str | None = None) -> list[Cut]:
     # shortcut: whole sentences only, word spans when the model can quote them reliably
     ls = sentences(words, keep)
     if not ls:
         return []
     text = "\n".join(f"{n}. {' '.join(words[i].text.strip() for i in idx)}" for n, idx in enumerate(ls, 1))
-    got = answer_json(ask(f"{PROMPT}\n\n{text}"))
+    got = answer_json(ask(prompts.build(
+        "retakes", "This is the transcript of one audio clip of a podcast, one numbered line per sentence.", text, instruction)))
     if not isinstance(got, list):
         raise Unavailable("llm: answer was not a list of lines")
     out, seen = [], set()
@@ -119,15 +110,17 @@ def _parts(items: list, limit: int | None, size) -> list[list]:
 
 
 def fit_cuts(clips: list[tuple[str, list[Word], set[int]]], over: float, ask, limit: int | None = None,
-             on_part=lambda n, total: None) -> tuple[list[Cut], float]:
-    """Whole sentences to cut, least essential first, until their seconds reach `over`: (cuts, seconds taken). An
-    episode over `limit` tokens is asked for in parts, each to give up its share of the seconds; one with no usable
-    answer leaves its share to the next ones. on_part(n, total) is called before each part."""
+             on_part=lambda n, total: None, instruction: str | None = None
+             ) -> tuple[list[Cut], float, list[tuple[int, int, str]]]:
+    """Whole sentences to cut, least essential first, until their seconds reach `over`: (cuts, seconds taken, the parts
+    not answered as (part, how many parts, why)). An episode over `limit` tokens is asked for in parts, each to give up
+    its share of the seconds; one with no usable answer leaves its share to the next ones. on_part(n, total) is called
+    before each part."""
     flat = [(cid, idx, _seconds(words, idx), " ".join(words[i].text.strip() for i in idx))
             for cid, words, keep in clips for idx in sentences(words, keep)]
     rows = [(n, secs, f"{n}. ({secs:.0f}s) {t}\n") for n, (_, _, secs, t) in enumerate(flat, 1)]
     left = sum(r[1] for r in rows) or 1.0
-    out, taken, answered, failed = [], 0.0, False, None
+    out, taken, answered, failed = [], 0.0, False, []
     parts = _parts(rows, limit, lambda r: tokens(r[2]))
     for k, part in enumerate(parts, 1):
         length = sum(r[1] for r in part)
@@ -139,26 +132,27 @@ def fit_cuts(clips: list[tuple[str, list[Word], set[int]]], over: float, ask, li
             on_part(k, len(parts))
         try:
             cuts, secs = _fit_part(flat, {r[0] for r in part}, "".join(r[2] for r in part),
-                                   (over - taken) * min(1.0, length / left), ask)
+                                   (over - taken) * min(1.0, length / left), ask, instruction)
             answered = True
             out += cuts
             taken += secs
         except Unavailable as e:
-            failed = e
+            failed.append((k, len(parts), str(e)))
+            if not answered and (k == len(parts) or isinstance(e, NoAnswer)):
+                raise
+            if isinstance(e, NoAnswer):   # the server is gone or too slow: do not wait for it once per part
+                break
         left = max(left - length, 1e-9)   # what one part does not give up, the next ones share
-    if failed and not answered:
-        raise failed
-    return out, taken
+    if failed and not answered:   # the last parts had nothing to gain
+        raise Unavailable(failed[-1][2])
+    return out, taken, failed
 
 
-def _fit_part(flat: list, numbers: set[int], text: str, over: float, ask) -> tuple[list[Cut], float]:
+def _fit_part(flat: list, numbers: set[int], text: str, over: float, ask, instruction) -> tuple[list[Cut], float]:
     asked = math.ceil(over)
-    got = answer_json(ask(
-        f"This podcast episode is {asked} seconds longer than allowed. Below is its transcript, one numbered "
-        "line per sentence with its length in seconds. Pick whole lines to cut, least essential to the conversation "
-        "first (asides, repetition, digressions); never the greetings at the start or the goodbye at the end. Their "
-        f"seconds must add up to at least {asked}. Answer with a JSON array of line numbers, least essential "
-        f"first, and nothing else.\n\n{text}"))
+    got = answer_json(ask(prompts.build(
+        "fitcuts", f"This podcast episode is {asked} seconds longer than allowed. Below is its transcript, one numbered line "
+        "per sentence with its length in seconds.", text, instruction, f"Their seconds must add up to at least {asked}.")))
     if not isinstance(got, list):
         raise Unavailable("llm: answer was not a list of lines")
     out, seen, taken = [], set(), 0.0
@@ -197,7 +191,8 @@ def _text_parts(text: str, limit: int) -> list[str]:
     return ["".join(p) for p in _parts(rows, limit, tokens)]
 
 
-def episode_text(title: str, text: str, ask, limit: int | None = None, on_part=lambda n, total: None) -> str:
+def episode_text(title: str, text: str, ask, limit: int | None = None, on_part=lambda n, total: None,
+                 instruction: str | None = None) -> str:
     """The title, description and topics as Markdown. A text over `limit` tokens is summed up in parts first, and the
     episode text is written from those. on_part(n, total) is called before each part."""
     what = "the edited transcript"
@@ -205,22 +200,18 @@ def episode_text(title: str, text: str, ask, limit: int | None = None, on_part=l
         parts, rows = _text_parts(text, limit), []
         for n, part in enumerate(parts, 1):
             on_part(n, len(parts))
-            _, d, topics = _ask_text(title, f"part {n} of {len(parts)} of {what}", part, ask)
+            _, d, topics = _ask_text(title, f"part {n} of {len(parts)} of {what}", part, ask, instruction)
             rows.append(f"{d} {'; '.join(topics)}")
         shorter = "\n".join(rows)
         if len(shorter) >= len(text):
             raise Unavailable("llm: answer was not the episode text asked for")
         text, what = shorter, "a summary, part by part,"
-    t, d, topics = _ask_text(title, what, text, ask)
+    t, d, topics = _ask_text(title, what, text, ask, instruction)
     return f"# {t}\n\n{d}\n\n" + "".join(f"- {x}\n" for x in topics)
 
 
-def _ask_text(title: str, what: str, text: str, ask) -> tuple[str, str, list[str]]:
-    got = answer_json(ask(
-        f'Below is {what} of a podcast episode titled "{title}". In the language the episode is '
-        "spoken in, write: a short title, a description of two or three sentences, and the topics discussed, in "
-        'order. Answer with a JSON object {"title": "...", "description": "...", "topics": ["...", "..."]} and '
-        f"nothing else.\n\n{text}"))
+def _ask_text(title: str, what: str, text: str, ask, instruction) -> tuple[str, str, list[str]]:
+    got = answer_json(ask(prompts.build("eptext", f'Below is {what} of a podcast episode titled "{title}".', text, instruction)))
     t = got.get("title") if isinstance(got, dict) else None
     d = got.get("description") if isinstance(got, dict) else None
     if not (isinstance(t, str) and t.strip() and isinstance(d, str) and isinstance(got.get("topics"), list)):
@@ -228,16 +219,10 @@ def _ask_text(title: str, what: str, text: str, ask) -> tuple[str, str, list[str
     return t.strip(), d.strip(), [x.strip() for x in got["topics"] if isinstance(x, str) and x.strip()]
 
 
-NAMES_PROMPT = (
-    "List the proper names in this podcast transcript: people, places, organisations, brands and show names, "
-    "spelled as they are normally written. Answer with a JSON array of strings and nothing else; [] if there are none."
-)
-
-
-def names(text: str, ask) -> list[str]:
+def names(text: str, ask, instruction: str | None = None) -> list[str]:
     if not text.strip():
         return []
-    got = answer_json(ask(f"{NAMES_PROMPT}\n\n{text}"))
+    got = answer_json(ask(prompts.build("names", "This is the transcript of one audio clip of a podcast.", text, instruction)))
     if not isinstance(got, list):
         raise Unavailable("llm: answer was not a list of names")
     out = (e.replace(",", " ").strip() for e in got if isinstance(e, str))   # the vocabulary is comma-separated

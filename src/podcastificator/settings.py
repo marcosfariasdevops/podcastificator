@@ -22,7 +22,7 @@ import re
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from . import i18n, whispermodels
+from . import i18n, prompts, whispermodels
 
 CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "podcastificator"
 FILE = CONFIG / "settings.json"
@@ -38,6 +38,7 @@ DEFAULTS: dict = {
     "ollama_pulled": None,  # {instance: [name:tag]}: what this app pulled into each instance, the only models Settings removes
     "ai_on": True,          # the AI features as a whole; off also stops the app's own ollama serve
     "ai_features": None,    # {feature: False} for each AI feature switched off (AI_FEATURES); None: all on
+    "ai_prompts": None,     # {feature: instruction} for each AI feature whose instruction was changed (prompts.DEFAULTS)
     "whisper_model": None,  # the Whisper model the New project form starts from; None: small
     "language_ui": None,    # the interface language: "system" (None), "en" or "pt-BR" (i18n)
     "language": None,       # the spoken language (Whisper code) the New project form starts from, or "auto"; None: pt
@@ -147,6 +148,28 @@ def _features(v) -> dict | None:
     return {k: False for k in AI_FEATURES if v.get(k) is False} or None
 
 
+def _prompts(v) -> dict | None:
+    """{feature: instruction}, replacing all the saved ones; one that is null or the same as the default is not
+    stored, so a better default reaches the user."""
+    if v is None:
+        return None
+    if not isinstance(v, dict):
+        raise i18n.Invalid("err.ai_prompts_obj")
+    v = {k: x for k, x in v.items() if x is not None or k not in prompts.DEFAULTS}
+    for k, x in v.items():
+        if why := prompts.problem(k, x):
+            raise i18n.Invalid(f"err.ai_prompts_{why}", feature=k,
+                               choices=", ".join(prompts.DEFAULTS), max=prompts.MAX_LENGTH)
+    return {k: x.strip() for k, x in v.items() if x.strip() != prompts.DEFAULTS[k]} or None
+
+
+def ai_prompt(feature: str) -> str:
+    """The instruction of an AI feature: the one saved in Settings, else the default."""
+    v = load()["ai_prompts"]
+    x = v.get(feature) if isinstance(v, dict) else None   # a hand-edited value that save() would refuse is the default
+    return x if x is not None and prompts.problem(feature, x) is None else prompts.DEFAULTS[feature]
+
+
 APPEARANCES = ("system", "light", "dark")
 
 
@@ -163,7 +186,7 @@ def _ui_language(v) -> str | None:
 
 
 CHECKS = {"episodes": _folder, "local_ai": _answer, "appearance": _appearance, "language_ui": _ui_language, "notifications": _flag("notifications"),
-          "ai_on": _flag("ai_on"), "ai_features": _features,
+          "ai_on": _flag("ai_on"), "ai_features": _features, "ai_prompts": _prompts,
           "ollama": _instance, "ollama_model": _ollama_model, "ollama_pulled": _pulled, "whisper_model": _model,
           "language": _language}
 

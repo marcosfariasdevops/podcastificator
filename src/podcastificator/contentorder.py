@@ -23,7 +23,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from functools import lru_cache
 
-from . import aiprovider, settings
+from . import aiprovider, prompts, settings
 from .aiprovider import Unavailable  # noqa: F401  (raised by every ask, local or cloud)
 from .autocut import norm
 
@@ -44,11 +44,15 @@ GOODBYE = [
 CONTEXTS = (4096, 8192, 16384)   # tokens; few sizes, since Ollama loads the model again for each new one, and 16k of
                                  # llama3.2:3b still fits the memory of a machine without a GPU
 ANSWER = 1024         # tokens kept free for the answer
-INSTRUCTIONS = 512    # tokens kept free for what a prompt says around the transcript
+INSTRUCTIONS = 512    # tokens kept free for what a prompt says around the transcript and the instruction
 EDGE = 15        # words at a clip's start and end where a greeting or a goodbye counts
 STEM = 6         # letters of a word compared, so "exame" and "exames" or "prevenir" and "prevenção" meet
 STARTS = 4       # orders the search starts from: the one given and shuffles of it
 MAX_TRIES = 60_000   # orders scored per search, so a long episode cannot hang the editor
+
+
+class NoAnswer(Unavailable):
+    """The server is gone or too slow, so asking it for more is no use (another bad answer may be worth it)."""
 
 
 @dataclass(frozen=True)
@@ -250,9 +254,9 @@ def ollama_unavailable() -> str | None:
 
 
 def tokens(text: str) -> int:
-    """About how many tokens text takes, on the high side: one per mark and line break, and one per 3 bytes of a word.
+    """About how many tokens text takes, on the high side: one per digit, mark and line break, and one per 3 bytes of a word.
     Checked against a real tokenizer with Portuguese, English, Russian and Japanese, and rows of short sentences."""
-    return sum(math.ceil(len(x.encode()) / 3) if x.isalnum() else 1 for x in re.findall(r"\w+|[^\w\s]|\n", text))
+    return sum(math.ceil(len(x.encode()) / 3) if x.isalpha() else 1 for x in re.findall(r"[^\W\d_]+|[\d_]|[^\w\s]|\n", text))
 
 
 def _num_ctx(prompt: str) -> int:
@@ -266,9 +270,10 @@ def _num_ctx(prompt: str) -> int:
     raise Unavailable("llm: the transcript is too long for the local model")
 
 
-def prompt_limit() -> int | None:
-    """Tokens of transcript that fit in one request to the provider in use; None for a cloud one (sent whole)."""
-    return CONTEXTS[-1] - ANSWER - INSTRUCTIONS if aiprovider.provider() == "ollama" else None
+def prompt_limit(instruction: str = "") -> int | None:
+    """Tokens of transcript that fit in one request with this instruction to the provider in use; None for a cloud one
+    (sent whole)."""
+    return CONTEXTS[-1] - ANSWER - INSTRUCTIONS - tokens(instruction) if aiprovider.provider() == "ollama" else None
 
 
 def _ollama_ask(prompt: str) -> str:
@@ -278,7 +283,10 @@ def _ollama_ask(prompt: str) -> str:
     try:
         with urllib.request.urlopen(req, timeout=900) as r:   # CPU inference over every transcript is slow
             return json.load(r)["message"]["content"]
-    except (OSError, ValueError, KeyError) as e:
+    except OSError as e:
+        slow = isinstance(e, TimeoutError) or isinstance(getattr(e, "reason", None), TimeoutError)
+        raise NoAnswer("llm: the local model took too long to answer" if slow else f"llm: {e.__class__.__name__}") from e
+    except (ValueError, KeyError) as e:
         raise Unavailable(f"llm: {e.__class__.__name__}") from e
 
 
@@ -287,18 +295,14 @@ def default_ask(prompt: str) -> str:
     return _ollama_ask(prompt) if aiprovider.provider() == "ollama" else aiprovider.ask(prompt)
 
 
-def order_prompt(items: list[Item], movable: set[str]) -> str:
+def order_prompt(items: list[Item], movable: set[str], instruction: str | None = None) -> str:
     lines = [f"[{i.clip_id}] {i.speaker}, {'movable' if i.clip_id in movable else 'fixed'}: {i.text}" for i in items]
-    return (
-        "These are transcripts of audio clips from a conversation. List the clips in the order they were "
-        "recorded. Clips marked fixed must stay in their current positions; only movable clips may change place.\n"
-        'Answer with a JSON array of the clip ids as strings, e.g. ["001", "002"], and nothing else.\n\n' + "\n".join(lines)
-    )
+    return prompts.build("order", "These are transcripts of audio clips from a conversation.", "\n".join(lines), instruction)
 
 
-def llm(items: list[Item], movable: set[str], ask) -> list[str]:
+def llm(items: list[Item], movable: set[str], ask, instruction: str | None = None) -> list[str]:
     base = [i.clip_id for i in items]
-    answer = ask(order_prompt(items, movable))
+    answer = ask(order_prompt(items, movable, instruction))
     bad = Unavailable("llm: answer was not a valid order")
     m = re.search(r"\[.*?\]", answer, re.S)
     if not m:
@@ -316,7 +320,7 @@ def llm(items: list[Item], movable: set[str], ask) -> list[str]:
 
 
 def propose(items: list[Item], movable: set[str], ask=None, sequenced: set[str] = frozenset(),
-            host: str | None = None) -> Proposal:
+            host: str | None = None, instruction: str | None = None) -> Proposal:
     p = Proposal(orders={"heuristic": heuristic(items, movable, sequenced, host)})
     if ask is None and not settings.ai_enabled("order"):
         return p   # the order check is switched off: no model order, and no "not available" note
@@ -325,7 +329,7 @@ def propose(items: list[Item], movable: set[str], ask=None, sequenced: set[str] 
         p.unavailable["llm"] = reason
         return p
     try:
-        p.orders["llm"] = llm(items, movable, ask or default_ask)
+        p.orders["llm"] = llm(items, movable, ask or default_ask, instruction)
     except Unavailable as e:
         p.unavailable["llm"] = str(e)
     return p

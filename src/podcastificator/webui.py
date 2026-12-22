@@ -37,7 +37,7 @@ from urllib.parse import parse_qs, quote, unquote
 import yaml
 
 from . import (aiassist, aiprovider, audio, autocut, autoorder, config, contentorder, editdoc, i18n, localai, notices,
-               portal, settings, split, waveform, whispermodels)
+               portal, prompts, settings, split, waveform, whispermodels)
 from .clips import AUDIO_EXT, clip_key
 from .episode import Episode, cut_list, read_score, renders
 from .config import EditSettings, Format, load_format
@@ -411,9 +411,11 @@ class Editor:
                 keep = set(range(len(words))) - sel.cut.get(cid, set())
                 log(i18n.t("log.asking", cid=cid, model=contentorder.model_label()))
                 try:
-                    cuts += aiassist.retakes(cid, words, keep, ask)
+                    cuts += aiassist.retakes(cid, words, keep, ask, self.episode.instruction("retakes"))
                 except contentorder.Unavailable as e:
                     notes.append(i18n.t("note.not_checked", cid=cid, detail=aiprovider.reason_text(str(e))))
+                    if isinstance(e, contentorder.NoAnswer):   # gone or too slow: the next clips would only wait again
+                        break
             return {"proposals": [c.dump() for c in cuts], "notes": notes}
         return self._ai("retakes", work, ask)
 
@@ -428,9 +430,11 @@ class Editor:
             for cid, src in self.sources.items():
                 log(i18n.t("log.asking", cid=cid, model=contentorder.model_label()))
                 try:
-                    found += aiassist.names(" ".join(w.text.strip() for w in src.words), ask)
+                    found += aiassist.names(" ".join(w.text.strip() for w in src.words), ask, self.episode.instruction("names"))
                 except contentorder.Unavailable as e:
                     notes.append(i18n.t("note.not_read", cid=cid, detail=aiprovider.reason_text(str(e))))
+                    if isinstance(e, contentorder.NoAnswer):
+                        break
             return {"names": aiassist.new_names(found, self._vocabulary()), "notes": notes}
         return self._ai("names", work, ask)
 
@@ -470,8 +474,10 @@ class Editor:
             log(i18n.t("log.asking_cuts", model=contentorder.model_label(), over=f"{over:.0f}"))
             clips = [(cid, self.sources[cid].words, set(range(len(self.sources[cid].words))) - sel.cut.get(cid, set()))
                      for cid in sel.order if cid not in sel.dropped]
-            cuts, saved = aiassist.fit_cuts(clips, over, ask, contentorder.prompt_limit(), self._part_log(log))
-            notes = [i18n.t("note.fit_saves", saved=f"{saved:.0f}", over=f"{over:.0f}")] if saved < over else []
+            own = self.episode.instruction("fitcuts")
+            cuts, saved, failed = aiassist.fit_cuts(clips, over, ask, contentorder.prompt_limit(own), self._part_log(log), own)
+            notes = [i18n.t("note.part_failed", n=n, total=total, detail=aiprovider.reason_text(why)) for n, total, why in failed]
+            notes += [i18n.t("note.fit_saves", saved=f"{saved:.0f}", over=f"{over:.0f}")] if saved < over else []
             return {"proposals": [c.dump() for c in cuts], "notes": notes, "over": over}
         return self._ai("fitcuts", work, ask)
 
@@ -486,7 +492,8 @@ class Editor:
 
         def work(log, ask):
             log(i18n.t("log.asking_text", model=contentorder.model_label()))
-            md = aiassist.episode_text(self.title, text, ask, contentorder.prompt_limit(), self._part_log(log))
+            own = self.episode.instruction("eptext")
+            md = aiassist.episode_text(self.title, text, ask, contentorder.prompt_limit(own), self._part_log(log), own)
             f = self.episode.notes_file
             f.parent.mkdir(exist_ok=True)
             if f.exists():
@@ -1220,6 +1227,8 @@ def settings_status(ws: Workspace) -> dict:
             "episodesFixedText": None if not ws.fixed else i18n.t("settings.set_by_cli") if ws.fixed == settings.COMMAND_LINE
             else i18n.t("settings.set_by", name=ws.fixed),
             "aiFeatures": {k: i18n.t(f"ai_feature.{k}") for k in settings.AI_FEATURES},
+            "aiPrompts": {k: {"text": settings.ai_prompt(k), "default": prompts.DEFAULTS[k], "answer": prompts.ANSWER[k]}
+                          for k in settings.AI_FEATURES},
             "transcription": {"model": (d := config.defaults())["transcription"]["model"], "language": d["language"]},
             "window": notices.BUS.attached, "picker": portal.available(), "flatpak": bool(os.environ.get("FLATPAK_ID"))}
 
