@@ -8,6 +8,7 @@ from pathlib import Path
 import typer
 from rich.console import Console
 
+from . import cli_edit
 from .config import formats_dir, load_format
 from .editdoc import mmss, parse_mmss
 from . import audio, autoorder, localai, protocol
@@ -57,7 +58,9 @@ def _warn(msgs):
         con.print(f"[yellow]! {m}[/]")
 
 
-project = typer.Typer(no_args_is_help=True, help="Browse episode projects.")
+project = cli_edit.project
+app.add_typer(cli_edit.clip, name="clip")
+app.add_typer(cli_edit.edit, name="edit")
 app.add_typer(project, name="project")
 
 
@@ -152,7 +155,7 @@ def prepare(
               f"[bold]podcastificator render {episode}[/]")
 
 
-@app.command()
+@cli_edit.edit.command("open")
 def edit(
     episode: Path,
     port: int = typer.Option(8765, help="Local port for the page"),
@@ -333,7 +336,7 @@ def _exit_on_signals():
 def main():
     """Expected failures (a stale clip, a broken edit.md or format, a file in the way) print one red line."""
     _exit_on_signals()
-    if not set(sys.argv[1:]) & {"--version", "--events", "--json", "--help"} and sys.argv[1:2] != ["project"]:
+    if not set(sys.argv[1:]) & {"--version", "--events", "--json", "--help"} and sys.argv[1:2] not in (["project"], ["clip"], ["edit"]):
         localai.first_run(typer.confirm, con.print)
     try:
         app()

@@ -66,6 +66,10 @@ class Root(TyperGroup):
     """Catch parser errors before Typer turns them into terminal markup."""
     def main(self, args=None, **kwargs):
         argv = list(sys.argv[1:] if args is None else args)
+        if argv[:1] == ["edit"] and len(argv) > 1 and argv[1] not in {
+            "open", "show", "preview", "apply", "undo", "restore", "--help"
+        }:
+            argv.insert(1, "open")  # preserve edit EPISODE [--port ...]
         events = "--events" in argv
         if not (events or "--json" in argv) or "--help" in argv:
             return super().main(args=argv, **kwargs)

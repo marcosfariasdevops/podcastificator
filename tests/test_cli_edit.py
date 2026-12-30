@@ -1,0 +1,74 @@
+import json
+from pathlib import Path
+
+from typer.testing import CliRunner
+
+from podcastificator import cli, transcribe
+from test_prepared import FakeTranscriber, tone
+
+
+def invoke(*args, data=None, exit_code=0):
+    r = CliRunner().invoke(cli.app, [str(x) for x in args] + ["--json"], input=json.dumps(data) if data else None)
+    assert r.exit_code == exit_code, (r.output, r.exception)
+    doc = json.loads(r.stdout)
+    assert doc["version"] == 1
+    return doc
+
+
+def events(task, ep):
+    r = CliRunner().invoke(cli.app, [task, str(ep), "--events"])
+    assert r.exit_code == 0, r.output
+    records = [json.loads(line) for line in r.stdout.splitlines()]
+    assert all(x["version"] == 1 and x["task"] == task for x in records)
+    assert records[0]["event"] == "started" and records[-1]["event"] == "completed"
+    assert any(x["event"] == "progress" for x in records)
+    return records[-1]["result"]
+
+
+def test_full_episode_without_a_browser(tmp_path, monkeypatch):
+    monkeypatch.setattr(transcribe.Whisper, "__call__", FakeTranscriber())
+    ep = Path(invoke("project", "create", "Café", "-f", "solo", "--root", tmp_path)["path"])
+    for n in [1, 2]:
+        src = tmp_path / f"00{n}_Host.wav"
+        tone(src, 400 + n * 100)
+        invoke("project", "import", ep, src)
+    assert len(invoke("clip", "list", ep)["clips"]) == 2
+    assert invoke("project", "info", ep)["project"]["stage"] == "prepare"
+    assert Path(events("prepare", ep)["edit"]).exists()
+    snapshot = invoke("edit", "show", ep)
+    snapshot["text"] = {"001": {"0": "Café"}}
+    assert "Café" in invoke("edit", "preview", ep, "-", data=snapshot)["text"]
+    result = invoke("edit", "apply", ep, "-", data=snapshot)
+    assert invoke("edit", "apply", ep, "-", data=snapshot, exit_code=1)["error"]["code"] == "err.conflict_edit"
+    rev = invoke("clip", "reorder", ep, "002", "001", "--revision", result["revision"])["revision"]
+    assert invoke("edit", "show", ep)["order"] == ["002", "001"]
+    invoke("edit", "undo", ep, "--revision", rev)
+    assert invoke("edit", "show", ep)["order"] == ["001", "002"]
+    result = events("render", ep)
+    assert Path(result["path"]).is_file()
+    assert invoke("check", ep)["score"]["overall"] == result["score"]["overall"]
+    assert invoke("project", "info", ep)["project"]["stage"] == "done"
+
+
+def test_split_and_validate_before_writing(tmp_path, prepared_guest, monkeypatch):
+    monkeypatch.setattr("podcastificator.episode.make_transcriber", lambda *_: FakeTranscriber())
+    ep = prepared_guest(tmp_path)
+    state = invoke("edit", "show", ep)
+    bad = dict(state, cut={"001": [-1]})
+    assert invoke("edit", "apply", ep, "-", data=bad, exit_code=1)["error"]["code"] == "invalid_input"
+    args = ["clip", "split", ep, "002", "--at", "5", "--no-fill"]
+    assert len(invoke(*args, "--dry-run")["pieces"]) == 2
+    assert invoke(*args, "--revision", state["revision"])["pieces"] == ["002.1", "002.2"]
+
+
+def test_legacy_edit_dispatch(tmp_path, prepared_guest, monkeypatch):
+    from podcastificator import webui
+    monkeypatch.setattr("podcastificator.episode.make_transcriber", lambda *_: FakeTranscriber())
+    seen = []
+    class Server:
+        server_address = ("localhost", 8765)
+        def serve_forever(self):
+            seen.append(True)
+    monkeypatch.setattr(webui, "server", lambda *_: Server())
+    result = CliRunner().invoke(cli.app, ["edit", str(prepared_guest(tmp_path)), "--no-browser"])
+    assert result.exit_code == 0 and seen, result.exception

@@ -155,6 +155,17 @@ class Editor:
         """When edit.md was last written, to tell a render older than the edit."""
         return self.edit_md.stat().st_mtime if self.edit_md.exists() else None
 
+    def snapshot(self) -> dict:
+        """Only the editable transcript and word timestamps, with no provider or render probes."""
+        text = self._text()
+        return {"revision": _version(text), "title": self.title, **_dump(self._selection(text)),
+                "clips": self._clip_data()}
+
+    def _clip_data(self):
+        return {cid: {"speaker": self.speakers[cid], "duration": s.duration,
+                      "words": [{"s": w.start, "e": w.end, "t": w.text.strip(), "line": w.line} for w in s.words]}
+                for cid, s in self.sources.items()}
+
     def state(self) -> dict:
         """Everything the page starts from: clips with their words, the current selection, a version to save against."""
         text = self._text()
@@ -176,9 +187,7 @@ class Editor:
             "episodeText": f.read_text() if self.episode and (f := self.episode.notes_file).exists() else None,
             "renders": self.renders(), "sorting": self.sorting(),
             "provenance": self.provenance(), **_dump(sel),
-            "clips": {cid: {"speaker": self.speakers[cid], "duration": s.duration,
-                            "words": [{"s": w.start, "e": w.end, "t": w.text.strip(), "line": w.line} for w in s.words]}
-                      for cid, s in self.sources.items()},
+            "clips": self._clip_data(),
         }
 
     def preview(self, sel: Selection, speed: bool = False, target: float | None = None) -> dict:

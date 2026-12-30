@@ -42,3 +42,25 @@ The caller owns the file. SIGINT, SIGTERM on Unix and console Ctrl+Break on Wind
 Wait for the exit code. Active subprocesses finish and a clip rebuild completes before cancellation.
 Once final output publication begins, the operation finishes normally. Forcefully terminating a Windows
 process bypasses cleanup.
+
+## Projects and transcript edits
+
+Use `project create TITLE -f FORMAT`, `project import EPISODE AUDIO...` and `project info EPISODE`
+to manage episodes. `clip list` shows IDs. `clip reorder` takes every ID and an edit revision.
+`clip split --dry-run` previews a split. Apply it with the current revision to preserve other clips' edits.
+
+```sh
+podcastificator edit show ./episodes/demo --json > selection.json
+podcastificator edit preview ./episodes/demo selection.json --json
+podcastificator edit apply ./episodes/demo selection.json --json
+```
+
+Change `order`, `dropped`, `cut` or `text` in the snapshot. Clip IDs are strings and word indices start at zero.
+Use `-` to read the snapshot from stdin. Save operations return a new `revision`. Pass it to
+`edit undo EPISODE --revision` or `edit restore EPISODE RENDER --revision`. Reload after a conflict.
+`edit EPISODE` still opens the browser editor.
+
+On Linux, with two prepared clips and five repetitions, median latency was 1.08 s for a fresh
+`edit show` process, 1.6 ms to open and read within an existing process, and 0.14 ms to read an
+open editor. Frontends can keep a snapshot for interactive changes and call the CLI for preview
+and save. Measure longer episodes before committing to a persistent session.

@@ -7,6 +7,8 @@ formats, commands and files.
 ## [Unreleased]
 
 ### Added
+
+- Manage episodes, clips and transcript edits in the terminal.
 - Stream preparation and rendering progress with `--events` or read the result with `--json`. Clients can cancel at safe boundaries on Linux and Windows.
 
 - Python clients can preview, save, undo and restore transcript edits without starting a web server. Python and HTTP clients can track and cancel background work.
