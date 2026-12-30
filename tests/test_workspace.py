@@ -375,3 +375,24 @@ def test_project_page_reports_the_same_recording_twice_in_raw(web):
     tone(raw / "003_Host.wav", 300)
     p = call(f"/api/projects/{name}")[1]
     assert "003_Host.wav is the same file as 001_Host.wav; delete one" in p["warnings"]
+
+
+def test_tinyasr_language_choice(web, monkeypatch):
+    from podcastificator import tinymodels
+    monkeypatch.setattr(tinymodels, "find_spec", lambda name: True)
+    call, _, _ = web
+    catalog = call("/api/projects")[1]["tinyasr"]
+    assert catalog["pt"]["pack"] == catalog["en"]["pack"]
+    form = {"name": "Tiny", "transcription.model": "tinyasr", "language": "haw"}
+    assert call("/api/formats", form)[0] == 400
+    code, saved = call("/api/formats", dict(form, language="ky"))
+    assert code == 200 and saved["settings"]["language"] == "ky"
+    assert saved["settings"]["transcription.model"] == "tinyasr"
+
+
+def test_tinyasr_unavailable(web, monkeypatch):
+    from podcastificator import tinymodels
+    monkeypatch.setattr(tinymodels, "find_spec", lambda name: None)
+    call, _, _ = web
+    assert not call("/api/projects")[1]["tinyasr"]
+    assert call("/api/formats", {"name": "Tiny", "transcription.model": "tinyasr"})[0] == 400
