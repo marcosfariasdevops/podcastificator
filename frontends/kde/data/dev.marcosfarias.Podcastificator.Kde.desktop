@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Podcastificator
+Comment=Browse your podcast episodes
+Comment[pt_BR]=Consulte seus episódios de podcast
+Exec=podcastificator-kde
+Icon=audio-x-generic
+Terminal=false
+Categories=AudioVideo;Audio;Qt;KDE;
+StartupNotify=true

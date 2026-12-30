@@ -16,6 +16,8 @@ CI is the gate, so run only the tests you changed; the whole suite takes a while
 
 `.github/workflows/ci.yml`, job `test`: `uv sync --locked` and `uv run pytest -n auto`, on every pull request into `dev` or `main` and again on every push to `dev`. The release pull request from `dev` into `main` skips it, because `dev` already ran the same code and the `v*` tag runs it again in `release.yml`. `test` is the required check. `flatpak.yml` builds the Flatpak and `release.yml` makes a release; see [Flatpak](flatpak.md) and [Releasing](releasing.md). Builds run in CI, not on a dev machine.
 
+`kde.yml` builds and tests the Kirigami frontend in Fedora. It validates the installed desktop entry and runs the window against CLI fixtures with the default Qt style, the KDE style and Union, including the fallback for a missing Union plugin.
+
 ## Review tiers and auto-merge
 
 How much review a pull request needs follows from the paths it touches. `scripts/dev/review-tier.sh` (tested by `scripts/dev/tests/review-tier-test.sh`) prints `skip`, `light`, `standard` or `deep`; the highest tier of any path wins, and a path it does not know, or a diff it cannot read, counts as code (`standard`).
