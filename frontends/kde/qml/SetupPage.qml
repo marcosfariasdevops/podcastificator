@@ -57,7 +57,14 @@ Kirigami.ScrollablePage {
                 page.response = qsTr("Active AI provider: %1").arg(data.provider)
                 break
             case "doctor":
-                page.response = JSON.stringify(data, null, 2)
+                page.failed = !data.ok
+                page.response = [
+                    qsTr("FFmpeg: %1").arg(data.ffmpeg || qsTr("missing")),
+                    qsTr("ffprobe: %1").arg(data.ffprobe || qsTr("missing")),
+                    qsTr("Episode folder: %1").arg(data.storage.writable ? qsTr("writable") : qsTr("unwritable")),
+                    qsTr("Whisper: %1").arg(data.transcription.whisper ? qsTr("available") : qsTr("missing")),
+                    qsTr("TinyASR: %1").arg(data.transcription.tinyasr ? qsTr("available") : qsTr("unavailable"))
+                ].join("\n")
                 break
             }
         }

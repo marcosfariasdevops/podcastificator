@@ -90,11 +90,13 @@ def list_projects(
 
 
 @app.command()
-def formats():
+def formats(as_json: bool = typer.Option(False, "--json")):
     """List the show formats (~/.config/podcastificator/formats, or $PODCASTIFICATOR_FORMATS)."""
-    for f in sorted(formats_dir().glob("*.yaml")):
-        fmt = load_format(f)
-        con.print(f"[bold]{f.stem}[/]  {fmt.name}  max {fmt.max_duration}s")
+    rows = [(f.stem, load_format(f)) for f in sorted(formats_dir().glob("*.yaml"))]
+    if as_json:
+        return protocol.emit({"formats": [{"id": stem, "title": fmt.name} for stem, fmt in rows]})
+    for stem, fmt in rows:
+        con.print(f"[bold]{stem}[/]  {fmt.name}  max {fmt.max_duration}s")
 
 
 @app.command()

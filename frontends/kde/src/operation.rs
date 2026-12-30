@@ -201,7 +201,11 @@ fn execute(
     if data.get("error").is_some() {
         return Err(message(&data));
     }
-    if status?.success() {
+    let status = status?;
+    let diagnostic = args.first().is_some_and(|arg| arg == "doctor")
+        && status.code() == Some(1)
+        && data["ok"].as_bool() == Some(false);
+    if status.success() || diagnostic {
         Ok(data)
     } else {
         Err("The command failed.".into())

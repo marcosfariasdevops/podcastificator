@@ -23,7 +23,8 @@ Kirigami.ScrollablePage {
     property var suggestions: null
     readonly property var clip: selection && activeClip ? selection.clips[activeClip] : null
     readonly property bool available: !!project.path && !project.error
-    readonly property int currentWord: wordAt(player.position / 1000)
+    readonly property var playingWord: wordAt(player.position / 1000)
+    readonly property int currentWord: playingWord && playingWord[2] === activeClip ? playingWord[3] : -1
 
     title: project.title
 
@@ -39,7 +40,7 @@ Kirigami.ScrollablePage {
                 high = mid
         }
         const word = low > 0 ? spans[low - 1] : null
-        return word && word[2] === activeClip && position <= word[1] ? word[3] : -1
+        return word && position <= word[1] ? word : null
     }
 
     function run(name, args, body, events) {
@@ -58,15 +59,43 @@ Kirigami.ScrollablePage {
     function loadSelection() {
         player.stop()
         timeline = []
+        suggestions = null
         run("show", ["edit", "show", project.path])
     }
 
-    function toggleWord(index) {
-        const data = selection
-        const cut = data.cut[activeClip] || []
-        data.cut[activeClip] = cut.includes(index) ? cut.filter(i => i !== index) : cut.concat(index)
-        selection = Object.assign({}, data)
+    function changed(data) {
+        player.stop()
+        timeline = []
+        selection = data
         dirty = true
+    }
+
+    function toggleWord(index) {
+        const data = Object.assign({}, selection.cut)
+        const cut = data[activeClip] || []
+        data[activeClip] = cut.includes(index) ? cut.filter(i => i !== index) : cut.concat(index)
+        changed(Object.assign({}, selection, { cut: data }))
+    }
+
+    function acceptSuggestion(item, correction) {
+        if (!selection.clips[item.clip])
+            return
+        if (correction) {
+            const text = Object.assign({}, selection.text)
+            const words = Object.assign({}, text[item.clip] || {})
+            item.words.forEach((index, offset) => words[index] = item.text[offset])
+            text[item.clip] = words
+            changed(Object.assign({}, selection, { text: text }))
+        } else {
+            const cut = Object.assign({}, selection.cut)
+            cut[item.clip] = Array.from(new Set((cut[item.clip] || []).concat(item.words)))
+            changed(Object.assign({}, selection, { cut: cut }))
+        }
+        activeClip = item.clip
+        const remaining = Object.assign({}, suggestions)
+        const key = correction ? "corrections" : "proposals"
+        remaining[key] = remaining[key].filter(entry => entry !== item)
+        suggestions = remaining
     }
 
     function moveClip(delta) {
@@ -77,8 +106,7 @@ Kirigami.ScrollablePage {
             return
         const item = order.splice(index, 1)[0]
         order.splice(target, 0, item)
-        selection = Object.assign({}, selection, { order: order })
-        dirty = true
+        changed(Object.assign({}, selection, { order: order }))
     }
 
     Component.onCompleted: {
@@ -121,7 +149,10 @@ Kirigami.ScrollablePage {
                 break
             case "import":
             case "prepare":
+                player.stop()
+                page.timeline = []
                 page.selection = null
+                page.suggestions = null
                 page.libraryChanged()
                 page.reload()
                 break
@@ -149,6 +180,11 @@ Kirigami.ScrollablePage {
     MediaPlayer {
         id: player
         audioOutput: AudioOutput {}
+        onPositionChanged: {
+            const word = page.playingWord
+            if (word && playbackState === MediaPlayer.PlayingState)
+                page.activeClip = word[2]
+        }
         onErrorOccurred: function(error, errorString) {
             page.feedback = errorString
             page.failed = true
@@ -219,23 +255,6 @@ Kirigami.ScrollablePage {
             text: qsTr("%1 recordings").arg((page.info.clips || []).length)
             visible: page.available
         }
-        RowLayout {
-            visible: runner.busy && page.action.length > 0
-            Layout.fillWidth: true
-            Controls.BusyIndicator { running: parent.visible; implicitWidth: Kirigami.Units.gridUnit * 2 }
-            Controls.Label {
-                Layout.fillWidth: true
-                text: runner.progress || qsTr("Working…")
-                wrapMode: Text.Wrap
-                textFormat: Text.PlainText
-            }
-            Controls.Button {
-                objectName: "cancelOperation"
-                text: qsTr("Cancel")
-                visible: runner.cancellable
-                onClicked: runner.cancel()
-            }
-        }
         Kirigami.InlineMessage {
             Layout.fillWidth: true
             visible: page.feedback.length > 0
@@ -276,9 +295,8 @@ Kirigami.ScrollablePage {
                         enabled: !!page.clip
                         onToggled: {
                             const values = page.selection.dropped
-                            page.selection = Object.assign({}, page.selection, { dropped:
-                                checked ? values.concat(page.activeClip) : values.filter(x => x !== page.activeClip) })
-                            page.dirty = true
+                            page.changed(Object.assign({}, page.selection, { dropped:
+                                checked ? values.concat(page.activeClip) : values.filter(x => x !== page.activeClip) }))
                         }
                     }
                 }
@@ -413,10 +431,36 @@ Kirigami.ScrollablePage {
                         onClicked: page.run("ai", ["ai", "suggest", page.project.path, feature.currentValue])
                     }
                 }
+                Repeater {
+                    model: page.suggestions ? (page.suggestions.corrections || page.suggestions.proposals || []) : []
+                    RowLayout {
+                        id: suggestion
+                        required property var modelData
+                        Layout.fillWidth: true
+                        readonly property bool correction: Array.isArray(modelData.text)
+                        Controls.Label {
+                            Layout.fillWidth: true
+                            textFormat: Text.PlainText
+                            wrapMode: Text.Wrap
+                            text: suggestion.correction
+                                ? qsTr("%1 → %2").arg(suggestion.modelData.heard).arg(suggestion.modelData.text.join(" "))
+                                : qsTr("Clip %1: %2").arg(suggestion.modelData.clip)
+                                    .arg(suggestion.modelData.words.map(i =>
+                                        page.selection.clips[suggestion.modelData.clip].words[i].t).join(" "))
+                        }
+                        Controls.Button {
+                            text: suggestion.correction ? qsTr("Accept correction") : qsTr("Exclude words")
+                            enabled: !runner.busy
+                            onClicked: page.acceptSuggestion(suggestion.modelData, suggestion.correction)
+                        }
+                    }
+                }
                 Controls.Label {
                     Layout.fillWidth: true
                     visible: page.suggestions !== null
-                    text: page.suggestions ? (page.suggestions.text || JSON.stringify(page.suggestions, null, 2)) : ""
+                    text: page.suggestions ? (page.suggestions.text ||
+                        (page.suggestions.names || []).join(", ") ||
+                        (page.suggestions.notes || []).join("\n")) : ""
                     textFormat: Text.PlainText
                     wrapMode: Text.WrapAnywhere
                 }

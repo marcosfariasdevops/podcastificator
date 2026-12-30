@@ -14,6 +14,8 @@ Kirigami.ApplicationWindow {
     minimumHeight: 320
     visible: true
 
+    property string libraryAction: ""
+    property string operationError: ""
     readonly property string libraryState: library.state
     readonly property var projects: library.projectsJson ? JSON.parse(library.projectsJson) : []
     readonly property int projectCount: projects.length
@@ -33,6 +35,89 @@ Kirigami.ApplicationWindow {
     }
 
     Operation { id: runner }
+
+    Connections {
+        target: runner
+        function onFinished(json, error) {
+            const action = window.libraryAction
+            window.libraryAction = ""
+            window.operationError = error
+            if (error || !action)
+                return
+            const data = JSON.parse(json)
+            if (action === "formats") {
+                formats.model = data.formats
+                newEpisode.open()
+            } else if (action === "create") {
+                library.refresh()
+                window.pageStack.push(detailsPage, { project: data, runner: runner })
+            }
+        }
+    }
+
+    footer: Controls.ToolBar {
+        visible: runner.busy || !!window.operationError
+        height: visible ? implicitHeight : 0
+        RowLayout {
+            anchors.fill: parent
+            anchors.leftMargin: Kirigami.Units.largeSpacing
+            anchors.rightMargin: Kirigami.Units.largeSpacing
+            Controls.BusyIndicator {
+                running: runner.busy
+                visible: running
+                implicitWidth: Kirigami.Units.gridUnit * 2
+                Accessible.name: qsTr("Operation in progress")
+            }
+            Controls.Label {
+                Layout.fillWidth: true
+                text: runner.busy ? (runner.progress || qsTr("Working…")) : window.operationError
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+            }
+            Controls.Button {
+                objectName: "cancelOperation"
+                text: qsTr("Cancel")
+                visible: runner.cancellable
+                onClicked: runner.cancel()
+            }
+            Controls.Button {
+                text: qsTr("Dismiss")
+                visible: !runner.busy
+                onClicked: window.operationError = ""
+            }
+        }
+    }
+
+    Kirigami.Dialog {
+        id: newEpisode
+        title: qsTr("New episode")
+        standardButtons: Kirigami.Dialog.Cancel
+        ColumnLayout {
+            Controls.TextField {
+                id: episodeTitle
+                Layout.fillWidth: true
+                Accessible.name: qsTr("Episode title")
+                placeholderText: qsTr("Episode title")
+            }
+            Controls.ComboBox {
+                id: formats
+                Layout.fillWidth: true
+                textRole: "title"
+                valueRole: "id"
+                Accessible.name: qsTr("Show format")
+            }
+            Controls.Button {
+                text: qsTr("Create")
+                enabled: !runner.busy && episodeTitle.text.trim().length > 0 && formats.currentIndex >= 0
+                onClicked: {
+                    window.libraryAction = "create"
+                    runner.run(JSON.stringify(["project", "create", episodeTitle.text.trim(), "-f", formats.currentValue]), "", false)
+                    newEpisode.close()
+                    episodeTitle.clear()
+                }
+            }
+        }
+    }
 
     Kirigami.PromptDialog {
         id: closeWarning
@@ -61,6 +146,15 @@ Kirigami.ApplicationWindow {
         title: qsTr("Episodes")
 
         actions: [
+            Kirigami.Action {
+                text: qsTr("New episode")
+                icon.name: "document-new"
+                enabled: !runner.busy
+                onTriggered: {
+                    window.libraryAction = "formats"
+                    runner.run(JSON.stringify(["formats"]), "", false)
+                }
+            },
             Kirigami.Action {
                 text: qsTr("Refresh")
                 icon.name: "view-refresh"
@@ -128,7 +222,7 @@ Kirigami.ApplicationWindow {
                 }
                 explanation: {
                     switch (library.state) {
-                    case "empty": return qsTr("Create an episode with the Podcastificator CLI, then refresh.")
+                    case "empty": return qsTr("Create an episode, then import your recordings.")
                     case "missing": return qsTr("Install the Podcastificator CLI and make it available on PATH.")
                     case "incompatible": return qsTr("This frontend expects version 1. The CLI returned version %1.").arg(library.detail)
                     default: return qsTr("Check the episode folder and refresh.")

@@ -80,15 +80,17 @@ def test_listen_preview_follows_unsaved_cuts(tmp_path, monkeypatch):
     monkeypatch.setattr(transcribe.Whisper, "__call__", lambda *_: [
         transcribe.Word(0.1, 0.3, "one", 0), transcribe.Word(0.6, 0.8, "two", 0)])
     ep = Path(invoke("project", "create", "Preview", "-f", "solo", "--root", tmp_path)["path"])
-    src = tmp_path / "001_Host.wav"
-    tone(src)
-    invoke("project", "import", ep, src)
+    for index, frequency in enumerate((440, 550), start=1):
+        src = tmp_path / f"{index:03d}_Host.wav"
+        tone(src, frequency)
+        invoke("project", "import", ep, src)
     invoke("prepare", ep)
     selection = invoke("edit", "show", ep)
     selection["cut"] = {"001": [0]}
     out = tmp_path / "edited preview.wav"
     result = invoke("edit", "listen", ep, "-", "--out", out, data=selection)
     assert result["url"] == out.as_uri() and not Episode.open(ep).out.exists()
-    assert [(cid, word) for _, _, cid, word in result["words"]] == [("001", 1)]
+    assert [(cid, word) for _, _, cid, word in result["words"]] == [("001", 1), ("002", 0), ("002", 1)]
+    assert result["words"][0][1] < result["words"][1][0] < result["words"][2][0]
     assert out.stat().st_size > 100
     assert invoke("edit", "show", ep)["cut"]["001"] == []
