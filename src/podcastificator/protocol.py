@@ -74,7 +74,7 @@ class Root(TyperGroup):
     def main(self, args=None, **kwargs):
         argv = list(sys.argv[1:] if args is None else args)
         if argv[:1] == ["edit"] and len(argv) > 1 and argv[1] not in {
-            "open", "show", "preview", "apply", "undo", "restore", "--help"
+            "open", "show", "preview", "apply", "undo", "restore", "listen", "--help"
         }:
             argv.insert(1, "open")  # preserve edit EPISODE [--port ...]
         args_before_separator = argv[:argv.index("--")] if "--" in argv else argv

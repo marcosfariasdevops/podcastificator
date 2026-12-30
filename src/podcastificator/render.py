@@ -16,13 +16,7 @@ FADE = 0.012  # seconds of fade at every splice, kills clicks
 
 def realise(cut: CutList, dst: Path, output: OutputSettings, scratch: Path, log=print) -> float:
     """Decode, splice and master `cut` into `dst`. Returns the track length in seconds."""
-    pieces = []
-    for p in cut.pieces:
-        jobs.checkpoint()
-        x = audio.load(p.source)
-        joined = _splice([x[int(a * audio.SR): int(b * audio.SR)] for a, b in p.spans], 0.0)
-        pieces.append(audio.tempo(joined, p.speed))
-    track = _splice(pieces, cut.gap)
+    track = mix(cut)
     dst.parent.mkdir(parents=True, exist_ok=True)
     scratch.parent.mkdir(parents=True, exist_ok=True)
     audio.save_wav(track, scratch)
@@ -33,6 +27,17 @@ def realise(cut: CutList, dst: Path, output: OutputSettings, scratch: Path, log=
     finally:
         scratch.unlink(missing_ok=True)
     return len(track) / audio.SR
+
+
+def mix(cut: CutList) -> np.ndarray:
+    """Play the shared cut list before loudness mastering."""
+    pieces = []
+    for p in cut.pieces:
+        jobs.checkpoint()
+        x = audio.load(p.source)
+        joined = _splice([x[int(a * audio.SR): int(b * audio.SR)] for a, b in p.spans], 0.0)
+        pieces.append(audio.tempo(joined, p.speed))
+    return _splice(pieces, cut.gap)
 
 
 def _splice(pieces: list[np.ndarray], gap: float) -> np.ndarray:

@@ -5,6 +5,10 @@ on:
     branches: [dev]
     paths:
       - 'frontends/kde/**'
+      - 'packaging/flatpak/**'
+      - 'src/podcastificator/**'
+      - 'pyproject.toml'
+      - 'uv.lock'
       - '.github/workflows/kde.yml'
   workflow_dispatch:
 
@@ -25,14 +29,14 @@ jobs:
         run: >-
           dnf install -y --setopt=install_weak_deps=False
           git rust cargo gcc-c++ make qt6-qtbase-devel qt6-qtdeclarative-devel
-          kf6-kirigami-devel kf6-qqc2-desktop-style mesa-dri-drivers desktop-file-utils
+          kf6-kirigami-devel kf6-qqc2-desktop-style qt6-qtmultimedia mesa-dri-drivers desktop-file-utils
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
       - name: Test and install
         working-directory: frontends/kde
         run: |
-          cargo test --locked
+          cargo test --locked --release
           make install DESTDIR="$RUNNER_TEMP/kde" PREFIX=/usr
           desktop-file-validate "$RUNNER_TEMP/kde/usr/share/applications/dev.marcosfarias.Podcastificator.Kde.desktop"
       - name: Test the installed app without Union
@@ -47,3 +51,34 @@ jobs:
         run: |
           dnf install -y --setopt=install_weak_deps=False plasma-union
           sh tests/smoke.sh "$RUNNER_TEMP/kde/usr/bin/podcastificator-kde" union
+
+  kde-flatpak:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Install Flatpak and the KDE SDK
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends flatpak flatpak-builder elfutils librsvg2-common
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user -y --noninteractive flathub org.kde.Platform//6.11 org.kde.Sdk//6.11
+      - name: Vendor Rust crates and build
+        run: |
+          cd frontends/kde
+          mkdir -p .cargo
+          cargo vendor --locked vendor > .cargo/config.toml
+          cd ../..
+          flatpak-builder --user --force-clean --disable-rofiles-fuse --install-deps-from=flathub --repo=repo build-dir \
+            packaging/flatpak/dev.marcosfarias.Podcastificator.Kde.yml
+      - name: Install and test packaged app
+        run: |
+          id=dev.marcosfarias.Podcastificator.Kde
+          flatpak remote-add --user --no-gpg-verify kde-build repo
+          flatpak install --user -y --noninteractive kde-build "$id"
+          flatpak run --command=sh "$id" -eu -s < packaging/flatpak/smoke-kde.sh

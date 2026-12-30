@@ -72,3 +72,23 @@ def test_legacy_edit_dispatch(tmp_path, prepared_guest, monkeypatch):
     monkeypatch.setattr(webui, "server", lambda *_: Server())
     result = CliRunner().invoke(cli.app, ["edit", str(prepared_guest(tmp_path)), "--no-browser"])
     assert result.exit_code == 0 and seen, result.exception
+
+
+def test_listen_preview_follows_unsaved_cuts(tmp_path, monkeypatch):
+    from podcastificator.episode import Episode
+
+    monkeypatch.setattr(transcribe.Whisper, "__call__", lambda *_: [
+        transcribe.Word(0.1, 0.3, "one", 0), transcribe.Word(0.6, 0.8, "two", 0)])
+    ep = Path(invoke("project", "create", "Preview", "-f", "solo", "--root", tmp_path)["path"])
+    src = tmp_path / "001_Host.wav"
+    tone(src)
+    invoke("project", "import", ep, src)
+    invoke("prepare", ep)
+    selection = invoke("edit", "show", ep)
+    selection["cut"] = {"001": [0]}
+    out = tmp_path / "edited preview.wav"
+    result = invoke("edit", "listen", ep, "-", "--out", out, data=selection)
+    assert result["url"] == out.as_uri() and not Episode.open(ep).out.exists()
+    assert [(cid, word) for _, _, cid, word in result["words"]] == [("001", 1)]
+    assert out.stat().st_size > 100
+    assert invoke("edit", "show", ep)["cut"]["001"] == []

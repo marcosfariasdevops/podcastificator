@@ -1,10 +1,10 @@
 [Desktop Entry]
 Type=Application
 Name=Podcastificator
-Comment=Browse your podcast episodes
-Comment[pt_BR]=Consulte seus episódios de podcast
+Comment=Edit and export podcast episodes
+Comment[pt_BR]=Edite e exporte episódios de podcast
 Exec=podcastificator-kde
-Icon=audio-x-generic
+Icon=dev.marcosfarias.Podcastificator.Kde
 Terminal=false
 Categories=AudioVideo;Audio;Qt;KDE;
 StartupNotify=true

@@ -28,6 +28,25 @@ QT_QUICK_CONTROLS_STYLE=org.kde.union "$HOME/.local/bin/podcastificator-kde"
 When the selected KDE style is unavailable in the Qt import paths, the frontend uses
 the KDE desktop style where installed and Qt Basic otherwise.
 
-The episode browser shows each project's stage and opens its details. Editing,
-synchronized playback, export and desktop packaging are tracked in
-[#171](https://github.com/marcosfariasdevops/podcastificator/issues/171).
+Open an episode and import recordings, then run Prepare to generate its transcript. Click words to
+exclude or include them, or drop and reorder whole clips. Save to commit the selection. Undo discards
+pending changes or restores the previous saved selection. Play preview follows retained words in
+the current selection, including unsaved cuts. Export writes a new version to the episode folder.
+Export history shows saved scores and offers a quality check or restoration of a version's cuts.
+
+Preparation and export display CLI progress. Cancel requests a cooperative stop. The CLI may finish
+its current clip or finish publishing output before returning. Settings exposes the main library
+and transcription options, model management, installation diagnostics and AI provider selection.
+AI suggestions use the saved edit. Review the results before applying changes to the transcript.
+
+## KDE Flatpak
+
+CI builds and installs the x86-64 KDE Flatpak with its own CLI, Python and FFmpeg on the KDE 6.11
+runtime. The app has access to the default Music/Podcastificator folder. Import uses the Qt file
+dialog and the desktop file chooser portal where available. A custom library folder must be
+accessible to the sandbox. Union depends on the runtime's QML imports, with the same style fallback
+as the native install.
+
+Use the CLI or web editor for creating projects, splitting clips, correcting individual words,
+editing show formats and prompts, applying AI suggestions, and viewing waveforms. The native
+experience covers word cuts, playback, preparation and export. Save drafts before leaving a page.

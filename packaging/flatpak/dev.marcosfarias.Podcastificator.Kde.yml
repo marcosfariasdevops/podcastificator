@@ -1,0 +1,62 @@
+id: dev.marcosfarias.Podcastificator.Kde
+runtime: org.kde.Platform
+runtime-version: '6.11'
+sdk: org.kde.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: podcastificator-kde
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  - --socket=pulseaudio
+  - --share=network
+  - --filesystem=xdg-music/Podcastificator:create
+build-options:
+  append-path: /usr/lib/sdk/rust-stable/bin
+cleanup:
+  - /include
+  - /lib/pkgconfig
+  - '*.a'
+modules:
+  # Use the same Python ABI as the checked-in wheel bundle, independently of the KDE runtime's Python.
+  - name: python314
+    buildsystem: autotools
+    config-opts:
+      - --with-ensurepip=install
+    sources:
+      - type: archive
+        url: https://www.python.org/ftp/python/3.14.10/Python-3.14.10.tar.xz
+        sha256: de414a57119abef52784d8993e341d53aed635fc2b05c2607d9f98a2c5b72032
+
+  - python-deps.json
+
+  - name: ffmpeg
+    only-arches: [x86_64]
+    buildsystem: simple
+    build-commands:
+      - install -Dm755 "$(find . -type f -name ffmpeg)" /app/bin/ffmpeg
+      - install -Dm755 "$(find . -type f -name ffprobe)" /app/bin/ffprobe
+    sources:
+      - type: archive
+        strip-components: 0
+        url: https://github.com/jellyfin/jellyfin-ffmpeg/releases/download/v8.1.4-1/jellyfin-ffmpeg_8.1.4-1_portable_linux64-gpl.tar.xz
+        sha256: 76c57d490b07fdcba9b36f1537350a7dae02fc3680a11563b113e8a3057f3d55
+
+  - name: podcastificator-kde
+    buildsystem: simple
+    build-commands:
+      - python3.14 -m pip install --no-index --no-deps --no-build-isolation --prefix=/app .
+      - install -Dm644 packaging/flatpak/av_stub.py /app/lib/python3.14/site-packages/av/__init__.py
+      - cd frontends/kde && CARGO_NET_OFFLINE=true make install PREFIX=/app
+      - install -Dm644 packaging/flatpak/dev.marcosfarias.Podcastificator.Kde.metainfo.xml -t /app/share/metainfo
+      - install -Dm644 src/podcastificator/app/icon.svg /app/share/icons/hicolor/scalable/apps/dev.marcosfarias.Podcastificator.Kde.svg
+    sources:
+      - type: dir
+        path: ../..
+        skip:
+          - .git
+          - .venv
+          - episodes
+          - frontends/kde/target

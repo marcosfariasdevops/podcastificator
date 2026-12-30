@@ -17,6 +17,29 @@ Kirigami.ApplicationWindow {
     readonly property string libraryState: library.state
     readonly property var projects: library.projectsJson ? JSON.parse(library.projectsJson) : []
     readonly property int projectCount: projects.length
+    readonly property bool episodeLoaded: pageStack.currentItem instanceof EpisodePage
+        && pageStack.currentItem.selection !== null
+
+    function openFirstEpisode() {
+        if (projects.length > 0)
+            pageStack.push(detailsPage, { project: projects[0], runner: runner })
+    }
+
+    onClosing: function(close) {
+        if (runner.busy) {
+            close.accepted = false
+            closeWarning.open()
+        }
+    }
+
+    Operation { id: runner }
+
+    Kirigami.PromptDialog {
+        id: closeWarning
+        title: qsTr("Operation in progress")
+        subtitle: qsTr("Wait for the current operation to finish, or cancel it when available.")
+        standardButtons: Kirigami.Dialog.Ok
+    }
 
     Library {
         id: library
@@ -37,12 +60,20 @@ Kirigami.ApplicationWindow {
         id: libraryPage
         title: qsTr("Episodes")
 
-        actions: Kirigami.Action {
-            text: qsTr("Refresh")
-            icon.name: "view-refresh"
-            enabled: library.state !== "loading"
-            onTriggered: library.refresh()
-        }
+        actions: [
+            Kirigami.Action {
+                text: qsTr("Refresh")
+                icon.name: "view-refresh"
+                enabled: library.state !== "loading" && !runner.busy
+                onTriggered: library.refresh()
+            },
+            Kirigami.Action {
+                text: qsTr("Settings")
+                icon.name: "settings-configure"
+                enabled: !runner.busy
+                onTriggered: window.pageStack.push(setupPage, { runner: runner })
+            }
+        ]
 
         ListView {
             id: list
@@ -76,7 +107,8 @@ Kirigami.ApplicationWindow {
                         elide: Text.ElideRight
                     }
                 }
-                onClicked: window.pageStack.push(detailsPage, { project: row.modelData })
+                enabled: !runner.busy
+                onClicked: window.pageStack.push(detailsPage, { project: row.modelData, runner: runner })
             }
 
             Kirigami.PlaceholderMessage {
@@ -115,33 +147,11 @@ Kirigami.ApplicationWindow {
 
     Component {
         id: detailsPage
-        Kirigami.Page {
-            id: details
-            required property var project
-            title: project.title
+        EpisodePage { onLibraryChanged: library.refresh() }
+    }
 
-            ColumnLayout {
-                anchors.left: parent.left
-                anchors.right: parent.right
-                Controls.Label {
-                    text: details.project.name
-                    textFormat: Text.PlainText
-                    Layout.fillWidth: true
-                    wrapMode: Text.WrapAnywhere
-                }
-                Controls.Label {
-                    text: details.project.error || window.stageLabel(details.project.stage)
-                    textFormat: Text.PlainText
-                    Layout.fillWidth: true
-                    wrapMode: Text.Wrap
-                }
-                Controls.Label {
-                    visible: details.project.outdated
-                    text: qsTr("Some prepared clips are out of date.")
-                    Layout.fillWidth: true
-                    wrapMode: Text.Wrap
-                }
-            }
-        }
+    Component {
+        id: setupPage
+        SetupPage { onLibraryChanged: library.refresh() }
     }
 }

@@ -16,7 +16,7 @@ CI is the gate, so run only the tests you changed; the whole suite takes a while
 
 `.github/workflows/ci.yml`, job `test`: `uv sync --locked` and `uv run pytest -n auto`, on every pull request into `dev` or `main` and again on every push to `dev`. The release pull request from `dev` into `main` skips it, because `dev` already ran the same code and the `v*` tag runs it again in `release.yml`. `test` is the required check. `flatpak.yml` builds the Flatpak and `release.yml` makes a release; see [Flatpak](flatpak.md) and [Releasing](releasing.md). Builds run in CI, not on a dev machine.
 
-`kde.yml` builds and tests the Kirigami frontend in Fedora. It validates the installed desktop entry and runs the window against CLI fixtures with the default Qt style, the KDE style and Union, including the fallback for a missing Union plugin.
+`kde.yml` builds and tests the Kirigami frontend in Fedora. It validates the installed desktop entry and runs the window against CLI fixtures with the default Qt style, the KDE style and Union, including the fallback for a missing Union plugin. A second job installs the KDE Flatpak and exercises import, transcript preparation, preview, render and the episode page inside its sandbox.
 
 ## Review tiers and auto-merge
 

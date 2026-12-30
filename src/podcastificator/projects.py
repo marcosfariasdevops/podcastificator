@@ -68,7 +68,7 @@ def summary(root: Path, name: str, transcriber=None, *, preparing: bool = False)
         else:
             stage = "done" if exports else "edit"
         outdated = stage in ("edit", "done") and ep.outdated(transcriber)
-        return {"name": name, "title": str(ep.title), "date": episode_date(ep), "format": ep.fmt.name,
+        return {"name": name, "path": str(ep.root.resolve()), "title": str(ep.title), "date": episode_date(ep), "format": ep.fmt.name,
                 "stage": stage, "outdated": outdated,
                 "clips": [{"id": c.id, "speaker": c.speaker, "file": c.src.name} for c in clips],
                 "warnings": warnings,
