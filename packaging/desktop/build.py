@@ -38,6 +38,7 @@ def binaries(folder):
 
 def build(tools):
     command = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--windowed",
+               "--python-option", "X utf8", "--add-data", "LICENSE:.",
                "--name", "Podcastificator", "--collect-data", "podcastificator",
                "--copy-metadata", "podcastificator", "--collect-all", "faster_whisper",
                "--collect-all", "ctranslate2", "--collect-all", "onnxruntime",
@@ -59,8 +60,12 @@ if __name__ == "__main__":
         exe = folder / "Contents/MacOS/Podcastificator"
     with tempfile.TemporaryDirectory() as tmp:
         env = dict(os.environ, XDG_CONFIG_HOME=tmp, PODCASTIFICATOR_EPISODES=str(Path(tmp) / "episodes"))
-        subprocess.run([exe.resolve(), "--smoke-test"], cwd=tmp, env=env, check=True, timeout=120)
-    shutil.copy("LICENSE", dist)
+        try:
+            subprocess.run([exe.resolve(), "--smoke-test"], cwd=tmp, env=env, check=True, timeout=120)
+        finally:
+            report = Path(tmp) / "smoke-error.txt"
+            if report.exists():
+                print(report.read_text(encoding="utf-8"), file=sys.stderr)
     if WIN:
         shutil.make_archive("Podcastificator-Windows-x64", "zip", dist)
     else:

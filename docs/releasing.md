@@ -1,9 +1,17 @@
 # Releasing
 
 Releases are cut from `main`. A `v*` tag runs `.github/workflows/release.yml`: the tests, a check that the
-tag matches the version in `pyproject.toml` and that `CHANGELOG.md` has its section, and the Flatpak bundle
-([flatpak.md](flatpak.md)); once all three pass, a GitHub release with `podcastificator.flatpak` and that section
-as its notes. The Flatpak is the only way the app ships: there is no PyPI package.
+tag matches the version in `pyproject.toml` and that `CHANGELOG.md` has its section, the [Flatpak](flatpak.md) and two desktop builds.
+All must pass before publication. The GitHub release includes the notes, `podcastificator.flatpak`,
+`Podcastificator-Windows-x64.zip` and `Podcastificator-macOS-arm64.zip`.
+
+The desktop workflow runs on Windows x64 and macOS arm64 runners. It can also be dispatched without publishing.
+Each runner installs the locked production dependencies, bundles a SHA-256 checked build of
+[Jellyfin FFmpeg](https://github.com/jellyfin/jellyfin-ffmpeg/releases/tag/v8.1.4-1)
+and freezes the local browser launcher using PyInstaller. The executable imports Whisper, round-trips
+an MP3 and requests the home page and formats over loopback before archiving. This test does not download
+Whisper weights. Before a stable rollout, test a full transcription on both systems, arrange code signing
+and Apple notarization, and review distribution notices for the bundled dependencies.
 
 Versions follow [SemVer](https://semver.org/). Before 1.0, a minor version (0.x.0) may break formats,
 commands or files, and a patch (0.x.y) only fixes.
@@ -15,6 +23,8 @@ flowchart TD
     branch["branch off dev<br/>uv version, CHANGELOG, metainfo"] --> pr1["pull request into dev"]
     pr1 --> pr2["pull request dev → main"]
     pr2 --> tag["tag vX.Y.Z on main, push it"]
+    rel --> desktop["Windows x64 and macOS arm64 ZIPs"]
+    desktop --> gh
     tag --> rel["release.yml"]
     rel --> tests["tests"]
     rel --> ver["tag matches pyproject.toml,<br/>CHANGELOG has its section"]

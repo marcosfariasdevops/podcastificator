@@ -27,8 +27,8 @@ def smoke(server):
             if b"Podcastificator" not in page.read():
                 raise RuntimeError("Missing editor resources")
         with urllib.request.urlopen(base + "/api/projects", timeout=15) as response:
-            if not json.load(response)["formats"]:
-                raise RuntimeError("Missing formats")
+            if "Bom dia Cuité" not in {item["label"] for item in json.load(response)["formats"]}:
+                raise RuntimeError("Missing or incorrectly decoded formats")
     finally:
         server.shutdown()
         thread.join()
@@ -52,4 +52,12 @@ def main():
 
 if __name__ == "__main__":
     multiprocessing.freeze_support()
-    main()
+    if sys.argv[1:] == ["--smoke-test"]:
+        import traceback
+        try:
+            main()
+        except Exception:
+            Path("smoke-error.txt").write_text(traceback.format_exc(), encoding="utf-8")
+            sys.exit(1)
+    else:
+        main()
