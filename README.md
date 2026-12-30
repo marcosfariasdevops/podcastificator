@@ -4,7 +4,7 @@
   <p>
     Raw recorded clips in, edited podcast out.<br />
     Clean up the audio, transcribe it with Whisper and edit the episode by striking words in its transcript, not by cutting waveforms.<br />
-    A Linux app for GNOME, free software, and everything runs on your computer unless you choose a cloud AI.
+    Free software for editing podcasts locally. Cloud AI is optional.
   </p>
   <p>
     <a href="https://github.com/marcosfariasdevops/podcastificator/releases"><img src="https://img.shields.io/github/v/release/marcosfariasdevops/podcastificator?include_prereleases&label=release" alt="Release" /></a>
@@ -62,7 +62,9 @@ Every render is a new version beside the cuts it was made from, so going back to
 
 ## Install
 
-Podcastificator is a Linux app and ships as a Flatpak. Download `podcastificator.flatpak` from the [latest release](https://github.com/marcosfariasdevops/podcastificator/releases) and install it:
+**Windows x64 and Apple Silicon Macs (experimental)** — Extract the entire ZIP before opening `Podcastificator.exe` on Windows or `Podcastificator.app` on macOS. Keep the supporting files beside the executable. The app opens the editor in your default browser on this computer. Use Quit in the editor to stop the local server. Whisper downloads its model on first use. TinyASR is Linux-only. These preview builds lack publisher signatures and Apple notarization, so your system may block them.
+
+**Linux** — Download `podcastificator.flatpak` from the [latest release](https://github.com/marcosfariasdevops/podcastificator/releases) and install it:
 
 ```bash
 flatpak install --user podcastificator.flatpak

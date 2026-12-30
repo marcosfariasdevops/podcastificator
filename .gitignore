@@ -5,3 +5,8 @@ __pycache__/
 samples/
 episodes/*/
 !episodes/.gitkeep
+
+/build/
+/dist/
+/Podcastificator.spec
+/Podcastificator-*.zip
