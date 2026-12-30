@@ -8,13 +8,14 @@ on:
       - '.github/workflows/kde.yml'
   workflow_dispatch:
 
-permissions:
-  contents: read
+permissions: {}
 
 jobs:
   kde:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    permissions:
+      contents: read
     container: registry.fedoraproject.org/fedora:45
     env:
       CARGO_BUILD_JOBS: '4'
