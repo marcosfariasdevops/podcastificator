@@ -276,7 +276,7 @@ function openProject() {
     <p class="hint">${esc(t("home.new_project.base_hint"))}</p>
     <label for="vocabulary">${esc(t("home.field.vocabulary"))}</label><input id="vocabulary" name="vocabulary" placeholder="${esc(t("home.field.vocabulary_ph"))}">
     <div class="two">${input(FIELDS[0])}${input(FIELDS[1])}</div>
-    <label for="transcription.model">${esc(t("home.field.whisper_model"))}</label><select id="transcription.model" name="transcription.model">${["tiny", "base", "small", "medium", "large-v3"].map(x => `<option>${x}</option>`).join("")}</select>
+    ${expander(esc(t("settings.transcription.advanced")) + ' · <span id="project-model"></span>', `<label for="transcription.model">${esc(t("home.field.whisper_model"))}</label><select id="transcription.model" name="transcription.model">${["tiny", "base", "small", "medium", "large-v3"].map(x => `<option>${x}</option>`).join("")}</select>`)}
     <fieldset><legend>${esc(t("home.legend.editing"))}</legend><div class="two">${FIELDS.slice(2, 6).map(input).join("")}</div></fieldset>
     <fieldset><legend>${esc(t("home.legend.output"))}</legend><div class="two"><div><label for="output.format">${esc(t("home.field.file_type"))}</label><select id="output.format" name="output.format">
       ${["mp3", "m4a", "wav"].map(x => `<option>${x}</option>`).join("")}</select></div>${FIELDS.slice(6).map(input).join("")}</div></fieldset>
@@ -293,6 +293,7 @@ function openProject() {
     if (info) choices.add(new Option((c === "auto" ? "Auto (PT / EN)" : label(c)) + " · " + info.pack + " · " + info.mb + " MB", c));
   }
   const languageControl = value => {
+    dlg.querySelector("#project-model").textContent = model.selectedOptions[0]?.text || model.value;
     const tiny = model.value === "tinyasr", el = tiny ? choices : code;
     dlg.querySelector("#language").replaceWith(el);
     el.id = el.name = "language";
@@ -439,19 +440,22 @@ function libraryForm(g) {
 }
 // Transcription: the model and language a project starts from, and the models downloaded.
 const MB = b => b >= 1e9 ? nf(b / 1e9) + " GB" : Math.round(b / 1e6) + " MB";
-function transcriptionForm(g, w) {
+function transcriptionForm(g, w, expanded) {
   const tc = g.transcription, langs = ["auto", "pt", "en", "es", "fr", "de", "it"].map(c => [c, t("settings.whisper_lang." + c)]);
   if (!langs.some(l => l[0] === tc.language)) langs.push([tc.language, tc.language]);
   const speed = m => m.speed;   // the server words the note in the language in use
-  const rows = prow(esc(t("settings.transcription.model")), "", `<select id="tr-model">${w.models.map(m =>
-      `<option value="${m.name}" ${m.name === tc.model ? "selected" : ""}>${m.name}: ~${MB(m.mb * 1e6)}, ${esc(speed(m))}</option>`).join("")}</select>`, "tr-model")
-    + prow(esc(t("settings.transcription.language")), esc(t("settings.transcription.auto_hint")), `<select id="tr-lang">${langs.map(([c, n]) =>
+  const model = prow(esc(t("settings.transcription.model")), "", `<select id="tr-model">${w.models.map(m =>
+      `<option value="${m.name}" ${m.name === tc.model ? "selected" : ""}>${m.name}: ~${MB(m.mb * 1e6)}, ${esc(speed(m))}</option>`).join("")}</select>`, "tr-model");
+  const language = prow(esc(t("settings.transcription.language")), esc(t("settings.transcription.auto_hint")), `<select id="tr-lang">${langs.map(([c, n]) =>
       `<option value="${esc(c)}" ${c === tc.language ? "selected" : ""}>${esc(n)}${c === "auto" ? "" : " (" + esc(c) + ")"}</option>`).join("")}</select>`, "tr-lang");
   const done = w.models.filter(m => m.bytes != null);
-  return group(esc(t("settings.transcription.defaults")), rows, { desc: esc(t("settings.transcription.intro")) }) + `<p class="err" id="tr-err"></p>`
+  const advanced = `<p class="desc">${esc(t("settings.transcription.intro"))}</p>` + model
     + group(esc(t("settings.transcription.downloaded")), done.length ? done.map(m =>
       prow(esc(m.name), MB(m.bytes), `<button class="quiet" data-rm="${esc(m.name)}" type="button">${esc(t("settings.remove"))}</button>`)).join("")
       : prow(esc(t("settings.transcription.none")), "", ""), { desc: esc(t("settings.transcription.cache", { path: w.cache })) });
+  const summary = esc(t("settings.transcription.advanced")) + " · " + esc(tc.model);
+  return group(esc(t("settings.transcription.defaults")), language + expander(summary, advanced, expanded))
+    + `<p class="err" id="tr-err"></p>`;
 }
 function wireTranscription() {
   const $ = id => document.getElementById(id), err = e => $("tr-err").textContent = e.message;
@@ -660,7 +664,8 @@ async function settings(setup) {
   }
   if (location.hash !== hash) return;   // a navigation during the awaits has already drawn its own page
   if (sec === "transcription") {
-    main.innerHTML = prefs(sec, transcriptionForm(g, w));
+    const expanded = main.querySelector("#tr-model")?.closest("details").open;
+    main.innerHTML = prefs(sec, transcriptionForm(g, w, expanded));
     wireTranscription();
     return;
   }

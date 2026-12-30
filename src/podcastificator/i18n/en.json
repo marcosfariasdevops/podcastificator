@@ -774,6 +774,7 @@
   "settings.set_by": "Set by {name}.",
   "settings.set_by_cli": "Set on the command line.",
   "settings.set_by_url": "Set by {name}: {url}.",
+  "settings.transcription.advanced": "Advanced model settings",
   "settings.transcription.auto_hint": "Detecting the language costs a little time on every clip and can be wrong on a short one.",
   "settings.transcription.cache": "In {path}. A removed model is downloaded again by the next prepare.",
   "settings.transcription.defaults": "Defaults for new projects",
