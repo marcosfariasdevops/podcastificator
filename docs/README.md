@@ -4,6 +4,7 @@ How podcastificator works, step by step, with diagrams of the main flows. The [R
 
 | page | covers |
 |---|---|
+| [Command line clients](cli.md) | JSON output, event streaming and cancellation |
 | [Making an episode](episodes.md) | the commands, the `prepare` cache, render versions, editing `edit.md` |
 | [The web UI](web-ui.md) | the projects page (`podcastificator web`) and the editor (`podcastificator edit`), local AI buttons |
 | [Ordering and splitting clips](ordering.md) | files without numbers, one long file cut into pieces |
