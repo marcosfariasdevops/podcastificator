@@ -177,3 +177,28 @@ def test_reset_does_not_overwrite_external_edits_during_preparation(session, mon
     assert done.wait(15)
     assert session.job.error and "changed" in session.job.error
     assert ep.edit_md.read_text() == changed
+
+
+def test_cancel_during_enhancement_leaves_existing_episode_reopenable(session, monkeypatch):
+    started, resume, done = threading.Event(), threading.Event(), threading.Event()
+    original = audio.enhance
+    rebuilt = []
+
+    def enhance(src, dst, chain):
+        rebuilt.append(src)
+        started.set()
+        assert resume.wait(10)
+        original(src, dst, chain)
+
+    monkeypatch.setattr(audio, "enhance", enhance)
+    session.on_done = lambda job: done.set()
+    before = session.edit_md.read_bytes()
+    session.prepare(session.state()["version"], rebuild=True, reset_edit=True)
+    assert started.wait(20)
+    assert session.job.cancel()
+    resume.set()
+    assert done.wait(30)
+    assert session.job.cancelled and len(rebuilt) == 1
+    assert session.edit_md.read_bytes() == before
+    reopened = Editor.open(Episode.open(session.episode.root), FakeTranscriber())
+    assert set(reopened.sources) == set(session.sources)

@@ -247,6 +247,7 @@ class Episode:
         new = {}
 
         def read(cid, ws, keep):
+            jobs.checkpoint()
             log(i18n.Note("log.asking", cid=cid, model=contentorder.model_label()))
             cuts = [c.dump() for c in aiassist.retakes(cid, ws, keep, ask or contentorder.default_ask, own)]
             new[cid] = {"words": editdoc.fingerprint(words[cid]), "asked": asked, "cuts": cuts}
@@ -318,6 +319,7 @@ class Episode:
             if ask is None and contentorder.llm_unavailable():
                 return []
             try:
+                jobs.checkpoint()
                 got = contentorder.llm(items, set(ids), ask or contentorder.default_ask, self.instruction("order"))
             except contentorder.Unavailable as e:
                 return [i18n.Note("note.order_unchecked", reason=i18n.Reason(str(e)))]

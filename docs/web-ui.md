@@ -242,6 +242,6 @@ In the library, editor routes have the prefix `/p/<name>`. A stale token or a jo
 publishing its output returns `{"accepted": false}`.
 
 An accepted request sets `cancelling` until the worker reaches a safe stopping point.
-An active FFmpeg or model call can finish first. Check `done` and `cancelled` before retrying.
+Preparation finishes the current clip so its transcript cache stays usable. An active FFmpeg or model call can finish first. Check `done` and `cancelled` before retrying.
 Completed cache entries and saved settings can remain. Cancellation closes before mastering
 a render, replacing the edit or publishing episode notes.

@@ -69,7 +69,8 @@ class Job:
             return True
 
     def _report(self, message: str) -> None:
-        checkpoint()
+        # A clip rebuild reports progress while its transcript cache is incomplete.
+        # Only the worker knows when it is safe to interrupt.
         with self._guard:
             self.log.append(message)
 

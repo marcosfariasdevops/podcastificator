@@ -419,6 +419,8 @@ def test_import_invalidates_editor_and_refuses_busy_project(tmp_path, prepared_g
 
 
 def test_cancel_library_job_rejects_stale_token(web):
+    from podcastificator import jobs
+
     call, ws, tmp = web
     name = ws.create("Demo", "solo")["name"]
     started, resume = threading.Event(), threading.Event()
@@ -427,6 +429,7 @@ def test_cancel_library_job_rejects_stale_token(web):
         log("start")
         started.set()
         assert resume.wait(10)
+        jobs.checkpoint()
         log("end")
 
     job = ws._start(name, "prepare", work)
