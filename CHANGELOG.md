@@ -6,6 +6,10 @@ formats, commands and files.
 
 ## [Unreleased]
 
+### Added
+
+- Experimental Windows x64 and macOS arm64 ZIPs open the local editor in the default browser.
+
 ## [0.7.0] - 2026-12-30
 
 ### Added

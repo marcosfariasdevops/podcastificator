@@ -423,6 +423,7 @@
   "err.conflict_edit": "edit.md mudou no disco desde que a página o carregou; recarregue a página",
   "err.cut_list_stale": "{name} não corresponde mais aos clipes deste episódio: {detail}",
   "err.detail": "{detail}",
+  "err.install_ollama_desktop": "Instale o Ollama para seu sistema operacional e selecione a instância do sistema nas configurações.",
   "err.episodes_abs": "episodes: {value} não é um caminho absoluto",
   "err.episodes_path": "episodes: um caminho de pasta, ou null para o padrão",
   "err.field_empty": "{setting} não pode ficar vazio",

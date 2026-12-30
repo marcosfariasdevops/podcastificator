@@ -423,6 +423,7 @@
   "err.conflict_edit": "edit.md changed on disk since the page loaded it; reload the page",
   "err.cut_list_stale": "{name} no longer fits this episode's clips: {detail}",
   "err.detail": "{detail}",
+  "err.install_ollama_desktop": "Install Ollama for your operating system and choose the system instance in Settings.",
   "err.episodes_abs": "episodes: {value} is not an absolute path",
   "err.episodes_path": "episodes: a folder path, or null for the default",
   "err.field_empty": "{setting} cannot be empty",

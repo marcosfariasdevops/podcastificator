@@ -151,3 +151,14 @@ def test_two_callers_start_one_ollama_serve(monkeypatch):
     [t.start() for t in ts]
     [t.join() for t in ts]
     assert started == [1]
+
+
+def test_desktop_does_not_run_linux_installer(monkeypatch):
+    import pytest
+
+    monkeypatch.setattr(localai.contentorder, "own_instance", lambda: True)
+    monkeypatch.setattr(localai, "binary", lambda: None)
+    for system in ("darwin", "win32"):
+        monkeypatch.setattr(localai.sys, "platform", system)
+        with pytest.raises(localai.i18n.Failed, match="Install Ollama"):
+            localai.install(run=lambda *a, **kw: pytest.fail("unexpected installer"))
