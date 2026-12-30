@@ -1,0 +1,58 @@
+import json
+
+import pytest
+
+from typer.testing import CliRunner
+
+from podcastificator import aiprovider, cli, cli_setup, tinymodels, whispermodels
+from test_cli_edit import invoke
+
+
+def test_offline_setup_and_diagnostics(tmp_path, monkeypatch):
+    monkeypatch.setattr("socket.create_connection", lambda *a, **k: pytest.fail("unexpected network access"))
+    info = invoke("doctor", "--root", tmp_path / "new-library")
+    assert info["ok"] and info["transcription"]["whisper"]
+    assert not (tmp_path / "new-library").exists()
+    assert invoke("model", "list")["backend"] == "whisper"
+    assert invoke("model", "list", "--backend", "tinyasr")["backend"] == "tinyasr"
+    assert invoke("config", "set", "ai_on", "false")["saved"] is False
+    assert invoke("config", "get", "ai_on")["value"] is False
+    assert invoke("config", "get", "ollama_pulled", exit_code=2)["error"]["code"] == "usage"
+
+
+def test_model_install_uses_known_repo_and_offline_flag(monkeypatch):
+    import faster_whisper.utils
+
+    seen = []
+    monkeypatch.setattr(faster_whisper.utils, "download_model", lambda name, **kwargs: seen.append((name, kwargs)))
+    assert invoke("model", "install", "tiny", "--offline")["installed"]
+    assert seen == [(whispermodels.REPO + "tiny", {"cache_dir": str(whispermodels.cache_dir()), "local_files_only": True})]
+    assert invoke("model", "remove", "tiny")["freed"] == 0
+    invoke("model", "install", "custom/repo", exit_code=1)
+    assert len(seen) == 1
+
+
+def test_provider_and_model_errors_do_not_print_credentials(monkeypatch):
+    key = "sample-secret-for-test"
+    monkeypatch.setenv("OPENAI_API_KEY", key)
+    aiprovider.save("ollama", keys={"anthropic": "saved-secret-for-test"})
+    runner = CliRunner()
+    assert invoke("ai", "provider", "openai", "--model", "test-model")["provider"] == "openai"
+    raw = runner.invoke(cli.app, ["ai", "provider", "--json"]).output
+    assert key not in raw and "saved-secret-for-test" not in raw
+
+    def broken(*args, **kwargs):
+        raise RuntimeError(f"Authentication failed for {key}")
+
+    monkeypatch.setattr(cli_setup.localai, "pull_model", broken)
+    result = runner.invoke(cli.app, ["model", "install", "test", "--backend", "ollama", "--json"])
+    assert result.exit_code == 1 and key not in result.output
+    assert json.loads(result.stdout)["error"]["code"] == "failed"
+
+
+def test_tinyasr_offline_missing_pack_never_downloads(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
+    monkeypatch.setattr(tinymodels, "require_available", lambda: None)
+    monkeypatch.setattr(tinymodels, "urlopen", lambda *a, **k: pytest.fail("unexpected download"))
+    result = invoke("model", "install", "pt", "--backend", "tinyasr", "--offline", exit_code=1)
+    assert result["error"]["code"] == "not_found"

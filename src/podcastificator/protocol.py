@@ -19,7 +19,7 @@ from . import aiprovider, i18n, jobs, localai
 
 def _clean(value, secrets):
     if isinstance(value, dict):
-        return {_clean(k, secrets): _clean(v, secrets) for k, v in value.items()}
+        return {k: _clean(v, secrets) for k, v in value.items()}
     if isinstance(value, (tuple, list)):
         return [_clean(v, secrets) for v in value]
     if isinstance(value, float) and not math.isfinite(value):
@@ -34,8 +34,11 @@ def _clean(value, secrets):
 def emit(data, *, compact=True, stream=None):
     """Write exactly one complete JSON record, including when output is piped."""
     secrets = {os.getenv("HF_TOKEN")}
+    saved = aiprovider.load().get("keys") or {}
+    if isinstance(saved, dict):
+        secrets.update(key for key in saved.values() if isinstance(key, str))
     for provider in aiprovider.CLOUD:
-        secrets.add(aiprovider.api_key(provider))
+        secrets.add(os.getenv(aiprovider.ENV_KEY[provider]))
     record = _clean({"version": 1, **data}, sorted(filter(None, secrets), key=len, reverse=True))
     print(json.dumps(record, allow_nan=False, indent=None if compact else 2), file=stream or sys.stdout, flush=True)
 
@@ -70,8 +73,10 @@ class Root(TyperGroup):
             "open", "show", "preview", "apply", "undo", "restore", "--help"
         }:
             argv.insert(1, "open")  # preserve edit EPISODE [--port ...]
-        events = "--events" in argv
-        if not (events or "--json" in argv) or "--help" in argv:
+        args_before_separator = argv[:argv.index("--")] if "--" in argv else argv
+        events = "--events" in args_before_separator
+        setup = argv[:1] in (["ai"], ["model"], ["config"], ["doctor"])
+        if not (events or "--json" in args_before_separator or setup) or "--help" in args_before_separator:
             return super().main(args=argv, **kwargs)
         standalone = kwargs.pop("standalone_mode", True)
         try:

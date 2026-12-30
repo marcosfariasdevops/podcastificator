@@ -64,3 +64,19 @@ On Linux, with two prepared clips and five repetitions, median latency was 1.08 
 `edit show` process, 1.6 ms to open and read within an existing process, and 0.14 ms to read an
 open editor. Frontends can keep a snapshot for interactive changes and call the CLI for preview
 and save. Measure longer episodes before committing to a persistent session.
+
+## Local setup
+
+- `doctor --json` checks FFmpeg, ffprobe, episode storage and installed transcription backends.
+  It does not download models or start an AI service.
+- `model list`, `model install NAME` and `model remove NAME` operate on Whisper by default.
+  Select `--backend tinyasr` and a language code for TinyASR, or `--backend ollama` for an Ollama model.
+  Whisper and TinyASR support `model install --offline` to verify existing files.
+  TinyASR removes the shared language pack and keeps the voice detector.
+- `ai provider` reports the active provider and whether credentials are configured. Select one with
+  `ai provider NAME --model MODEL`. Set API keys through the provider's environment variable.
+  Selecting a cloud provider allows AI suggestion commands to send transcript text to that provider.
+- `ai suggest EPISODE FEATURE` supports `retakes`, `fillers`, `corrections`, `fit-cuts`, `names`
+  and `summary`. Summary writes the episode notes file.
+- `config get KEY` reports the effective setting. `config set KEY VALUE` accepts a plain string or
+  a JSON value. Use `null` to reset a setting. Environment overrides remain effective.

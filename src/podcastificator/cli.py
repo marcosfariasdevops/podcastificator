@@ -8,7 +8,7 @@ from pathlib import Path
 import typer
 from rich.console import Console
 
-from . import cli_edit
+from . import cli_edit, cli_setup
 from .config import formats_dir, load_format
 from .editdoc import mmss, parse_mmss
 from . import audio, autoorder, localai, protocol
@@ -18,6 +18,11 @@ from .split import free_numbers, gaps, pauses, piece_count, plan, seconds, sub_i
 
 app = typer.Typer(cls=protocol.Root, no_args_is_help=True, add_completion=False, help="Raw clips in, edited podcast out.")
 con = Console()
+app.add_typer(cli_setup.model, name="model")
+app.add_typer(cli_setup.ai, name="ai")
+app.add_typer(cli_setup.config, name="config")
+app.command()(cli_setup.doctor)
+
 
 
 def _version(value: bool):
@@ -336,7 +341,7 @@ def _exit_on_signals():
 def main():
     """Expected failures (a stale clip, a broken edit.md or format, a file in the way) print one red line."""
     _exit_on_signals()
-    if not set(sys.argv[1:]) & {"--version", "--events", "--json", "--help"} and sys.argv[1:2] not in (["project"], ["clip"], ["edit"]):
+    if not set(sys.argv[1:]) & {"--version", "--events", "--json", "--help"} and sys.argv[1:2] not in (["project"], ["clip"], ["edit"], ["model"], ["ai"], ["config"], ["doctor"]):
         localai.first_run(typer.confirm, con.print)
     try:
         app()
