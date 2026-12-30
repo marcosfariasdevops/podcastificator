@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextvars
+from contextlib import contextmanager
 import threading
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -12,7 +13,7 @@ from weakref import WeakValueDictionary
 from . import i18n
 
 
-class _Cancelled(Exception):
+class Cancelled(Exception):
     pass
 
 
@@ -28,13 +29,33 @@ def episode_lock(path: Path) -> threading.Lock:
         return _locks.setdefault(key, threading.Lock())
 
 
+@contextmanager
+def cancellable(requested):
+    """Use the same safe points for a foreground process as for background jobs."""
+    token = _foreground.set(requested)
+    try:
+        checkpoint()
+        yield
+        checkpoint()
+    finally:
+        _foreground.reset(token)
+
+
+_foreground = contextvars.ContextVar("foreground_cancel", default=None)
+
+
 def checkpoint(*, final: bool = False) -> None:
     """Stop at a safe boundary. Close cancellation before publishing durable output."""
+    if requested := _foreground.get():
+        if requested():
+            raise Cancelled
+        if final:
+            _foreground.set(None)
     job = _active.get()
     if job is not None:
         with job._guard:
             if job._requested:
-                raise _Cancelled
+                raise Cancelled
             if final:
                 job._accepting = False
 
@@ -82,7 +103,7 @@ class Job:
             try:
                 checkpoint()
                 result = work(self._report)
-            except _Cancelled:
+            except Cancelled:
                 pass
             except Exception as exc:
                 error = i18n.message(exc) or type(exc).__name__

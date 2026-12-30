@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import signal
 import sys
 from importlib.metadata import version
@@ -9,15 +8,21 @@ from pathlib import Path
 import typer
 from rich.console import Console
 
+from . import cli_edit, cli_setup
 from .config import formats_dir, load_format
 from .editdoc import mmss, parse_mmss
-from . import audio, autoorder, localai
+from . import audio, autoorder, localai, protocol
 from .episode import Episode, expand_sources
 from .prepared import StaleClip
 from .split import free_numbers, gaps, pauses, piece_count, plan, seconds, sub_ids
 
-app = typer.Typer(no_args_is_help=True, add_completion=False, help="Raw clips in, edited podcast out.")
+app = typer.Typer(cls=protocol.Root, no_args_is_help=True, add_completion=False, help="Raw clips in, edited podcast out.")
 con = Console()
+app.add_typer(cli_setup.model, name="model")
+app.add_typer(cli_setup.ai, name="ai")
+app.add_typer(cli_setup.config, name="config")
+app.command()(cli_setup.doctor)
+
 
 
 def _version(value: bool):
@@ -58,7 +63,9 @@ def _warn(msgs):
         con.print(f"[yellow]! {m}[/]")
 
 
-project = typer.Typer(no_args_is_help=True, help="Browse episode projects.")
+project = cli_edit.project
+app.add_typer(cli_edit.clip, name="clip")
+app.add_typer(cli_edit.edit, name="edit")
 app.add_typer(project, name="project")
 
 
@@ -73,7 +80,7 @@ def list_projects(
     folder = root or settings.episodes()
     rows = projects.list_projects(folder)
     if as_json:
-        typer.echo(json.dumps({"version": 1, "projects": rows}))
+        protocol.emit({"projects": rows})
     elif not rows:
         typer.echo("No projects found.")
     else:
@@ -122,13 +129,30 @@ def _show_order(auto):
                   markup=False, highlight=False)
 
 
+def _check_output(events, as_json, cancel_file):
+    if events and as_json:
+        raise typer.BadParameter("Choose either --events or --json")
+    if cancel_file and not (events or as_json):
+        raise typer.BadParameter("--cancel-file requires --events or --json")
+
+
 @app.command()
 def prepare(
     episode: Path,
     rebuild: bool = typer.Option(False, help="Redo enhance/transcribe even for clips that are up to date"),
     reset_edit: bool = typer.Option(False, help="Overwrite edit.md with a fresh transcript (loses your edits)"),
+    events: bool = typer.Option(False, "--events", help="Stream versioned NDJSON events."),
+    as_json: bool = typer.Option(False, "--json", help="Print a single versioned JSON result."),
+    cancel_file: Path | None = typer.Option(None, "--cancel-file", help="Stop safely when this file appears."),
 ):
     """Clean up audio, transcribe, and write edit.md with suggested cuts. Only stale clips are redone."""
+    _check_output(events, as_json, cancel_file)
+    if events or as_json:
+        def work(log):
+            ep = Episode.open(episode)
+            notes = ep.prepare(log=log, rebuild=rebuild, reset_edit=reset_edit)
+            return {"edit": ep.edit_md, "warnings": notes}
+        return protocol.run("prepare", work, events, cancel_file)
     ep = Episode.open(episode)
     notes = ep.prepare(log=lambda m: con.print(f"[dim]{m}[/]"), rebuild=rebuild, reset_edit=reset_edit)
     _warn(notes)
@@ -136,7 +160,7 @@ def prepare(
               f"[bold]podcastificator render {episode}[/]")
 
 
-@app.command()
+@cli_edit.edit.command("open")
 def edit(
     episode: Path,
     port: int = typer.Option(8765, help="Local port for the page"),
@@ -206,6 +230,9 @@ def render(
                                       help="Over max_duration, speed the slowest-paced clips up to fit (to edit.max_speedup)"),
     target: str = typer.Option(None, "--target", metavar="MM:SS",
                                help="With --speed-to-fit, the length to aim for (default: max_duration; may be above it)"),
+    events: bool = typer.Option(False, "--events", help="Stream versioned NDJSON events."),
+    as_json: bool = typer.Option(False, "--json", help="Print a single versioned JSON result."),
+    cancel_file: Path | None = typer.Option(None, "--cancel-file", help="Stop safely when this file appears."),
 ):
     """Apply edit.md and write the finished episode."""
     if target and not speed_to_fit:
@@ -214,6 +241,16 @@ def render(
         goal = parse_mmss(target) if target else None
     except ValueError as e:
         raise typer.BadParameter(str(e), param_hint="--target") from None
+    _check_output(events, as_json, cancel_file)
+    if events or as_json:
+        def work(log):
+            ep = Episode.open(episode)
+            if dry_run:
+                cut = ep.plan(speed=speed_to_fit, target=goal)
+                return {"duration": cut.duration, "warnings": cut.notes}
+            path, dur, notes, score = ep.render(out, log=log, fix_of=fix, speed=speed_to_fit, target=goal)
+            return {"path": path, "duration": dur, "warnings": notes, "score": score}
+        return protocol.run("render", work, events, cancel_file)
     ep = Episode.open(episode)
     if dry_run:
         cut = ep.plan(speed=speed_to_fit, target=goal)
@@ -240,10 +277,12 @@ def _score(sc: dict | None):
 
 
 @app.command()
-def check(episode: Path, out: Path = typer.Option(None, help="Rendered file to check (default: the newest in out/)")):
+def check(episode: Path, as_json: bool = typer.Option(False, "--json"), out: Path = typer.Option(None, help="Rendered file to check (default: the newest in out/)")):
     """Look for clipping, dropouts, noise, mismatched clip levels, dead air, cuts on speech, fillers and
     off-target loudness, then score the render."""
     notes, sc = Episode.open(episode).check(out)
+    if as_json:
+        return protocol.emit({"warnings": notes, "score": sc})
     _warn(notes)
     if not notes:
         con.print("[green]no problems found[/]")
@@ -302,7 +341,7 @@ def _exit_on_signals():
 def main():
     """Expected failures (a stale clip, a broken edit.md or format, a file in the way) print one red line."""
     _exit_on_signals()
-    if "--version" not in sys.argv[1:] and sys.argv[1:3] != ["project", "list"]:
+    if not set(sys.argv[1:]) & {"--version", "--events", "--json", "--help"} and sys.argv[1:2] not in (["project"], ["clip"], ["edit"], ["model"], ["ai"], ["config"], ["doctor"]):
         localai.first_run(typer.confirm, con.print)
     try:
         app()

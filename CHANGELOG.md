@@ -8,6 +8,10 @@ formats, commands and files.
 
 ### Added
 
+- Manage episodes, clips and transcript edits in the terminal.
+- Manage transcription models, AI providers and application settings from the CLI. Run `doctor` to check the local installation.
+- Stream preparation and rendering progress with `--events` or read the result with `--json`. Clients can cancel at safe boundaries on Linux and Windows.
+
 - Python clients can preview, save, undo and restore transcript edits without starting a web server. Python and HTTP clients can track and cancel background work.
 
 - List the same episode library as the web UI with `podcastificator project list`. Use `--json` for scripts and `--root PATH` to choose a folder.

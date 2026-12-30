@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 import shutil
 import subprocess
+import sys
+from importlib.util import find_spec
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -13,7 +15,8 @@ import numpy as np
 
 from .config import OutputSettings
 
-if not (shutil.which("ffmpeg") and shutil.which("ffprobe")):
+if (sys.argv[1:2] != ["doctor"] and not (shutil.which("ffmpeg") and shutil.which("ffprobe"))
+        and find_spec("static_ffmpeg") is not None):
     # no system ffmpeg (a checkout, CI): static-ffmpeg from the dev group downloads one. The Flatpak uses its runtime's.
     import static_ffmpeg
     static_ffmpeg.add_paths(weak=True)

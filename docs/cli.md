@@ -1,0 +1,82 @@
+# Command line clients
+
+## Protocol version 1
+
+Use `--json` on a supported command to read one JSON object from stdout. Every document and event has
+`"version": 1`. Ignore unknown fields. A different version requires a compatible client. Read stdout
+as UTF-8 and reserve stderr for diagnostics. Machine commands skip first-run setup. Help is human-readable.
+
+```sh
+podcastificator project list --json
+podcastificator prepare ./episodes/demo --events
+podcastificator render ./episodes/demo --events --cancel-file ./stop-render
+podcastificator check ./episodes/demo --json
+```
+
+Use either `--events` or `--json` for prepare and render. The event stream is NDJSON, flushed after
+every record. Each event includes `task` and `event`. A started task emits zero or more progress
+updates and one terminal event. An argument error can fail before the start event.
+
+```json
+{"version":1,"task":"prepare","event":"started"}
+{"version":1,"task":"prepare","event":"progress","stage":"log.transcribe","message":"Transcribing 001_Host"}
+{"version":1,"task":"prepare","event":"completed","result":{"edit":"episodes/demo/edit.md","warnings":[]}}
+```
+
+Treat stage and error codes as identifiers. Display messages can be translated. Completed results match
+the fields in the single-document response. A render reports path, duration in seconds, warnings and
+score. A dry run reports duration and warnings. Unknown numeric measurements are null.
+
+| Exit | Meaning | Terminal event |
+| --- | --- | --- |
+| 0 | Success | completed |
+| 1 | Operation failed | failed |
+| 2 | Invalid arguments | failed |
+| 130 | Cancelled | cancelled |
+
+Failures include `error.code` and `error.message`. Codes include `usage`, `not_found`, `already_exists`,
+`permission_denied`, `invalid_input`, domain codes starting with `err.` and the fallback `failed`.
+
+Use a unique, initially absent path with `--cancel-file` and create the file to request cancellation.
+The caller owns the file. SIGINT, SIGTERM on Unix and console Ctrl+Break on Windows also request a stop.
+Wait for the exit code. Active subprocesses finish and a clip rebuild completes before cancellation.
+Once final output publication begins, the operation finishes normally. Forcefully terminating a Windows
+process bypasses cleanup.
+
+## Projects and transcript edits
+
+Use `project create TITLE -f FORMAT`, `project import EPISODE AUDIO...` and `project info EPISODE`
+to manage episodes. `clip list` shows IDs. `clip reorder` takes every ID and an edit revision.
+`clip split --dry-run` previews a split. Apply it with the current revision to preserve other clips' edits.
+
+```sh
+podcastificator edit show ./episodes/demo --json > selection.json
+podcastificator edit preview ./episodes/demo selection.json --json
+podcastificator edit apply ./episodes/demo selection.json --json
+```
+
+Change `order`, `dropped`, `cut` or `text` in the snapshot. Clip IDs are strings and word indices start at zero.
+Use `-` to read the snapshot from stdin. Save operations return a new `revision`. Pass it to
+`edit undo EPISODE --revision` or `edit restore EPISODE RENDER --revision`. Reload after a conflict.
+`edit EPISODE` still opens the browser editor.
+
+On Linux, with two prepared clips and five repetitions, median latency was 1.08 s for a fresh
+`edit show` process, 1.6 ms to open and read within an existing process, and 0.14 ms to read an
+open editor. Frontends can keep a snapshot for interactive changes and call the CLI for preview
+and save. Measure longer episodes before committing to a persistent session.
+
+## Local setup
+
+- `doctor --json` checks FFmpeg, ffprobe, episode storage and installed transcription backends.
+  It does not download models or start an AI service.
+- `model list`, `model install NAME` and `model remove NAME` operate on Whisper by default.
+  Select `--backend tinyasr` and a language code for TinyASR, or `--backend ollama` for an Ollama model.
+  Whisper and TinyASR support `model install --offline` to verify existing files.
+  TinyASR removes the shared language pack and keeps the voice detector.
+- `ai provider` reports the active provider and whether credentials are configured. Select one with
+  `ai provider NAME --model MODEL`. Set API keys through the provider's environment variable.
+  Selecting a cloud provider allows AI suggestion commands to send transcript text to that provider.
+- `ai suggest EPISODE FEATURE` supports `retakes`, `fillers`, `corrections`, `fit-cuts`, `names`
+  and `summary`. Summary writes the episode notes file.
+- `config get KEY` reports the effective setting. `config set KEY VALUE` accepts a plain string or
+  a JSON value. Use `null` to reset a setting. Environment overrides remain effective.

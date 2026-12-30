@@ -89,13 +89,20 @@ def _valid(path, size, digest):
         return False
 
 
-def fetch(pack: str) -> Path:
-    filename, size, digest = FILES[pack]
+def cached_path(pack: str) -> Path:
     cache = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "podcastificator" / "tinyasr"
-    cache.mkdir(parents=True, exist_ok=True)
-    path = cache / f"{digest}.gz"
+    return cache / f"{FILES[pack][2]}.gz"
+
+
+def fetch(pack: str, *, offline: bool = False) -> Path:
+    filename, size, digest = FILES[pack]
+    path = cached_path(pack)
     if _valid(path, size, digest):
         return path
+    if offline:
+        raise FileNotFoundError(path)
+    cache = path.parent
+    cache.mkdir(parents=True, exist_ok=True)
     with NamedTemporaryFile(dir=cache, delete=False) as temp:
         pending = Path(temp.name)
         try:

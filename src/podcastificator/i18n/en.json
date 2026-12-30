@@ -414,6 +414,7 @@
   "err.busy.review": "a transcript review is running; wait for it",
   "err.busy.split": "a split is running; wait for it",
   "err.busy.topics": "a search for topics is running; wait for it",
+  "err.cli_ai_failed": "The AI request failed. Check the provider and model configuration.",
   "err.job_cancelled": "Job cancelled.",
   "err.busy_job": "a job is running; wait for it",
   "err.busy_project": "a job is running on this project; wait for it",
