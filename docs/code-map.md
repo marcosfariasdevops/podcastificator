@@ -7,6 +7,9 @@ flowchart TD
     cli["cli.py<br/>the commands"] --> episode
     cli --> desktop["desktop.py<br/>the app window"]
     desktop --> webui["webui.py<br/>local server and pages"]
+    cli --> projects["projects.py<br/>library discovery and summaries"]
+    webui --> projects
+    projects --> episode
     cli --> webui
     webui --> episode["episode.py<br/>folder layout, wiring"]
     webui --> aiassist["aiassist.py<br/>retakes, fit cuts, text, names"]
@@ -28,7 +31,7 @@ flowchart TD
 
 | module | job |
 |---|---|
-| `cli.py` | the `podcastificator` command and its subcommands (`formats`, `new`, `prepare`, `render`, `check`, `split`, `edit`, `web`, `app`) |
+| `cli.py` | the `podcastificator` command and its subcommands (`project list`, `formats`, `new`, `prepare`, `render`, `check`, `split`, `edit`, `web`, `app`) |
 | `settings.py` | the app-wide `settings.json`: defaults, environment overrides, checked saves |
 | `config.py` | load and validate a format YAML over defaults, as typed settings |
 | `clips.py` | find raw files, parse `NNN[.n]_Speaker`, order, flag gaps and identical copies |

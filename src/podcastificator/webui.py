@@ -37,7 +37,7 @@ from urllib.parse import parse_qs, quote, unquote
 import yaml
 
 from . import (aiassist, aiprovider, audio, autocut, autoorder, config, contentorder, editdoc, i18n, localai, notices,
-               portal, prompts, settings, split, tinymodels, waveform, whispermodels)
+               portal, projects, prompts, settings, split, tinymodels, waveform, whispermodels)
 from .clips import AUDIO_EXT, clip_key
 from .episode import Episode, cut_list, read_score, renders
 from .config import EditSettings, Format, load_format
@@ -50,6 +50,7 @@ HOME = Path(__file__).with_name("projects.html")
 THEME_COLORS = {"light": "#eef1ea", "dark": "#151a1b"}   # the pages' --paper in each scheme
 # The app icon, served under /app/ as the pages' favicon; the Flatpak installs the same file.
 APP = Path(__file__).with_name("app")
+NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")   # a project folder or format name: no path, no dotfile
 APP_TYPES = {".svg": "image/svg+xml"}
 APP_FILES = {f.name: f for f in APP.iterdir() if f.suffix in APP_TYPES}
 # Replaces the installable web app's service worker (gone in 0.3.0): it unregisters itself, drops its cache and reloads
@@ -61,7 +62,7 @@ self.addEventListener("activate", (e) => e.waitUntil(caches.keys()
   .then(() => self.clients.matchAll({ type: "window" }))
   .then((pages) => pages.forEach((p) => p.navigate(p.url)))));
 """
-NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")   # a project folder or format name: no path, no dotfile
+
 UPLOADS = ".upload"
 # Format settings the home page's New project form sets, as "section.key": type. The rest come from the base format.
 FORMAT_FIELDS = {"language": str, "vocabulary": str, "max_duration": float, "transcription.model": str, "edit.gap": float, "edit.max_pause": float,
@@ -694,17 +695,9 @@ class Workspace:
         self._locks.clear()
 
     def episode(self, name: str) -> Episode:
-        """Raises LookupError unless `name` is a project folder in root. Its stale clips read as their last prepare,
-        so a changed format does not lock the editor until the next prepare."""
-        try:
-            root = _inside(self.root, name)
-        except LookupError:
-            root = None
-        if not root or not (root / "episode.yaml").is_file():
+        if not NAME.fullmatch(name):
             raise i18n.Missing("err.no_project", value=repr(name))
-        ep = Episode.open(root)
-        ep.allow_stale = True
-        return ep
+        return projects.open_project(self.root, name)
 
     def _ended(self, name: str, job: Job, editor: bool = False) -> None:
         """Tell the app window a job ended (see notices); never lets that fail the job."""
@@ -726,37 +719,20 @@ class Workspace:
         return self._editors[name]
 
     def projects(self) -> dict:
-        dirs = [d for d in self.root.iterdir() if (d / "episode.yaml").is_file()] if self.root.is_dir() else []
-        dirs.sort(key=lambda d: (d / "episode.yaml").stat().st_mtime, reverse=True)
         fmts, app = [load_format(f) for f in sorted(config.formats_dir().glob("*.yaml"))], config.defaults()
         return {"tinyasr": tinymodels.catalog(), "formats": [{"name": f.path.stem, "label": f.name, "settings": _prefill(f, app)} for f in fmts],
                 "defaults": _settings(config._build(config.formats_dir() / "defaults.yaml", app)),
-                "projects": [self.summary(d.name) for d in dirs]}
+                "projects": projects.list_projects(self.root, self.summary)}
 
     def summary(self, name: str) -> dict:
-        """One project as the home page shows it. stage: audio (no clips), prepare, edit (nothing exported), done.
-        warnings: what discover finds wrong in raw/ (the same recording twice, numbers missing).
-        outdated: it can be edited, but some clip is read from an older prepare. A project that cannot be read comes
-        with its error instead."""
-        ep = self.episode(name)
+        if not NAME.fullmatch(name):
+            raise i18n.Missing("err.no_project", value=repr(name))
         job = self._jobs.get(name)
-        try:
-            clips, clip_warnings = ep.clips() if ep.raw.is_dir() else ([], [])
-            if not clips:
-                stage = "audio"
-            elif job and not job.done and job.kind == "prepare":   # its work/ files are being written
-                stage = "prepare"
-            else:
-                stage = "prepare" if ep.needs_prepare(self.transcriber) else "edit" if not renders(ep.out) else "done"
-            outdated = stage in ("edit", "done") and ep.outdated(self.transcriber)
-        except (OSError, ValueError, KeyError) as e:
-            return {"name": name, "title": name, "error": i18n.message(e) or type(e).__name__}
-        return {"name": name, "title": ep.title, "date": episode_date(ep), "format": ep.fmt.name, "stage": stage, "outdated": outdated,
-                "busy": self._lock(name).locked(), "job": job.dump() if job else None,
-                "clips": [{"id": c.id, "speaker": c.speaker, "file": c.src.name} for c in clips],
-                "warnings": clip_warnings,   # what discover found in raw/: a clip there twice, numbers missing
-                "renders": [{"name": f.name, "mtime": f.stat().st_mtime, "score": (read_score(f) or {}).get("overall")}
-                            for f in renders(ep.out)]}
+        preparing = bool(job and not job.done and job.kind == "prepare")
+        result = projects.summary(self.root, name, self.transcriber, preparing=preparing)
+        if "error" not in result:
+            result.update(busy=self._lock(name).locked(), job=job.dump() if job else None)
+        return result
 
     def create(self, title: str, fmt: str, day: str = "") -> dict:
         """A new, empty project named after its title and date (YYYY-MM-DD, default today), kept in episode.yaml.
@@ -922,27 +898,6 @@ def _settings(f: Format) -> dict:
             "edit.gap": f.edit.gap, "edit.max_pause": f.edit.max_pause, "edit.pad": f.edit.pad,
             "edit.max_speedup": f.edit.max_speedup, "output.format": f.output.format,
             "output.bitrate": f.output.bitrate, "output.loudness": f.output.loudness}
-
-
-DMY = re.compile(r"(\d{1,2})[/-](\d{1,2})[/-](\d{4})")
-
-
-def episode_date(ep: Episode) -> str:
-    """YYYY-MM-DD the home page files a project under: episode.yaml's date, else a dd/mm/yyyy in its title or folder
-    name (projects made before the date field), else the day episode.yaml was last written."""
-    if d := ep.meta.get("date"):
-        return str(d)
-    for s in (ep.title, ep.root.name):
-        if (m := DMY.search(s)) and (d := _day(int(m[3]), int(m[2]), int(m[1]))):
-            return d
-    return date.fromtimestamp((ep.root / "episode.yaml").stat().st_mtime).isoformat()
-
-
-def _day(y: int, m: int, d: int) -> str | None:
-    try:
-        return date(y, m, d).isoformat()
-    except ValueError:
-        return None
 
 
 def _place(order: list[str], source: str, ids: list[str], fill: bool) -> list[str]:
