@@ -7,9 +7,11 @@ flowchart TD
     cli["cli.py<br/>the commands"] --> episode
     cli --> desktop["desktop.py<br/>the app window"]
     desktop --> webui["webui.py<br/>local server and pages"]
-    cli --> projects["projects.py<br/>library discovery and summaries"]
+    cli --> projects["projects.py<br/>library and audio imports"]
     webui --> projects
     projects --> episode
+    webui --> clipops["clipops.py<br/>order and split edits"]
+    clipops --> episode
     cli --> webui
     webui --> episode["episode.py<br/>folder layout, wiring"]
     webui --> aiassist["aiassist.py<br/>retakes, fit cuts, text, names"]
@@ -48,6 +50,8 @@ flowchart TD
 | `prepared.py` | the `work/` cache: enhanced WAV, transcript and per-clip check results, rebuilt when its inputs change |
 | `autocut.py` | regex suggestions for production talk at clip edges |
 | `editdoc.py` | write `edit.md`, diff your edits back to word indices |
+| `projects.py` | discover and create episodes, summarize progress, stage complete uploads and import batches through `Episode.add_audio` |
+| `clipops.py` | validate the play order, plan and apply a split, carry edits over to the new selection |
 | `webui.py` | `podcastificator edit`: `edit.md` as a web page (`webui.html`), saved back as a selection; `podcastificator web`: every project (`projects.html`), created, given audio, prepared and exported |
 | `i18n.py` | the interface language: JSON catalogues (`i18n/`), the language in use, page injection, coded errors, `Note` (the engine's messages with keys) |
 | `po.py` | gettext for the app window's strings (`po/pt_BR.po`, read at run time) |

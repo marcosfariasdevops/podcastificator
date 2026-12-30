@@ -396,3 +396,23 @@ def test_tinyasr_unavailable(web, monkeypatch):
     call, _, _ = web
     assert not call("/api/projects")[1]["tinyasr"]
     assert call("/api/formats", {"name": "Tiny", "transcription.model": "tinyasr"})[0] == 400
+
+
+def test_import_invalidates_editor_and_refuses_busy_project(tmp_path, prepared_guest):
+    from io import BytesIO
+    from podcastificator.webui import Busy
+
+    name = prepared_guest(tmp_path).name
+    ws = Workspace(tmp_path, transcriber=FakeTranscriber())
+    ws.editor(name)
+    tone(tmp_path / "008_Host.wav", 780)
+    data = (tmp_path / "008_Host.wav").read_bytes()
+    with ws._lock(name), pytest.raises(Busy):
+        ws.upload(name, "008_Host.wav", BytesIO(data), len(data))
+    assert not (tmp_path / name / ".upload").exists()
+    ws.upload(name, "008_Host.wav", BytesIO(data), len(data))
+    with ws._lock(name), pytest.raises(Busy):
+        ws.add_uploads(name)
+    assert name in ws._editors
+    assert ws.add_uploads(name)["project"]["stage"] == "prepare"
+    assert name not in ws._editors
