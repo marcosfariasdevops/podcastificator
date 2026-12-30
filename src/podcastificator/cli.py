@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import signal
 import sys
 from importlib.metadata import version
@@ -55,6 +56,30 @@ def episodes_root(root: Path | None) -> tuple[Path, str | None]:
 def _warn(msgs):
     for m in msgs:
         con.print(f"[yellow]! {m}[/]")
+
+
+project = typer.Typer(no_args_is_help=True, help="Browse episode projects.")
+app.add_typer(project, name="project")
+
+
+@project.command("list")
+def list_projects(
+    root: Path | None = typer.Option(None, "--root", file_okay=False, help="Override the episodes folder."),
+    as_json: bool = typer.Option(False, "--json", help="Print one JSON document for other programs."),
+):
+    """List projects, newest metadata first."""
+    from . import projects, settings
+
+    folder = root or settings.episodes()
+    rows = [projects.summary(folder, name) for name in projects.names(folder)]
+    if as_json:
+        typer.echo(json.dumps({"version": 1, "projects": rows}))
+    elif not rows:
+        typer.echo("No projects found.")
+    else:
+        for row in rows:
+            status = row["error"] if "error" in row else row["stage"]
+            typer.echo(f"{row['name']}\t{status}\t{row['title']}")
 
 
 @app.command()
@@ -277,7 +302,7 @@ def _exit_on_signals():
 def main():
     """Expected failures (a stale clip, a broken edit.md or format, a file in the way) print one red line."""
     _exit_on_signals()
-    if "--version" not in sys.argv[1:]:
+    if "--version" not in sys.argv[1:] and sys.argv[1:3] != ["project", "list"]:
         localai.first_run(typer.confirm, con.print)
     try:
         app()

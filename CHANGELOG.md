@@ -6,6 +6,10 @@ formats, commands and files.
 
 ## [Unreleased]
 
+### Added
+
+- List the same episode library as the web UI with `podcastificator project list`. Use `--json` for scripts and `--root PATH` to choose a folder.
+
 ## [0.8.0] - 2026-12-30
 
 ### Added

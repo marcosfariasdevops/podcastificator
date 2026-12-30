@@ -1,5 +1,22 @@
 # Making an episode
 
+## Find projects
+
+Run `podcastificator project list` to see the folder name, stage and title of each project.
+Use `--root PATH` to override the episodes folder from `PODCASTIFICATOR_EPISODES` or Settings.
+Projects appear in order of most recently modified `episode.yaml`. A missing folder gives an empty list.
+
+```bash
+podcastificator project list --root ./episodes --json
+```
+
+The command skips AI setup and prints one JSON document on success. An empty library returns
+`{"version": 1, "projects": []}`. Each project has a folder `name`, a `title`, an ISO `date`, a show
+`format`, a `stage`, an `outdated` flag for stale prepared audio, and lists of `clips`, `warnings` and
+`renders`. Stages are `audio` (no clips), `prepare`, `edit` and `done` (has an export). A broken
+episode can have just `name`, `title` and `error`. This snapshot reads files on disk. Only the
+running web server knows about its active jobs.
+
 ## The command line
 
 ```bash
