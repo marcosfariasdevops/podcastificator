@@ -1,15 +1,21 @@
-"""Read the episode library without a desktop or a running web server."""
+"""Manage the episode library without a desktop or a running web server."""
 
 from __future__ import annotations
 
 import re
+import shutil
+import tempfile
+import unicodedata
 from collections.abc import Callable
+from contextlib import suppress
 from datetime import date
 from pathlib import Path
+from typing import BinaryIO
 
 import yaml
 
 from . import config, i18n
+from .clips import AUDIO_EXT
 from .episode import Episode, read_score, renders
 
 
@@ -91,3 +97,102 @@ def _day(y: int, m: int, d: int) -> str | None:
         return date(y, m, d).isoformat()
     except ValueError:
         return None
+
+
+NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")   # a project folder or format name: no path, no dotfile
+UPLOADS = ".upload"
+
+
+def _inside(root: Path, name: str, suffix: str = "") -> Path:
+    """root/<name><suffix> for a NAME. LookupError for anything else, so a request cannot name a path out of root."""
+    try:
+        if not NAME.fullmatch(name):
+            raise ValueError(name)
+        return config.safe_join(root, name, suffix)
+    except ValueError:
+        raise i18n.Missing("err.no_item", value=repr(name)) from None
+
+
+def slug(text: str) -> str:
+    s = re.sub(r"[^a-z0-9]+", "-", unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode().lower())
+    return s.strip("-")[:60].strip("-")
+
+
+def format_file(fmt: str) -> Path:
+    """formats/<fmt>.yaml. ValueError unless fmt names a format there."""
+    try:
+        p = _inside(config.formats_dir(), fmt, ".yaml")
+    except LookupError:
+        p = None
+    if not p or not p.is_file():
+        raise i18n.Invalid("err.no_format", value=repr(fmt))
+    return p
+
+
+def create(library: Path, title: str, fmt: str, day: str = "") -> Episode:
+    """Reserve a unique folder even when another client creates the same title."""
+    fmt_path = format_file(fmt)
+    d = date.fromisoformat(day) if day else date.today()
+    base = f"{slug(title) or fmt}-{d:%d-%m-%Y}"
+    for i in range(1, 1000):
+        name = base if i == 1 else f"{base}-{i}"
+        if (library / name).is_symlink():
+            continue
+        root = _inside(library, name)
+        try:
+            root.mkdir(parents=True)
+        except FileExistsError:
+            continue
+        try:
+            ep = Episode.create(root, fmt_path, [], title.strip() or None)
+        except Exception:
+            with suppress(OSError):
+                root.rmdir()  # release only an empty reservation
+            raise
+        ep.meta["date"] = d.isoformat()
+        ep.save_meta()
+        return ep
+    raise FileExistsError(base)
+
+
+def _staging(ep: Episode) -> Path:
+    folder = ep.root / UPLOADS
+    if folder.is_symlink():
+        raise ValueError("Invalid upload folder")
+    return config.safe_join(ep.root, UPLOADS)
+
+
+def stage_audio(ep: Episode, filename: str, body: BinaryIO, length: int) -> str:
+    """Publish a complete upload only after all bytes have arrived."""
+    fname = Path(filename).name
+    if not fname or fname.startswith(".") or Path(fname).suffix.lower() not in AUDIO_EXT or length < 0:
+        raise i18n.Invalid("err.not_audio", value=repr(filename))
+    folder = _staging(ep)
+    folder.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=ep.root) as tmp:
+        staged = Path(tmp) / "audio"
+        with staged.open("wb") as stream:
+            while length:
+                chunk = body.read(min(length, 1 << 20))
+                if not chunk:
+                    raise i18n.Invalid("err.upload_short", name=fname)
+                stream.write(chunk)
+                length -= len(chunk)
+        staged.replace(folder / fname)
+    return fname
+
+
+def import_staged(ep: Episode) -> list[str]:
+    """Import a batch using the same numbering and naming rules as CLI imports."""
+    folder = _staging(ep)
+    files = sorted(folder.iterdir()) if folder.is_dir() else []
+    if any(f.is_symlink() or not f.is_file() or f.suffix.lower() not in AUDIO_EXT for f in files):
+        raise ValueError("Invalid staged audio")
+    if ep.raw.is_symlink() or (ep.root / "episode.yaml").is_symlink():
+        raise ValueError("Invalid project path")
+    if ep.raw.is_dir() and any(f.is_symlink() for f in ep.raw.iterdir()):
+        raise ValueError("Invalid audio path")
+    try:
+        return ep.add_audio(files).warnings
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)

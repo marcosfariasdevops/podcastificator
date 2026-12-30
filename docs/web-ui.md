@@ -19,6 +19,9 @@ pick them, and they are numbered in play order the way `new` does it; files adde
 there, and a file already in `raw/` is skipped. **Prepare** runs `prepare`. **Open editor** opens the editor below at
 `/p/<project>/`. **Export** renders the saved `edit.md` and lists every render to download, with its score.
 
+The server stages each audio file only after receiving the full upload. Wait for any running job on that
+episode to finish before adding files. After importing a batch, the server reloads the editor on its next use.
+
 **TinyASR (experimental)** is available on Linux x86-64. Set the model in New project or use `model: tinyasr` in the transcription section of the format. Auto considers Portuguese and English. Choose a language explicitly for any other recording. The language list shows the pack and its download size. Prepare also downloads a shared 1.9 MB voice detector once. Verified files stay in `$XDG_CACHE_HOME/podcastificator/tinyasr` (normally under `~/.cache`). Vocabulary prompts and the Whisper model manager apply only to Whisper.
 
 ## Transcription settings

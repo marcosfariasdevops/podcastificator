@@ -10,6 +10,10 @@ formats, commands and files.
 
 - List the same episode library as the web UI with `podcastificator project list`. Use `--json` for scripts and `--root PATH` to choose a folder.
 
+### Fixed
+
+- An interrupted upload can no longer leave a partial clip for the next audio import. The web editor refuses uploads while the episode is busy.
+
 ## [0.8.0] - 2026-12-30
 
 ### Added

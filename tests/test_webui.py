@@ -293,7 +293,7 @@ def test_page_has_the_sorting_selector():
 
 
 def test_place_puts_sub_clips_where_the_source_was_and_gap_pieces_between_their_neighbours():
-    from podcastificator.webui import _place
+    from podcastificator.clipops import place as _place
     assert _place(["003", "001", "002", "005"], "002", ["002.1", "002.2"], False) == ["003", "001", "002.1", "002.2", "005"]
     assert _place(["003", "001", "002", "005", "007"], "002", ["002", "004", "006"], True) == \
         ["003", "001", "002", "004", "005", "006", "007"]

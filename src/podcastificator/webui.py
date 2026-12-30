@@ -24,21 +24,19 @@ import json
 import contextvars
 import os
 import re
-import shutil
 import subprocess
 import threading
-import unicodedata
 from dataclasses import dataclass, field
-from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote
 
 import yaml
 
-from . import (aiassist, aiprovider, audio, autocut, autoorder, config, contentorder, editdoc, i18n, localai, notices,
+from . import (aiassist, aiprovider, audio, autoorder, clipops, config, contentorder, editdoc, i18n, localai, notices,
                portal, projects, prompts, settings, split, tinymodels, waveform, whispermodels)
-from .clips import AUDIO_EXT, clip_key
+from .clips import clip_key
+from .clipops import PrepareFailed
 from .episode import Episode, cut_list, read_score, renders
 from .config import EditSettings, Format, load_format
 from .cutlist import Source, plan, word_times
@@ -50,7 +48,6 @@ HOME = Path(__file__).with_name("projects.html")
 THEME_COLORS = {"light": "#eef1ea", "dark": "#151a1b"}   # the pages' --paper in each scheme
 # The app icon, served under /app/ as the pages' favicon; the Flatpak installs the same file.
 APP = Path(__file__).with_name("app")
-NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")   # a project folder or format name: no path, no dotfile
 APP_TYPES = {".svg": "image/svg+xml"}
 APP_FILES = {f.name: f for f in APP.iterdir() if f.suffix in APP_TYPES}
 # Replaces the installable web app's service worker (gone in 0.3.0): it unregisters itself, drops its cache and reloads
@@ -63,7 +60,6 @@ self.addEventListener("activate", (e) => e.waitUntil(caches.keys()
   .then((pages) => pages.forEach((p) => p.navigate(p.url)))));
 """
 
-UPLOADS = ".upload"
 # Format settings the home page's New project form sets, as "section.key": type. The rest come from the base format.
 FORMAT_FIELDS = {"language": str, "vocabulary": str, "max_duration": float, "transcription.model": str, "edit.gap": float, "edit.max_pause": float,
                  "edit.pad": float, "edit.max_speedup": float, "output.format": str, "output.bitrate": str,
@@ -77,10 +73,6 @@ class NotAList(i18n.Coded, TypeError):
 
 class Conflict(i18n.Failed):
     """edit.md changed on disk since the page loaded it (a 409)."""
-
-
-class PrepareFailed(i18n.Failed):
-    """The split was written to raw/ but preparing the pieces failed."""
 
 
 class FeatureOff(i18n.Failed):
@@ -139,9 +131,9 @@ class Editor:
         ed._reload()
         return ed
 
-    def _reload(self) -> None:
+    def _reload(self, sources=None) -> None:
         ep = self.episode
-        clips, self.intro, self.outro = ep.sources(self.transcriber)
+        clips, self.intro, self.outro = sources or ep.sources(self.transcriber)
         self.speakers = {cid: spk for cid, (spk, _) in clips.items()}
         self.sources = {cid: s for cid, (_, s) in clips.items()}
         self.auto = ep.auto_order
@@ -278,20 +270,7 @@ class Editor:
     def _split_plan(self, clip_id: str, pieces: int | None, at: list[float] | None, fill: bool | None):
         if self.episode is None:
             raise i18n.Invalid("err.no_episode.split")
-        clips = self.episode.clips()[0]
-        source = next((c for c in clips if c.id == clip_id), None)
-        if source is None:
-            raise i18n.Missing("err.no_clip", clip_id=clip_id)
-        can_fill = bool(split.free_numbers(clips, source))
-        fill = can_fill if fill is None else fill
-        if pieces is None and at is None and not (fill and can_fill):
-            pieces = 2   # the default with no gaps to count: one cut, at the longest pause
-        key = (source.src, source.src.stat().st_mtime)
-        if at is None and key not in self._pauses:
-            self._pauses[key] = split.pauses(source.src)
-        sp = split.plan(source, clips, audio.duration(source.src), [] if at is not None else self._pauses[key],
-                        pieces=pieces, at=at, fill=fill)
-        return sp, can_fill
+        return clipops.plan_split(self.episode, clip_id, pieces, at, fill, pauses=self._pauses)
 
     def split_preview(self, clip_id: str, pieces: int | None = None, at: list[float] | None = None,
                       fill: bool | None = None) -> dict:
@@ -310,20 +289,10 @@ class Editor:
             old = self._current(version)
             sel = self._selection(old)
             sp, _ = self._split_plan(clip_id, pieces, at, fill)
-            said = {cid: v for cid, v in sel.text.items() if cid != clip_id}
-            self.episode.split(sp)
-            try:   # with the corrections: edit.md still names the clip that is gone, so prepare cannot read them there
-                warnings = self.episode.prepare(log=log, transcriber=self.transcriber, text=said, retakes=False)
-                self._reload()
-            except Exception as e:
-                raise PrepareFailed("err.split_prepare_failed", detail=i18n.message(e)) from e
-            ids = [p.clip_id for p in sp.pieces]
-            dropped = sel.dropped - {clip_id} | (set(ids) if clip_id in sel.dropped else set())
-            cut = {cid: v for cid, v in sel.cut.items() if cid != clip_id}
-            for cid in ids:
-                cut[cid] = autocut.suggest(self.sources[cid].words, list(self.edit.autocut_phrases), self.edit.edge_window)
-            text = self.preview(Selection(_place(sel.order, clip_id, ids, sp.fills_gaps), dropped, cut, said))["text"]
-            return {"version": self._write(old, text), "pieces": ids,
+            updated, warnings, sources = clipops.apply_split(self.episode, sp, sel, transcriber=self.transcriber, log=log)
+            self._reload(sources)
+            text = self.preview(updated)["text"]
+            return {"version": self._write(old, text), "pieces": [p.clip_id for p in sp.pieces],
                     "warnings": [w for w in warnings if not _edit_exists(w)]}
 
     def _start(self, kind: str, work, version: str | None = None) -> dict:
@@ -695,7 +664,7 @@ class Workspace:
         self._locks.clear()
 
     def episode(self, name: str) -> Episode:
-        if not NAME.fullmatch(name):
+        if not projects.NAME.fullmatch(name):
             raise i18n.Missing("err.no_project", value=repr(name))
         return projects.open_project(self.root, name)
 
@@ -725,7 +694,7 @@ class Workspace:
                 "projects": projects.list_projects(self.root, self.summary)}
 
     def summary(self, name: str) -> dict:
-        if not NAME.fullmatch(name):
+        if not projects.NAME.fullmatch(name):
             raise i18n.Missing("err.no_project", value=repr(name))
         job = self._jobs.get(name)
         preparing = bool(job and not job.done and job.kind == "prepare")
@@ -735,40 +704,21 @@ class Workspace:
         return result
 
     def create(self, title: str, fmt: str, day: str = "") -> dict:
-        """A new, empty project named after its title and date (YYYY-MM-DD, default today), kept in episode.yaml.
-        Raises ValueError for a format not in formats/ or a bad date."""
-        fmt_path = self._format_file(fmt)
-        d = date.fromisoformat(day) if day else date.today()
-        base = f"{_slug(title) or fmt}-{d:%d-%m-%Y}"
-        root = next(r for i in range(1, 1000) if not (r := _inside(self.root, base if i == 1 else f"{base}-{i}")).exists())
-        ep = Episode.create(root, fmt_path, [], title.strip() or None)
-        ep.meta["date"] = d.isoformat()
-        ep.save_meta()
-        return self.summary(root.name)
-
-    @staticmethod
-    def _format_file(fmt: str) -> Path:
-        """formats/<fmt>.yaml. ValueError unless fmt names a format there."""
-        try:
-            p = _inside(config.formats_dir(), fmt, ".yaml")
-        except LookupError:
-            p = None
-        if not p or not p.is_file():
-            raise i18n.Invalid("err.no_format", value=repr(fmt))
-        return p
+        ep = projects.create(self.root, title, fmt, day)
+        return self.summary(ep.root.name)
 
     def create_format(self, body: dict) -> dict:
         """A new show format (what the page calls a project) in formats/: `base`'s YAML (another format, or none for
         the defaults) with `name` and the FORMAT_FIELDS in body over it. An empty max_duration means no limit.
         Raises ValueError for a taken name or a value the format would not load with; then nothing is written."""
         label = str(body.get("name") or "").strip()
-        stem, base = _slug(label), str(body.get("base") or "")
+        stem, base = projects.slug(label), str(body.get("base") or "")
         if not stem:
             raise i18n.Invalid("err.project_name_required")
         dst = config.formats_dir() / f"{stem}.yaml"
         if dst.exists() or label in (load_format(f).name for f in config.formats_dir().glob("*.yaml")):
             raise i18n.Invalid("err.project_exists", value=repr(label))
-        d = yaml.safe_load(self._format_file(base).read_text()) if base else {}
+        d = yaml.safe_load(projects.format_file(base).read_text()) if base else {}
         d["name"] = label
         model = str(body.get("transcription.model", (d.get("transcription") or {}).get("model"))).strip()
         if model == "tinyasr":
@@ -797,32 +747,23 @@ class Workspace:
 
     def upload(self, name: str, filename: str, body, length: int) -> dict:
         """Keep one uploaded file in the project's .upload/ until add_uploads places the batch."""
-        ep = self.episode(name)
-        fname = Path(filename).name
-        if not fname or fname.startswith(".") or Path(fname).suffix.lower() not in AUDIO_EXT:
-            raise i18n.Invalid("err.not_audio", value=repr(filename))
-        dst = ep.root / UPLOADS / fname
-        dst.parent.mkdir(exist_ok=True)
-        with dst.open("wb") as f:
-            while length > 0:
-                chunk = body.read(min(length, 1 << 20))
-                if not chunk:
-                    raise i18n.Invalid("err.upload_short", name=fname)
-                f.write(chunk)
-                length -= len(chunk)
-        return {"file": fname}
-
-    def add_uploads(self, name: str) -> dict:
-        """Place every uploaded file into raw/ (see Episode.add_audio), then clear .upload/. Busy while a job runs."""
-        ep, lock = self.episode(name), self._lock(name)
+        lock = self._lock(name)
         if not lock.acquire(blocking=False):
             raise Busy("err.busy_project")
         try:
-            staged = ep.root / UPLOADS
-            warnings = ep.add_audio(sorted(staged.iterdir()) if staged.is_dir() else []).warnings
+            return {"file": projects.stage_audio(self.episode(name), filename, body, length)}
+        finally:
+            lock.release()
+
+    def add_uploads(self, name: str) -> dict:
+        """Place every uploaded file into raw/ (see Episode.add_audio), then clear .upload/. Busy while a job runs."""
+        lock = self._lock(name)
+        if not lock.acquire(blocking=False):
+            raise Busy("err.busy_project")
+        try:
+            warnings = projects.import_staged(self.episode(name))
             self._editors.pop(name, None)
         finally:
-            shutil.rmtree(ep.root / UPLOADS, ignore_errors=True)
             lock.release()
         return {"warnings": warnings, "project": self.summary(name)}
 
@@ -866,21 +807,6 @@ def _thread(run) -> None:
     threading.Thread(target=contextvars.copy_context().run, args=(run,), daemon=True).start()
 
 
-def _inside(root: Path, name: str, suffix: str = "") -> Path:
-    """root/<name><suffix> for a NAME. LookupError for anything else, so a request cannot name a path out of root."""
-    try:
-        if not NAME.fullmatch(name):
-            raise ValueError(name)
-        return config.safe_join(root, name, suffix)
-    except ValueError:
-        raise i18n.Missing("err.no_item", value=repr(name)) from None
-
-
-def _slug(text: str) -> str:
-    s = re.sub(r"[^a-z0-9]+", "-", unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode().lower())
-    return s.strip("-")[:60].strip("-")
-
-
 def _prefill(f: Format, d: dict) -> dict:
     """_settings(f) for the New project form: a language the format's file does not name or leaves on auto, or a model it does not name,
     comes from Settings → Transcription (d, from config.defaults()) instead of the built-in default."""
@@ -898,19 +824,6 @@ def _settings(f: Format) -> dict:
             "edit.gap": f.edit.gap, "edit.max_pause": f.edit.max_pause, "edit.pad": f.edit.pad,
             "edit.max_speedup": f.edit.max_speedup, "output.format": f.output.format,
             "output.bitrate": f.output.bitrate, "output.loudness": f.output.loudness}
-
-
-def _place(order: list[str], source: str, ids: list[str], fill: bool) -> list[str]:
-    """The play order with `source` replaced by its pieces: sub-clips (002.1, 002.2) where it stood; gap-filling
-    pieces each right after the last clip numbered below it, so they land between the clips around them."""
-    if not fill:
-        i = order.index(source)
-        return order[:i] + ids + order[i + 1:]
-    out = [c for c in order if c != source]
-    for cid in ids:
-        below = [k for k, c in enumerate(out) if clip_key(c) < clip_key(cid)]
-        out.insert(below[-1] + 1 if below else 0, cid)
-    return out
 
 
 def _target(body: dict) -> float | None:
@@ -954,9 +867,7 @@ def _load_text(body: dict, clips) -> dict[str, dict[int, str]]:
 
 
 def _load(body: dict, clips) -> Selection:
-    order = [c for c in body["order"] if c in clips]
-    if sorted(order) != sorted(clips):
-        raise i18n.Invalid("err.order_all")
+    order = clipops.checked_order(body["order"], clips)
     return Selection(order, set(body["dropped"]) & set(clips),
                      {cid: {int(i) for i in body["cut"].get(cid, [])} for cid in clips}, _load_text(body, clips))
 
