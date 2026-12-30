@@ -1,0 +1,48 @@
+name: KDE desktop
+
+on:
+  pull_request:
+    branches: [dev]
+    paths:
+      - 'frontends/kde/**'
+      - '.github/workflows/kde.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  kde:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    container: registry.fedoraproject.org/fedora:45
+    env:
+      CARGO_BUILD_JOBS: '4'
+      LANG: C.UTF-8
+    steps:
+      - name: Install Rust, Qt and Kirigami
+        run: >-
+          dnf install -y --setopt=install_weak_deps=False
+          git rust cargo gcc-c++ make qt6-qtbase-devel qt6-qtdeclarative-devel
+          kf6-kirigami-devel kf6-qqc2-desktop-style mesa-dri-drivers desktop-file-utils
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Test and install
+        working-directory: frontends/kde
+        run: |
+          cargo test --locked
+          make install DESTDIR="$RUNNER_TEMP/kde" PREFIX=/usr
+          desktop-file-validate "$RUNNER_TEMP/kde/usr/share/applications/dev.marcosfarias.Podcastificator.Kde.desktop"
+      - name: Test the installed app without Union
+        working-directory: frontends/kde
+        run: |
+          app="$RUNNER_TEMP/kde/usr/bin/podcastificator-kde"
+          sh tests/smoke.sh "$app" default
+          sh tests/smoke.sh "$app" desktop
+          sh tests/smoke.sh "$app" fallback
+      - name: Test the installed app with Union
+        working-directory: frontends/kde
+        run: |
+          dnf install -y --setopt=install_weak_deps=False plasma-union
+          sh tests/smoke.sh "$RUNNER_TEMP/kde/usr/bin/podcastificator-kde" union
