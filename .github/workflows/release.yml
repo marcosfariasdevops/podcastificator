@@ -1,7 +1,7 @@
 name: release
 
 # A v* tag on main: test, check the tag and CHANGELOG.md, and build the Flatpak bundle (flatpak.yml) side by side;
-# once all three pass, publish a GitHub release with podcastificator.flatpak, its notes taken from CHANGELOG.md.
+# once all builds pass, publish a GitHub release with podcastificator.flatpak, its notes taken from CHANGELOG.md.
 # The Flatpak is the only way the app ships. How to cut one: docs/releasing.md.
 on:
   push:
@@ -54,9 +54,13 @@ jobs:
       contents: read
     uses: ./.github/workflows/flatpak.yml
 
-  # why: test, check and flatpak run side by side; nothing is published until all three pass
+  desktop:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/desktop.yml
+
   publish:
-    needs: [test, check, flatpak]
+    needs: [test, check, flatpak, desktop]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -68,8 +72,12 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: flatpak
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: desktop-*
+          merge-multiple: true
       - name: GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
-        run: gh release create "$TAG" podcastificator.flatpak --repo "$GITHUB_REPOSITORY" --title "$TAG" --notes-file notes.md --verify-tag
+        run: gh release create "$TAG" podcastificator.flatpak Podcastificator-Windows-x64.zip Podcastificator-macOS-arm64.zip --repo "$GITHUB_REPOSITORY" --title "$TAG" --notes-file notes.md --verify-tag

@@ -1,0 +1,43 @@
+name: Desktop packages
+on:
+  workflow_call:
+  workflow_dispatch:
+  pull_request:
+    branches: [dev]
+    paths:
+      - 'packaging/desktop/**'
+      - '.github/workflows/desktop.yml'
+      - '.github/workflows/release.yml'
+      - 'src/podcastificator/**'
+      - 'pyproject.toml'
+      - 'uv.lock'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2025
+            target: Windows-x64
+          - os: macos-15
+            target: macOS-arm64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
+      - run: uv sync --locked --no-dev --no-editable
+      - run: uv pip install pyinstaller==6.22.3
+      - run: uv run --no-sync python packaging/desktop/build.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: desktop-${{ matrix.target }}
+          path: Podcastificator-${{ matrix.target }}.zip
+          if-no-files-found: error
+          compression-level: 0

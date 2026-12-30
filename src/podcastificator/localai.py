@@ -246,6 +246,8 @@ def install(log=print, run=subprocess.run) -> None:
             pull_model(contentorder.model(), log)
         return
     if not binary():
+        if sys.platform in ("darwin", "win32"):
+            raise i18n.Failed("err.install_ollama_desktop")
         log(i18n.t("log.installing"))
         if FLATPAK:
             fetch(log)
