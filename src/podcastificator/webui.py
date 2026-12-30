@@ -37,7 +37,7 @@ from urllib.parse import parse_qs, quote, unquote
 import yaml
 
 from . import (aiassist, aiprovider, audio, autocut, autoorder, config, contentorder, editdoc, i18n, localai, notices,
-               portal, prompts, settings, split, waveform, whispermodels)
+               portal, prompts, settings, split, tinymodels, waveform, whispermodels)
 from .clips import AUDIO_EXT, clip_key
 from .episode import Episode, cut_list, read_score, renders
 from .config import EditSettings, Format, load_format
@@ -729,7 +729,7 @@ class Workspace:
         dirs = [d for d in self.root.iterdir() if (d / "episode.yaml").is_file()] if self.root.is_dir() else []
         dirs.sort(key=lambda d: (d / "episode.yaml").stat().st_mtime, reverse=True)
         fmts, app = [load_format(f) for f in sorted(config.formats_dir().glob("*.yaml"))], config.defaults()
-        return {"formats": [{"name": f.path.stem, "label": f.name, "settings": _prefill(f, app)} for f in fmts],
+        return {"tinyasr": tinymodels.catalog(), "formats": [{"name": f.path.stem, "label": f.name, "settings": _prefill(f, app)} for f in fmts],
                 "defaults": _settings(config._build(config.formats_dir() / "defaults.yaml", app)),
                 "projects": [self.summary(d.name) for d in dirs]}
 
@@ -794,15 +794,18 @@ class Workspace:
             raise i18n.Invalid("err.project_exists", value=repr(label))
         d = yaml.safe_load(self._format_file(base).read_text()) if base else {}
         d["name"] = label
+        model = str(body.get("transcription.model", (d.get("transcription") or {}).get("model"))).strip()
+        if model == "tinyasr":
+            tinymodels.require_available()
         for key, typ in FORMAT_FIELDS.items():
             if key not in body:
                 continue
             v = str(body[key]).strip()
             if not v and key not in ("vocabulary", "max_duration"):
                 raise i18n.Invalid("err.field_empty", setting=key)
-            if key == "transcription.model":   # faster-whisper would load a folder or a hub repository by name
+            if key == "transcription.model" and v != "tinyasr":   # faster-whisper would load a folder or a hub repository by name
                 v = settings.CHECKS["whisper_model"](v)
-            elif key == "language":
+            elif key == "language" and model != "tinyasr":
                 v = settings.CHECKS["language"](v)
             v = None if key == "max_duration" and not v else typ(v)   # a bad number raises ValueError
             v = int(v) if isinstance(v, float) and v.is_integer() else v

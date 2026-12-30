@@ -75,6 +75,8 @@ It needs the GNOME 51 runtime, which `flatpak install` pulls from Flathub. What 
 > [!NOTE]
 > The first **Prepare** downloads the Whisper model (about 500 MB for `small`). Everything runs on the CPU, so a long episode takes a few minutes to prepare; rendering is quick.
 
+On Linux x86-64, choose **TinyASR (experimental)** under **New project → Transcription model**. Auto detects Portuguese or English. Spanish and Italian share the same 34.1 MB download, including the shared voice detector. Choose another language to download its pack on the first Prepare. Files are verified against a pinned [TinyASR revision](https://huggingface.co/TelegramMessenger/TinyASR/tree/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models) and reused offline. Custom vocabulary requires Whisper. Check word boundaries before cutting.
+
 ## Quick start
 
 Open **Podcastificator** from the app launcher: create a project, add its audio, **Prepare**, edit in the page and **Export**.

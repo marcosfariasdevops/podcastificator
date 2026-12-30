@@ -361,6 +361,9 @@ def _build(path: Path, d: dict) -> Format:
                 "empty": "must be a text; leave the key out to use the one in Settings",
                 "long": f"longer than {prompts.MAX_LENGTH} characters"}[why])
 
+    if d["transcription"]["model"] == "tinyasr":
+        from . import tinymodels
+        tinymodels.resolve(d["language"])
     return Format(
         path=path, name=d["name"] or path.stem, language=d["language"], max_duration=d["max_duration"],
         vocabulary=d["vocabulary"] or "", clip_re=clip_re, chains=chains, speakers=speakers,

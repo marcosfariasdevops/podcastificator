@@ -693,6 +693,15 @@ wheels = [
 ]
 
 [[package]]
+name = "platformdirs"
+version = "4.16.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/b8/8d/c3b0840a40572d99481fdec63432d5c628be59b9757f1c94252c6196a8b6/platformdirs-4.16.0.tar.gz", hash = "sha256:95b650a05a7ff99a7b1dc618e19ae3fd4711431d0bd42fef3ece7d4014b6a2ef", size = 90767, upload-time = "2026-12-18T00:04:30.806Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/f3/6a/0fa5bfa0587d7d9285b6d07bfbd1b27bd73cfd934119bd58998e77550c4d/platformdirs-4.16.0-py3-none-any.whl", hash = "sha256:b1e850499b77dd0c1d949a34c72f54efa964c59e66eb94bcc9ea05ceeb33dc18", size = 95660, upload-time = "2026-12-18T00:04:29.487Z" },
+]
+
+[[package]]
 name = "pluggy"
 version = "1.7.0"
 source = { registry = "https://pypi.org/simple" }
@@ -703,7 +712,7 @@ wheels = [
 
 [[package]]
 name = "podcastificator"
-version = "0.6.0"
+version = "0.7.0"
 source = { editable = "." }
 dependencies = [
     { name = "anthropic" },
@@ -712,6 +721,7 @@ dependencies = [
     { name = "openai" },
     { name = "pyyaml" },
     { name = "rich" },
+    { name = "tinyasr", marker = "platform_machine == 'x86_64' and sys_platform == 'linux'" },
     { name = "typer" },
 ]
 
@@ -730,6 +740,7 @@ requires-dist = [
     { name = "openai", specifier = ">=2" },
     { name = "pyyaml", specifier = ">=6.0.3" },
     { name = "rich", specifier = ">=15.0.0" },
+    { name = "tinyasr", marker = "platform_machine == 'x86_64' and sys_platform == 'linux'", specifier = "==0.2.0" },
     { name = "typer", specifier = ">=0.29.1" },
 ]
 
@@ -1009,6 +1020,19 @@ dependencies = [
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/a9/d3/c238124fbf2dbe5eda203f0a1c4cd6c210e27993ed9780c4c1bf2ab0efbe/static_ffmpeg-3.0-py3-none-any.whl", hash = "sha256:79d9067264cefbb05e6b847be7d6cb7410b7b25adce40178a787f0137567c89f", size = 7927, upload-time = "2026-01-16T21:17:10.643Z" },
+]
+
+[[package]]
+name = "tinyasr"
+version = "0.2.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "av" },
+    { name = "platformdirs" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/0c/3c/939efa7e4cf587a5eef10a0e2897907c5eafc38e66d9a550c62736a3d750/tinyasr-0.2.0.tar.gz", hash = "sha256:f39c8d30e19eb3864e2cee4b2c545d82adda86744664e5fcf7705c9694efaf35", size = 574547, upload-time = "2026-12-22T22:54:32.63Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/20/e3/e6d631e12889979a2b63b3bbdcde3b418c43cafcc12aa245dbd4d26e8310/tinyasr-0.2.0-cp312-abi3-manylinux_2_28_x86_64.whl", hash = "sha256:f0b7bf42a086c3a5d5bd6f2aa55eabb16ce335faea4ce06a9b89802aa695eebd", size = 765139, upload-time = "2026-12-22T22:54:31.385Z" },
 ]
 
 [[package]]
