@@ -50,6 +50,7 @@ HOME = Path(__file__).with_name("projects.html")
 THEME_COLORS = {"light": "#eef1ea", "dark": "#151a1b"}   # the pages' --paper in each scheme
 # The app icon, served under /app/ as the pages' favicon; the Flatpak installs the same file.
 APP = Path(__file__).with_name("app")
+NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")   # a project folder or format name: no path, no dotfile
 APP_TYPES = {".svg": "image/svg+xml"}
 APP_FILES = {f.name: f for f in APP.iterdir() if f.suffix in APP_TYPES}
 # Replaces the installable web app's service worker (gone in 0.3.0): it unregisters itself, drops its cache and reloads
@@ -694,6 +695,8 @@ class Workspace:
         self._locks.clear()
 
     def episode(self, name: str) -> Episode:
+        if not NAME.fullmatch(name):
+            raise i18n.Missing("err.no_project", value=repr(name))
         return projects.open_project(self.root, name)
 
     def _ended(self, name: str, job: Job, editor: bool = False) -> None:
@@ -719,9 +722,11 @@ class Workspace:
         fmts, app = [load_format(f) for f in sorted(config.formats_dir().glob("*.yaml"))], config.defaults()
         return {"tinyasr": tinymodels.catalog(), "formats": [{"name": f.path.stem, "label": f.name, "settings": _prefill(f, app)} for f in fmts],
                 "defaults": _settings(config._build(config.formats_dir() / "defaults.yaml", app)),
-                "projects": [self.summary(name) for name in projects.names(self.root)]}
+                "projects": projects.list_projects(self.root, self.summary)}
 
     def summary(self, name: str) -> dict:
+        if not NAME.fullmatch(name):
+            raise i18n.Missing("err.no_project", value=repr(name))
         job = self._jobs.get(name)
         preparing = bool(job and not job.done and job.kind == "prepare")
         result = projects.summary(self.root, name, self.transcriber, preparing=preparing)
@@ -864,7 +869,7 @@ def _thread(run) -> None:
 def _inside(root: Path, name: str, suffix: str = "") -> Path:
     """root/<name><suffix> for a NAME. LookupError for anything else, so a request cannot name a path out of root."""
     try:
-        if not projects.NAME.fullmatch(name):
+        if not NAME.fullmatch(name):
             raise ValueError(name)
         return config.safe_join(root, name, suffix)
     except ValueError:

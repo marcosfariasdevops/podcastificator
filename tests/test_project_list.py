@@ -5,7 +5,7 @@ import sys
 import pytest
 from typer.testing import CliRunner
 
-from podcastificator import cli
+from podcastificator import cli, i18n, projects
 from podcastificator.webui import Workspace
 
 
@@ -56,3 +56,31 @@ def test_project_order_errors_and_boundaries(tmp_path):
     assert [row["name"] for row in rows] == ["new", "broken", "old"]
     assert rows[1]["error"]
     assert rows[2]["stage"] == "audio"
+
+
+def test_cli_includes_names_outside_web_routes(tmp_path):
+    folder = tmp_path / "São Paulo"
+    folder.mkdir()
+    (folder / "episode.yaml").write_text("format: solo\n")
+    assert projects.list_projects(tmp_path)[0]["name"] == folder.name
+    ws = Workspace(tmp_path)
+    assert ws.projects()["projects"] == []
+    with pytest.raises(i18n.Missing):
+        ws.summary(folder.name)
+
+
+def test_disappearing_project_does_not_abort_listing(tmp_path, monkeypatch):
+    for name in ["gone", "kept"]:
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "episode.yaml").write_text("format: solo\n")
+    original = projects.open_project
+
+    def open_after_removal(root, name, **kwargs):
+        if name == "gone":
+            (root / name / "episode.yaml").unlink()
+        return original(root, name, **kwargs)
+
+    monkeypatch.setattr(projects, "open_project", open_after_removal)
+    assert [row["name"] for row in projects.list_projects(tmp_path)] == ["kept"]
+    with pytest.raises(i18n.Missing):
+        Workspace(tmp_path).summary("missing")

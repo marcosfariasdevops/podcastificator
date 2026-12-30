@@ -71,7 +71,7 @@ def list_projects(
     from . import projects, settings
 
     folder = root or settings.episodes()
-    rows = [projects.summary(folder, name) for name in projects.names(folder)]
+    rows = projects.list_projects(folder)
     if as_json:
         typer.echo(json.dumps({"version": 1, "projects": rows}))
     elif not rows:

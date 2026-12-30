@@ -4,7 +4,8 @@
 
 Run `podcastificator project list` to see the folder name, stage and title of each project.
 Use `--root PATH` to override the episodes folder from `PODCASTIFICATOR_EPISODES` or Settings.
-Projects appear in order of most recently modified `episode.yaml`. A missing folder gives an empty list.
+The CLI includes folders with spaces or accented letters. The web editor only accepts folder names
+matching `[A-Za-z0-9][A-Za-z0-9._-]{0,99}`. Projects appear in order of most recently modified `episode.yaml`. A missing folder gives an empty list.
 
 ```bash
 podcastificator project list --root ./episodes --json

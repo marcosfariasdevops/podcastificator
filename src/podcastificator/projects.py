@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from datetime import date
 from pathlib import Path
 
@@ -12,17 +13,12 @@ from . import config, i18n
 from .episode import Episode, read_score, renders
 
 
-NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")   # a project folder or format name: no path, no dotfile
-
-
-def names(root: Path) -> list[str]:
+def list_projects(root: Path, describe: Callable[[str], dict] | None = None) -> list[dict]:
     """List project folders by most recently written episode.yaml first."""
     if not root.exists():
         return []
     entries = []
     for folder in root.iterdir():
-        if not NAME.fullmatch(folder.name):
-            continue
         try:
             project = config.safe_join(root, folder.name)
             meta = config.safe_join(project, "episode.yaml")
@@ -30,13 +26,20 @@ def names(root: Path) -> list[str]:
                 entries.append((meta.stat().st_mtime, folder.name))
         except (ValueError, FileNotFoundError):
             continue  # outside the library or removed during discovery
-    return [name for _, name in sorted(entries, reverse=True)]
+    rows = []
+    for _, name in sorted(entries, reverse=True):
+        try:
+            rows.append(describe(name) if describe else summary(root, name))
+        except i18n.Missing:
+            continue  # removed between discovery and opening
+    return rows
 
 
 def open_project(root: Path, name: str) -> Episode:
     """Allow older prepared clips to remain editable until the next prepare."""
     try:
-        folder = config.safe_join(root, name) if NAME.fullmatch(name) else None
+        valid = Path(name).name == name
+        folder = config.safe_join(root, name) if valid else None
     except ValueError:
         folder = None
     if not folder or not (folder / "episode.yaml").is_file():
