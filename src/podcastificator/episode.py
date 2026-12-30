@@ -22,7 +22,7 @@ from pathlib import Path
 
 import yaml
 
-from . import aiassist, aiprovider, audio, autocut, autoorder, check, contentorder, editdoc, fix, i18n, localai, render, settings
+from . import aiassist, aiprovider, audio, autocut, autoorder, check, contentorder, editdoc, fix, i18n, localai, render, settings, tinymodels
 from .clips import Clip, clip_key, discover, duplicates
 from .config import CODECS, Format, load_format, safe_join
 from .editdoc import mmss
@@ -134,11 +134,29 @@ class Episode:
             self.save_meta()
         return written
 
+    def set_model(self, model: str | None) -> None:
+        """Omitted keeps the previous choice. Empty restores the show default."""
+        if model is None:
+            return
+        if model == "tinyasr":
+            tinymodels.require_available()
+            tinymodels.resolve(self.fmt.language)
+        elif model != "":
+            settings.CHECKS["whisper_model"](str(model))
+        if model == self.meta.get("transcription_model", ""):
+            return
+        if model:
+            self.meta["transcription_model"] = model
+        else:
+            self.meta.pop("transcription_model", None)
+        self.save_meta()
+
     def prepared(self, transcriber: Transcriber | None = None) -> PreparedClips:
         vocab = ", ".join(v for v in (self.fmt.vocabulary, self.meta.get("vocabulary")) if v) or None
         t = self.fmt.transcription
+        model = self.meta.get("transcription_model") or t.model
         return PreparedClips(self.work, self.fmt.chain_for,
-                             transcriber or make_transcriber(self.fmt.language, t.model, t.compute_type), vocab,
+                             transcriber or make_transcriber(self.fmt.language, model, t.compute_type), vocab,
                              self.allow_stale)
 
     def prepare(self, log=print, rebuild: bool = False, reset_edit: bool = False,

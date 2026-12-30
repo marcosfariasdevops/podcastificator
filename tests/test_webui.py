@@ -705,3 +705,13 @@ def test_removing_a_model_the_disk_or_socket_refuses_answers_502(tmp_path, monke
         assert err.value.code == 502
     finally:
         srv.shutdown()
+
+
+def test_editor_prepare_changes_only_episode_model(tmp_path, prepared_guest):
+    ep, ed = split_editor(tmp_path, prepared_guest)
+    before = ed.edit_md.read_text()
+    job = finish(ed, ed.prepare(ed.state()["version"], model="tiny"))
+    assert job["error"] is None
+    assert ed.state()["models"]["selected"] == "tiny"
+    assert Episode.open(ep.root).prepared().transcriber.model == "tiny"
+    assert ed.edit_md.read_text() == before

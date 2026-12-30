@@ -396,3 +396,40 @@ def test_tinyasr_unavailable(web, monkeypatch):
     call, _, _ = web
     assert not call("/api/projects")[1]["tinyasr"]
     assert call("/api/formats", {"name": "Tiny", "transcription.model": "tinyasr"})[0] == 400
+
+
+def test_episode_model_is_local_and_reversible(web, monkeypatch):
+    from podcastificator import tinymodels
+    from podcastificator.episode import Episode
+
+    call, ws, tmp = web
+    monkeypatch.setattr(tinymodels, "find_spec", lambda _: True)
+    seen = []
+
+    def prepare(ep, **kw):
+        seen.append(ep.prepared().transcriber.key)
+        return []
+
+    monkeypatch.setattr(Episode, "prepare", prepare)
+    first, second = [call("/api/projects", {"format": "interview", "title": title})[1]["name"]
+                     for title in ("One", "Two")]
+    default = ws.episode(second).prepared().transcriber.key
+
+    def run(body):
+        assert call(f"/api/projects/{first}/prepare", body)[0] == 200
+        return done(call, first)
+
+    assert run({"model": "tinyasr"})["models"]["selected"] == "tinyasr"
+    assert seen[-1].startswith("tinyasr:")
+    assert run({})["models"]["selected"] == "tinyasr"
+    assert ws.episode(second).prepared().transcriber.key == default
+    assert run({"model": "../unknown"})["job"]["error"]
+    assert ws.episode(first).meta["transcription_model"] == "tinyasr"
+    assert run({"model": "tiny"})["models"]["selected"] == "tiny"
+    assert seen[-1].startswith("faster-whisper:tiny:")
+    monkeypatch.setattr(tinymodels, "find_spec", lambda _: None)
+    assert "tinyasr" not in ws.summary(first)["models"]["choices"]
+    assert run({"model": "tinyasr"})["job"]["error"]
+    assert run({"model": ""})["models"]["selected"] == ""
+    assert seen[-1] == default
+    assert "transcription_model" not in ws.episode(first).meta

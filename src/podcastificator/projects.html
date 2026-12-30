@@ -708,6 +708,9 @@ function view(p) {
       ${p.clips.length ? `<ul class="files">${p.clips.map(c => `<li><b>${esc(c.id)}</b>${esc(c.speaker)}<span>${esc(c.file)}</span></li>`).join("")}</ul>` : ""}
       ${(ws => ws.length ? `<ul class="warn">${ws.map(w => `<li>${esc(w)}</li>`).join("")}</ul>` : "")([...new Set([...warnings, ...(p.warnings || [])])])}${error ? `<p class="err">${esc(error)}</p>` : ""}`)}
     ${step(1, esc(t("home.prepare")), `<p class="mute">${esc(t("home.prepare.hint"))}</p>
+      <p><label for="episode-model">${esc(t("episode.model"))}</label>
+      <select id="episode-model" ${running ? "disabled" : ""}>${Object.entries(p.models.choices).map(([key, label]) =>
+        `<option value="${esc(key)}" ${key === p.models.selected ? "selected" : ""}>${esc(label)}</option>`).join("")}</select></p>
       <button class="primary" data-run="prepare" ${!p.clips.length || running ? "disabled" : ""}>${esc(t(at > 1 ? "home.prepare_again" : "home.prepare"))}</button>
       ${p.outdated ? `<p class="warn-note">${esc(t("home.prepare.outdated"))}</p>` : ""}${jobOut("prepare")}`)}
     ${step(2, esc(t("home.edit")), `<p class="mute">${esc(t("home.edit.hint"))}</p>
@@ -735,7 +738,8 @@ async function addFiles(p, files) {
 }
 async function run(p, kind) {
   error = "";
-  try { p.job = await api(`/api/projects/${enc(p.name)}/${kind}`, { method: "POST", body: "{}" }); p.busy = true; }
+  const body = kind === "prepare" ? { model: document.getElementById("episode-model").value } : {};
+  try { p.job = await api(`/api/projects/${enc(p.name)}/${kind}`, { method: "POST", body: JSON.stringify(body) }); p.busy = true; }
   catch (e) { error = e.message; }
   render(); poll(p.name);
 }

@@ -81,3 +81,9 @@ ones with a note are kept, since any other difference may be the old transcript'
 clip whose section is deleted (dropped and saved), a clip you split, and with `--reset-edit`.
 
 Pauses longer than `edit.max_pause` are shortened automatically, and every clip is trimmed to its first and last word.
+
+## Choose a transcription model for one episode
+
+In Prepare on the episode page or in the editor, choose **Model for this episode** and run Prepare. The choice is saved in `episode.yaml` as `transcription_model`. Select **Show default** and prepare again to remove the override. Other episodes keep their settings. Changing the model refreshes the transcript. Review existing cuts against the new words before exporting.
+
+**Whisper tiny** and **Telegram TinyASR** are separate options. TinyASR uses the show language. With automatic detection it supports Portuguese and English only, and it ignores custom vocabulary.
