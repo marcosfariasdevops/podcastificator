@@ -8,6 +8,8 @@ formats, commands and files.
 
 ### Added
 
+- Python clients can preview, save, undo and restore transcript edits without starting a web server. Python and HTTP clients can track and cancel background work.
+
 - List the same episode library as the web UI with `podcastificator project list`. Use `--json` for scripts and `--root PATH` to choose a folder.
 
 ### Fixed

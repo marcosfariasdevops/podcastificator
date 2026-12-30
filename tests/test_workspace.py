@@ -416,3 +416,50 @@ def test_import_invalidates_editor_and_refuses_busy_project(tmp_path, prepared_g
     assert name in ws._editors
     assert ws.add_uploads(name)["project"]["stage"] == "prepare"
     assert name not in ws._editors
+
+
+def test_cancel_library_job_rejects_stale_token(web):
+    from podcastificator import jobs
+
+    call, ws, tmp = web
+    name = ws.create("Demo", "solo")["name"]
+    started, resume = threading.Event(), threading.Event()
+
+    def work(ep, log):
+        log("start")
+        started.set()
+        assert resume.wait(10)
+        jobs.checkpoint()
+        log("end")
+
+    job = ws._start(name, "prepare", work)
+    assert started.wait(5)
+    route = f"/api/projects/{name}/cancel"
+    assert call(route, {"token": "old"}) == (200, {"accepted": False})
+    assert call(route, {"token": job["token"]}) == (200, {"accepted": True})
+    resume.set()
+    state = done(call, name)["job"]
+    assert state["cancelled"] and state["log"] == ["start"]
+
+
+def test_summary_keeps_polling_if_preparation_finishes_during_discovery(tmp_path, monkeypatch):
+    from podcastificator import projects
+
+    ws = Workspace(tmp_path)
+    name = ws.create("Demo", "solo")["name"]
+    resume = threading.Event()
+
+    def work(ep, log):
+        assert resume.wait(10)
+
+    def discover(*args, preparing):
+        resume.set()
+        with ws._lock(name):
+            return {"stage": "prepare" if preparing else "edit"}
+
+    ws._start(name, "prepare", work)
+    monkeypatch.setattr(projects, "summary", discover)
+    pending = ws.summary(name)
+    assert pending["busy"] and not pending["job"]["done"]
+    finished = ws.summary(name)
+    assert not finished["busy"] and finished["job"]["done"] and finished["stage"] == "edit"

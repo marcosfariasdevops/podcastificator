@@ -414,6 +414,7 @@
   "err.busy.review": "a transcript review is running; wait for it",
   "err.busy.split": "a split is running; wait for it",
   "err.busy.topics": "a search for topics is running; wait for it",
+  "err.job_cancelled": "Job cancelled.",
   "err.busy_job": "a job is running; wait for it",
   "err.busy_project": "a job is running on this project; wait for it",
   "err.cannot_reach": "cannot reach Ollama at {url} ({kind})",

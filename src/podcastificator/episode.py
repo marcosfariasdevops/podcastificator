@@ -22,6 +22,7 @@ from pathlib import Path
 
 import yaml
 
+from . import jobs
 from . import aiassist, aiprovider, audio, autocut, autoorder, check, contentorder, editdoc, fix, i18n, localai, render, settings
 from .clips import Clip, clip_key, discover, duplicates
 from .config import CODECS, Format, load_format, safe_join
@@ -143,8 +144,9 @@ class Episode:
 
     def prepare(self, log=print, rebuild: bool = False, reset_edit: bool = False,
                 transcriber: Transcriber | None = None, ask=None, text: dict[str, dict[int, str]] | None = None,
-                retakes: bool = True) -> list[str]:
+                retakes: bool = True, write_edit=None) -> list[str]:
         """Bring every prepared clip up to date, check them, then write edit.md if missing (or when reset_edit).
+        write_edit: optional version-checked writer for the editor.
         text: the corrected words for the order check (default: the saved edit.md's). retakes: False skips the search for
         retakes that Settings can turn on (ai_after_prepare)."""
         clips, warnings = self.clips()
@@ -152,7 +154,11 @@ class Episode:
         if unknown:
             raise i18n.Invalid("err.speaker_unknown", names=", ".join(unknown))
         store = self.prepared(transcriber)
-        ready = [store.get(c, build=True, rebuild=rebuild, log=log) for c in clips]
+        ready = []
+        for clip in clips:
+            jobs.checkpoint()
+            ready.append(store.get(clip, build=True, rebuild=rebuild, log=log))
+        jobs.checkpoint()
         warnings += [n for p in ready for n in p.raw_notes] + check.clip_notes(ready, self.fmt.check)
         warnings += check.order_notes(clips)
         if not (self.auto_order and self.auto_order.uncertain):   # uncertain orders are content-ordered below
@@ -190,13 +196,15 @@ class Episode:
                 label = autoorder.METHOD_LABELS[method]
                 note = (f"Section order guessed from content ({label}); "
                         "check it, or pick another order under Sorting in `podcastificator edit`.")
+                jobs.checkpoint()
                 self.meta["auto_order"] = auto.to_yaml()
                 self.save_meta()
                 warnings.append(i18n.Note("warn.sections_ordered", doc="edit.md", label=i18n.Note("sort.label." + method)))
                 if "llm" in prop.unavailable:
                     warnings.append(i18n.Note("warn.llm_unused", reason=i18n.Reason(prop.unavailable["llm"])))
             provenance = auto.comments() if auto else None
-            self.edit_md.write_text(editdoc.write(self.title, rows, provenance=provenance, note=note))
+            jobs.checkpoint(final=True)
+            (write_edit or self.edit_md.write_text)(editdoc.write(self.title, rows, provenance=provenance, note=note))
         if retakes:
             warnings += self.find_retakes({p.clip.id: p.words for p in ready}, log, ask)
         return warnings
@@ -239,11 +247,13 @@ class Episode:
         new = {}
 
         def read(cid, ws, keep):
+            jobs.checkpoint()
             log(i18n.Note("log.asking", cid=cid, model=contentorder.model_label()))
             cuts = [c.dump() for c in aiassist.retakes(cid, ws, keep, ask or contentorder.default_ask, own)]
             new[cid] = {"words": editdoc.fingerprint(words[cid]), "asked": asked, "cuts": cuts}
             return cuts
         found, failed = aiassist.per_clip(due, read)
+        jobs.checkpoint()
         now = self._retakes()   # Dismiss may have emptied them meanwhile
         try:
             self._keep_retakes({**{cid: now.get(cid, v) for cid, v in kept.items()}, **new})
@@ -309,9 +319,11 @@ class Episode:
             if ask is None and contentorder.llm_unavailable():
                 return []
             try:
+                jobs.checkpoint()
                 got = contentorder.llm(items, set(ids), ask or contentorder.default_ask, self.instruction("order"))
             except contentorder.Unavailable as e:
                 return [i18n.Note("note.order_unchecked", reason=i18n.Reason(str(e)))]
+            jobs.checkpoint()
             auto.orders["llm"] = got
             self.meta["auto_order"], self.meta["order_check"] = auto.to_yaml(), key
             self.save_meta()
@@ -375,6 +387,7 @@ class Episode:
         more, sc = check.episode(out, cut, ready, self.fmt.output.loudness, self.fmt.check, self.fmt.max_duration)
         notes = notes + more
         sc = {**sc, "notes": notes, "fixed": fixed, "max_speedup": speedup, "target": target}
+        jobs.checkpoint(final=True)
         score_file(out).write_text(json.dumps(sc, ensure_ascii=False, indent=1))
         return notes, sc
 

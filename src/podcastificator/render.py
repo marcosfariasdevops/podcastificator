@@ -6,6 +6,7 @@ from pathlib import Path
 
 import numpy as np
 
+from . import jobs
 from . import audio, i18n
 from .config import OutputSettings
 from .cutlist import CutList
@@ -17,6 +18,7 @@ def realise(cut: CutList, dst: Path, output: OutputSettings, scratch: Path, log=
     """Decode, splice and master `cut` into `dst`. Returns the track length in seconds."""
     pieces = []
     for p in cut.pieces:
+        jobs.checkpoint()
         x = audio.load(p.source)
         joined = _splice([x[int(a * audio.SR): int(b * audio.SR)] for a, b in p.spans], 0.0)
         pieces.append(audio.tempo(joined, p.speed))
@@ -26,6 +28,7 @@ def realise(cut: CutList, dst: Path, output: OutputSettings, scratch: Path, log=
     audio.save_wav(track, scratch)
     try:
         log(i18n.Note("log.mastering"))
+        jobs.checkpoint(final=True)
         audio.master(scratch, dst, output)
     finally:
         scratch.unlink(missing_ok=True)

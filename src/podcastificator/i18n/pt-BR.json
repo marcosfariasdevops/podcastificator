@@ -414,6 +414,7 @@
   "err.busy.review": "revisão da transcrição em andamento; aguarde",
   "err.busy.split": "uma divisão está em andamento; aguarde",
   "err.busy.topics": "busca de assuntos em andamento; aguarde",
+  "err.job_cancelled": "Tarefa cancelada.",
   "err.busy_job": "há uma tarefa em andamento; aguarde",
   "err.busy_project": "há uma tarefa em andamento neste projeto; aguarde",
   "err.cannot_reach": "não foi possível acessar o Ollama em {url} ({kind})",

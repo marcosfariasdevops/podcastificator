@@ -705,3 +705,27 @@ def test_removing_a_model_the_disk_or_socket_refuses_answers_502(tmp_path, monke
         assert err.value.code == 502
     finally:
         srv.shutdown()
+
+
+def test_cancel_editor_job_over_http(tmp_path, prepared_guest):
+    _, ed = split_editor(tmp_path, prepared_guest)
+    started, resume = threading.Event(), threading.Event()
+
+    def work(log):
+        started.set()
+        assert resume.wait(10)
+
+    job = ed._start("prepare", work)
+    srv = server(ed, 0)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        assert started.wait(5)
+        url = f"http://127.0.0.1:{srv.server_port}/api/job/cancel"
+        with urllib.request.urlopen(url, json.dumps({"token": job["token"]}).encode()) as response:
+            assert json.load(response) == {"accepted": True}
+        resume.set()
+        assert finish(ed, job)["cancelled"]
+    finally:
+        resume.set()
+        srv.shutdown()
+        srv.server_close()
