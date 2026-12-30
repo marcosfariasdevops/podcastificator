@@ -6,9 +6,13 @@ formats, commands and files.
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-30
+
 ### Added
 
 - Experimental Windows x64 and macOS arm64 ZIPs open the local editor in the default browser.
+- Extract the whole ZIP and launch Podcastificator.exe or Podcastificator.app. These preview packages have no publisher signature or Apple notarization. Your system may block them. Use Quit in the editor to stop the server.
+- Windows and macOS include FFmpeg and the Whisper runtime. Whisper downloads its model on first use. TinyASR remains available on Linux x86-64.
 
 ## [0.7.0] - 2026-12-30
 
@@ -130,7 +134,8 @@ The first release: what the project does before it had releases.
 - Optional local AI with its own Ollama: retakes, cuts to fit, order check, proper names and episode text.
 - `podcastifiator --version`.
 
-[Unreleased]: https://github.com/marcosfariasdevops/podcastificator/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/marcosfariasdevops/podcastificator/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/marcosfariasdevops/podcastificator/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/marcosfariasdevops/podcastificator/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/marcosfariasdevops/podcastificator/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/marcosfariasdevops/podcastificator/compare/v0.4.0...v0.5.0
