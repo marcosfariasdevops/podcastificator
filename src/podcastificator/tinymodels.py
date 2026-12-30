@@ -58,6 +58,11 @@ PACKS = {lang: pack for pack in FILES if pack != VAD for lang in pack.split("-")
 PACKS["en"] = DEFAULT
 
 
+def require_available():
+    if find_spec("tinyasr") is None:
+        raise i18n.Invalid("err.tinyasr_unavailable")
+
+
 def catalog():
     if find_spec("tinyasr") is None:
         return {}

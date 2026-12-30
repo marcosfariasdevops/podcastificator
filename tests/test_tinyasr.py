@@ -39,6 +39,8 @@ def test_verified_shared_download(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("language,pack,codes", [("auto", packs.DEFAULT, ["pt", "en"]), ("de", "fr-de", ["de"])])
 def test_edit_words(monkeypatch, language, pack, codes):
+    monkeypatch.setattr(packs, "find_spec", lambda name: True)
+
     def decode(chunks, languages):
         assert languages == codes
         assert list(map(len, chunks)) == [64000, 4]

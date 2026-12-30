@@ -501,6 +501,7 @@
   "err.upload_short": "{name}: upload cut short",
   "err.wait_for": "wait for {names} to finish",
   "err.tinyasr": "Choose a language supported by TinyASR.",
+  "err.tinyasr_unavailable": "TinyASR is unavailable on this system. Choose a Whisper model.",
   "home.hint.tinyasr": "Auto detects Portuguese or English. Prepare downloads the selected pack and a shared 1.9 MB voice detector once. Custom vocabulary requires Whisper.",
   "err.whisper_model": "whisper_model: {value} is not one of {choices} or null",
   "err.word_text": "cannot correct {word} to {text}: both need a letter or digit, and the text none of {chars}",

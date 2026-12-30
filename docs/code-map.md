@@ -39,7 +39,8 @@ flowchart TD
 | `prompts.py` | what each AI feature is asked: the default instructions, the fixed answer formats, and the check of an edited one |
 | `aiassist.py` | the local model's suggestions on an edit: retakes to cut, cuts to fit max_duration, episode text, vocabulary names, misheard words, filler words, topics to split at |
 | `audio.py` | all ffmpeg calls: enhance chain, decode, loudness measurement, two-pass master |
-| `transcribe.py` | the transcriber interface and its faster-whisper adapter |
+| `transcribe.py` | the transcriber interface and its faster-whisper and TinyASR adapters |
+| `tinymodels.py` | TinyASR language packs, download checks and offline cache |
 | `whispermodels.py` | the Whisper models Settings offers, which are downloaded (Hugging Face cache) and their removal |
 | `prepared.py` | the `work/` cache: enhanced WAV, transcript and per-clip check results, rebuilt when its inputs change |
 | `autocut.py` | regex suggestions for production talk at clip edges |

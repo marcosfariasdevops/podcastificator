@@ -501,6 +501,7 @@
   "err.upload_short": "{name}: envio interrompido",
   "err.wait_for": "aguarde o fim de: {names}",
   "err.tinyasr": "Escolha um idioma compatível com o TinyASR.",
+  "err.tinyasr_unavailable": "O TinyASR está indisponível neste sistema. Escolha um modelo do Whisper.",
   "home.hint.tinyasr": "Auto detecta português ou inglês. Preparar baixa uma vez o pacote escolhido e um detector de voz compartilhado de 1,9 MB. Vocabulário personalizado requer Whisper.",
   "err.whisper_model": "whisper_model: {value} não é um destes: {choices} nem null",
   "err.word_text": "não dá para corrigir {word} para {text}: os dois precisam de uma letra ou um número, e o texto de nenhum destes: {chars}",

@@ -6,6 +6,10 @@ formats, commands and files.
 
 ## [Unreleased]
 
+### Added
+
+- New projects can use experimental TinyASR on Linux x86-64. Language packs download on first use. Whisper remains the default.
+
 ## [0.6.0] - 2026-12-22
 
 ### Added

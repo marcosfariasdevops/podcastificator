@@ -795,6 +795,8 @@ class Workspace:
         d = yaml.safe_load(self._format_file(base).read_text()) if base else {}
         d["name"] = label
         model = str(body.get("transcription.model", (d.get("transcription") or {}).get("model"))).strip()
+        if model == "tinyasr":
+            tinymodels.require_available()
         for key, typ in FORMAT_FIELDS.items():
             if key not in body:
                 continue

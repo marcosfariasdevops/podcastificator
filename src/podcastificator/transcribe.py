@@ -72,6 +72,7 @@ class TinyASR:
     def __call__(self, wav: Path, prompt: str | None) -> list[Word]:
         # The pinned binding's public file decoder needs PyAV, absent in Flatpak.
         # Use the same native file API with our own mono float32 PCM iterator.
+        tinymodels.require_available()
         model = _tiny_model(self.pack)
         pcm = audio.load(wav, 16000)
         chunks = (pcm[i:i + 16000].tobytes() for i in range(0, len(pcm), 16000))
