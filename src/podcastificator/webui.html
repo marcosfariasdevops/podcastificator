@@ -911,6 +911,9 @@ function openPrepare() {
   pp.innerHTML = `
     <h2>${th('editor.prepare.title')}</h2>
     <p class="sub">${t('editor.prepare.sub', { cmd:'<code>podcastificator prepare</code>' })}</p>
+    <label class="f" for="episode-model">${esc(t("episode.model"))}</label>
+      <select id="episode-model">${Object.entries(S.models.choices).map(([key, label]) =>
+        `<option value="${esc(key)}" ${key === S.models.selected ? "selected" : ""}>${esc(label)}</option>`).join("")}</select>
     <label class="f" for="pp-vocab">${th('editor.prepare.vocab')}</label>
     <textarea id="pp-vocab" placeholder="${th('editor.prepare.vocab_ph')}">${esc(S.vocabulary)}</textarea>
     <p class="help">${th('editor.prepare.vocab_help')}</p>
@@ -924,7 +927,7 @@ pp.addEventListener('click', e => {
   const t = e.target.closest('button'); if (!t) return;
   if (t.id === 'ppx') pp.close();
   if (t.id === 'ppgo') {
-    const body = { version:S.version, vocabulary:pp.querySelector('#pp-vocab').value,
+    const body = { version:S.version, model:pp.querySelector('#episode-model').value, vocabulary:pp.querySelector('#pp-vocab').value,
                    rebuild:pp.querySelector('#pp-rebuild').checked, resetEdit:pp.querySelector('#pp-reset').checked };
     pp.close(); startJob('api/prepare', body);
   }
@@ -1673,7 +1676,7 @@ async function load() {   // the episode from the server, as saved; also after a
   closeWord(); stop();
   Object.assign(S, { title:d.title, max:d.maxDuration, maxSpeedup:d.maxSpeedup ?? 1, savedAt:d.savedAt, gap:d.gap, clips:d.clips, order:d.order, dropped:new Set(d.dropped),
                      version:d.version, text:d.text, retranscribed:d.retranscribed, renders:d.renders, sorting:d.sorting, provenance:d.provenance,
-                     canSplit:d.canSplit, canRun:d.canRun, aiUnavailable:d.aiUnavailable, aiStartable:d.aiStartable, aiFeatures:d.aiFeatures, outdated:d.outdated, vocabulary:d.vocabulary, fillers:new Set(d.fillers.map(norm)), cut:{}, undo:[], redo:[], from:null, textEdited:false, preview:null, props:{ retakes:d.proposals }, fixes:[], names:null, episodeText:d.episodeText,
+                     canSplit:d.canSplit, canRun:d.canRun, aiUnavailable:d.aiUnavailable, aiStartable:d.aiStartable, aiFeatures:d.aiFeatures, outdated:d.outdated, models:d.models, vocabulary:d.vocabulary, fillers:new Set(d.fillers.map(norm)), cut:{}, undo:[], redo:[], from:null, textEdited:false, preview:null, props:{ retakes:d.proposals }, fixes:[], names:null, episodeText:d.episodeText,
                      speakers:[...new Set(d.order.map(cid => d.clips[cid].speaker))] });
   for (const cid of Object.keys(d.clips)) S.cut[cid] = new Set(d.cut[cid] || []);
   S.saved = snapshot();

@@ -104,6 +104,25 @@ class Job:
                 "error": self.error, "done": self.done}
 
 
+def _episode_models(ep: Episode) -> dict:
+    def label(model):
+        return i18n.t("episode.tinyasr") if model == "tinyasr" else f"Whisper {model}"
+
+    choices = {"": i18n.t("episode.default_model", model=label(ep.fmt.transcription.model))}
+    choices.update({name: label(name) for name in whispermodels.MODELS})
+    if tinymodels.catalog():
+        try:
+            tinymodels.resolve(ep.fmt.language)
+        except i18n.Invalid:
+            pass
+        else:
+            choices["tinyasr"] = label("tinyasr")
+    selected = ep.meta.get("transcription_model", "")
+    if selected == "tinyasr" and selected not in choices:
+        choices[selected] = i18n.t("err.tinyasr_unavailable") if not tinymodels.catalog() else i18n.t("err.tinyasr")
+    return {"selected": selected, "choices": choices}
+
+
 def _version(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()[:16]
 
@@ -220,6 +239,7 @@ class Editor:
             "aiUnavailable": aiprovider.reason_text(reason := contentorder.llm_unavailable() if self.episode else None),
             "aiStartable": localai.startable(reason),
             "aiFeatures": {f: settings.ai_enabled(f) for f in settings.AI_FEATURES},
+            "models": _episode_models(self.episode) if self.episode else None,
             "vocabulary": (self.episode.meta.get("vocabulary") or "") if self.episode else "",
             "fillers": list(self.episode.fmt.check.fillers) if self.episode else [],
             "job": self.job.dump() if self.job else None,
@@ -560,13 +580,14 @@ class Editor:
         return self._start("order", work)
 
     def prepare(self, version: str, rebuild: bool = False, reset_edit: bool = False,
-                vocabulary: str | None = None) -> dict:
+                vocabulary: str | None = None, model: str | None = None) -> dict:
         """Start `prepare`: store the episode's vocabulary when given, bring every clip up to date (all of them
         when `rebuild`), write a fresh edit.md when `reset_edit` (the old one kept as edit.md.bak), then reload
         the clips. Conflict if edit.md changed since `version`."""
         ep = self.episode
 
         def work(log):
+            ep.set_model(model)
             if vocabulary is not None and vocabulary.strip() != (ep.meta.get("vocabulary") or ""):
                 ep.meta["vocabulary"] = vocabulary.strip()
                 ep.save_meta()
@@ -752,6 +773,7 @@ class Workspace:
         except (OSError, ValueError, KeyError) as e:
             return {"name": name, "title": name, "error": i18n.message(e) or type(e).__name__}
         return {"name": name, "title": ep.title, "date": episode_date(ep), "format": ep.fmt.name, "stage": stage, "outdated": outdated,
+                "models": _episode_models(ep),
                 "busy": self._lock(name).locked(), "job": job.dump() if job else None,
                 "clips": [{"id": c.id, "speaker": c.speaker, "file": c.src.name} for c in clips],
                 "warnings": clip_warnings,   # what discover found in raw/: a clip there twice, numbers missing
@@ -850,8 +872,9 @@ class Workspace:
             lock.release()
         return {"warnings": warnings, "project": self.summary(name)}
 
-    def prepare(self, name: str) -> dict:
+    def prepare(self, name: str, model: str | None = None) -> dict:
         def work(ep, log):
+            ep.set_model(model)
             return {"warnings": [w for w in ep.prepare(log=log, transcriber=self.transcriber) if not _edit_exists(w)]}
         return self._start(name, "prepare", work)
 
@@ -1174,7 +1197,7 @@ def _handler(editor: Editor | None = None, ws: Workspace | None = None):
                         return self._json(ws.create(str(body.get("title") or ""), str(body.get("format") or ""), str(body.get("date") or "")))
                     if m := re.fullmatch(r"/api/projects/([^/]+)/(audio|prepare|export)", path):
                         name = unquote(m[1])
-                        return self._json(ws.add_uploads(name) if m[2] == "audio" else ws.prepare(name)
+                        return self._json(ws.add_uploads(name) if m[2] == "audio" else ws.prepare(name, body.get("model"))
                                           if m[2] == "prepare" else ws.export(name, bool(body.get("speed")), _target(body)))
                     m = re.fullmatch(r"/p/([^/]+)(/.*)", path)
                     if not m:
@@ -1196,7 +1219,8 @@ def _handler(editor: Editor | None = None, ws: Workspace | None = None):
                 if self.path == "/api/prepare":
                     vocab = body.get("vocabulary")
                     return self._json(editor.prepare(str(body.get("version", "")), bool(body.get("rebuild")),
-                                                     bool(body.get("resetEdit")), None if vocab is None else str(vocab)))
+                                                     bool(body.get("resetEdit")), None if vocab is None else str(vocab),
+                                                     body.get("model")))
                 if self.path == "/api/names":
                     return self._json(editor.suggest_names(text=_load_text(body, editor.sources) if "text" in body else None))
                 if self.path == "/api/topics":
