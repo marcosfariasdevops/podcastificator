@@ -10,11 +10,15 @@ flowchart TD
     cli --> projects["projects.py<br/>library and audio imports"]
     webui --> projects
     projects --> episode
-    webui --> clipops["clipops.py<br/>order and split edits"]
+    webui --> editor["editor.py<br/>editing and history"]
+    webui --> jobs["jobs.py<br/>progress and cancellation"]
+    editor --> jobs
+    editor --> episode
+    editor --> clipops["clipops.py<br/>order and split edits"]
     clipops --> episode
     cli --> webui
     webui --> episode["episode.py<br/>folder layout, wiring"]
-    webui --> aiassist["aiassist.py<br/>retakes, fit cuts, text, names"]
+    editor --> aiassist["aiassist.py<br/>retakes, fit cuts, text, names"]
     webui --> localai["localai.py<br/>own Ollama"]
     episode --> clips["clips.py, autoorder.py<br/>which clips, in what order"]
     episode --> prepared["prepared.py<br/>work/ cache"]
@@ -52,6 +56,8 @@ flowchart TD
 | `editdoc.py` | write `edit.md`, diff your edits back to word indices |
 | `projects.py` | discover and create episodes, summarize progress, stage complete uploads and import batches through `Episode.add_audio` |
 | `clipops.py` | validate the play order, plan and apply a split, carry edits over to the new selection |
+| `editor.py` | open a prepared episode, validate corrections, preview and save a selection, undo, restore a render and start jobs |
+| `jobs.py` | run background tasks, retain the request language, report progress and coordinate cancellation and writer locks |
 | `webui.py` | `podcastificator edit`: `edit.md` as a web page (`webui.html`), saved back as a selection; `podcastificator web`: every project (`projects.html`), created, given audio, prepared and exported |
 | `i18n.py` | the interface language: JSON catalogues (`i18n/`), the language in use, page injection, coded errors, `Note` (the engine's messages with keys) |
 | `po.py` | gettext for the app window's strings (`po/pt_BR.po`, read at run time) |
@@ -69,3 +75,29 @@ flowchart TD
 
 
 The tests are in `tests/` (`uv run pytest`); `cutlist.plan()` is pure and the main test surface.
+
+## Editing from Python
+
+```python
+from pathlib import Path
+from podcastificator.editor import Editor
+from podcastificator.episode import Episode
+
+editor = Editor.open(Episode.open(Path("episodes/demo")))
+state = editor.state()
+selection = editor.selection(state)
+preview = editor.preview(selection)
+print(preview["duration"])
+```
+
+Call `editor.save(selection, state["version"])` to persist changes. Use the returned version for
+`editor.undo(version)` to swap the current edit with the last backup, or for
+`editor.restore(render_name, version)` to save a previous render's selection. Restoration leaves the
+render and its cut list unchanged. Reload state after a `Conflict`. Editors share a writer lock per
+episode within a Python process. Separate processes do not share that lock.
+
+For an unprepared episode, import the helper with
+`from podcastificator.editor import start_prepare` and call `job = start_prepare(episode)`.
+For an open editor, call `editor.render(version)`, `editor.prepare(version)` or an AI operation
+and keep a reference to `editor.job`. Poll `job.dump()` for the latest 200 messages, result and
+completion state. Call `job.cancel()` to request a cooperative stop.

@@ -232,3 +232,16 @@ sequenceDiagram
 - Closing the window (Ctrl+W), Quit in the menu (Ctrl+Q) and Quit on the page all ask first while a job is running, and the editor also asks about unsaved edits or a split dialog with work in it.
 
 `podcastificator web` serves the same pages to a browser; it is how a checkout runs the UI during development.
+
+## Cancelling background work over HTTP
+
+Read the current job from `GET /api/job` in the editor or the `job` field of
+`GET /api/projects/<name>` in the library. While `cancellable` is true, send the job's
+`{"token": "..."}` to `POST /api/job/cancel` or `POST /api/projects/<name>/cancel` respectively.
+In the library, editor routes have the prefix `/p/<name>`. A stale token or a job already
+publishing its output returns `{"accepted": false}`.
+
+An accepted request sets `cancelling` until the worker reaches a safe stopping point.
+An active FFmpeg or model call can finish first. Check `done` and `cancelled` before retrying.
+Completed cache entries and saved settings can remain. Cancellation closes before mastering
+a render, replacing the edit or publishing episode notes.
