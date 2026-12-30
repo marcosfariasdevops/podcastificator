@@ -29,7 +29,7 @@ from .editdoc import mmss
 from .cutlist import CutList, Source, fit, plan
 from .prepared import PreparedClips, StaleClip
 from .split import Split, apply as apply_split
-from .transcribe import Transcriber, Whisper
+from .transcribe import Transcriber, make_transcriber
 
 
 @dataclass
@@ -138,7 +138,7 @@ class Episode:
         vocab = ", ".join(v for v in (self.fmt.vocabulary, self.meta.get("vocabulary")) if v) or None
         t = self.fmt.transcription
         return PreparedClips(self.work, self.fmt.chain_for,
-                             transcriber or Whisper(self.fmt.language, t.model, t.compute_type), vocab,
+                             transcriber or make_transcriber(self.fmt.language, t.model, t.compute_type), vocab,
                              self.allow_stale)
 
     def prepare(self, log=print, rebuild: bool = False, reset_edit: bool = False,

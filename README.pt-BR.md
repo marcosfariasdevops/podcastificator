@@ -75,6 +75,8 @@ Ele precisa do runtime GNOME 51, que o `flatpak install` baixa do Flathub. O que
 > [!NOTE]
 > O primeiro **Preparar** baixa o modelo do Whisper (uns 500 MB para o `small`). Tudo roda na CPU, então preparar um episódio longo leva alguns minutos; gerar o áudio final é rápido.
 
+No Linux x86-64, escolha **TinyASR (experimental)** em **Novo projeto → Modelo de transcrição**. Auto detecta português ou inglês. Espanhol e italiano usam o mesmo pacote de 34,1 MB, incluindo o detector de voz compartilhado. Se escolher outro idioma, o app baixa o pacote correspondente na primeira preparação. Os arquivos são verificados contra uma [revisão fixa do TinyASR](https://huggingface.co/TelegramMessenger/TinyASR/tree/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models) e reutilizados offline. O vocabulário personalizado requer Whisper. Confira os limites das palavras antes de cortar.
+
 ## Primeiros passos
 
 Abra o **Podcastificator** pelo menu de apps: crie um projeto, adicione o áudio, clique em **Preparar**, edite na página e **Exportar**.

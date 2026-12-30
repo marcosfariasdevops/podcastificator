@@ -282,11 +282,30 @@ function openProject() {
       ${["mp3", "m4a", "wav"].map(x => `<option>${x}</option>`).join("")}</select></div>${FIELDS.slice(6).map(input).join("")}</div></fieldset>
     <p><button class="primary">${esc(t("home.create"))}</button> <button type="button" onclick="this.closest('dialog').close()">${esc(t("home.cancel"))}</button></p>
     <p class="err" id="create-err"></p></form>`;
+  const model = dlg.querySelector("#transcription\\.model"), code = dlg.querySelector("#language");
+  const packs = D.tinyasr || {}, choices = document.createElement("select");
+  if (Object.keys(packs).length) model.add(new Option("TinyASR (experimental)", "tinyasr"));
+  const names = new Intl.DisplayNames([document.documentElement.lang], {type: "language"});
+  const label = c => names.of(c) || c;
+  const others = Object.keys(packs).filter(c => !["pt", "en"].includes(c)).sort((a,b) => label(a).localeCompare(label(b)));
+  for (const c of ["auto", "pt", "en", ...others]) {
+    const info = packs[c === "auto" ? "pt" : c];
+    if (info) choices.add(new Option((c === "auto" ? "Auto (PT / EN)" : label(c)) + " · " + info.pack + " · " + info.mb + " MB", c));
+  }
+  const languageControl = value => {
+    const tiny = model.value === "tinyasr", el = tiny ? choices : code;
+    dlg.querySelector("#language").replaceWith(el);
+    el.id = el.name = "language";
+    el.value = tiny && !packs[value] ? "auto" : value;
+    el.nextElementSibling.textContent = t(tiny ? "home.hint.tinyasr" : "home.hint.language");
+  };
+  model.onchange = () => languageControl(dlg.querySelector("#language").value);
   const fill = name => {   // the base's values; no base: what the defaults would give
     const st = D.formats.find(f => f.name === name)?.settings || D.defaults;
     for (const [k, v] of Object.entries(st)) { const el = dlg.querySelector(`[name="${k}"]`);
       if (el && k === "transcription.model" && v && ![...el.options].some(o => o.value === v)) el.add(new Option(v, v));   // a model outside the five
       if (el) el.value = k === "max_duration" ? (v ? +(v / 60).toFixed(2) : "") : v ?? ""; }
+    languageControl(st.language);
   };
   fill(base?.name ?? "");
   dlg.querySelector("#base").onchange = e => fill(e.target.value);

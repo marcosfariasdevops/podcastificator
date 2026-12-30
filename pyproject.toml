@@ -29,6 +29,7 @@ dependencies = [
     "openai>=2",
     "pyyaml>=6.0.3",
     "rich>=15.0.0",
+    "tinyasr==0.2.0 ; platform_machine == 'x86_64' and sys_platform == 'linux'",
     "typer>=0.29.1",
 ]
 

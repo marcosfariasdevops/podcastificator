@@ -2,7 +2,7 @@
   "name": "python-deps",
   "buildsystem": "simple",
   "build-commands": [
-    "pip3 install --verbose --no-index --find-links=\"file://${PWD}\" --prefix=${FLATPAK_DEST} --no-build-isolation --no-deps annotated-doc annotated-types anthropic anyio click ctranslate2 docstring-parser faster-whisper filelock flatbuffers fsspec h11 hf-xet httpcore2 httpx2 huggingface-hub idna jiter markdown-it-py mdurl numpy onnxruntime openai opentelemetry-api packaging protobuf pydantic pydantic-core pygments pyyaml rich shellingham sniffio tokenizers tqdm truststore typer typing-extensions typing-inspection uv-build"
+    "pip3 install --verbose --no-index --find-links=\"file://${PWD}\" --prefix=${FLATPAK_DEST} --no-build-isolation --no-deps annotated-doc annotated-types anthropic anyio click ctranslate2 docstring-parser faster-whisper filelock flatbuffers fsspec h11 hf-xet httpcore2 httpx2 huggingface-hub idna jiter markdown-it-py mdurl numpy onnxruntime openai opentelemetry-api packaging platformdirs protobuf pydantic pydantic-core pygments pyyaml rich shellingham sniffio tinyasr tokenizers tqdm truststore typer typing-extensions typing-inspection uv-build"
   ],
   "sources": [
     {
@@ -204,6 +204,16 @@
       "type": "file",
       "url": "https://files.pythonhosted.org/packages/83/9d/6175e95eaef29b2ebc837e8746ee9ef38c9e01431485cbd3a5ec135e1c79/uv_build-0.13.15-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
       "sha256": "573fe488e167bf0a08383bbc5a3ba0b942c4943d337c28f2a8d3fe4c2cee86cb"
+    },
+    {
+      "type": "file",
+      "url": "https://files.pythonhosted.org/packages/f3/6a/0fa5bfa0587d7d9285b6d07bfbd1b27bd73cfd934119bd58998e77550c4d/platformdirs-4.16.0-py3-none-any.whl",
+      "sha256": "b1e850499b77dd0c1d949a34c72f54efa964c59e66eb94bcc9ea05ceeb33dc18"
+    },
+    {
+      "type": "file",
+      "url": "https://files.pythonhosted.org/packages/20/e3/e6d631e12889979a2b63b3bbdcde3b418c43cafcc12aa245dbd4d26e8310/tinyasr-0.2.0-cp312-abi3-manylinux_2_28_x86_64.whl",
+      "sha256": "f0b7bf42a086c3a5d5bd6f2aa55eabb16ce335faea4ce06a9b89802aa695eebd"
     }
   ]
 }
