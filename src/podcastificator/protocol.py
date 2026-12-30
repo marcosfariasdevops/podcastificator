@@ -17,17 +17,21 @@ from typer.exceptions import TyperException
 from . import aiprovider, i18n, jobs, localai
 
 
-def _clean(value, secrets):
+_DIAGNOSTICS = {"message", "warnings", "notes", "logs"}
+
+
+def _clean(value, secrets, redact=False):
     if isinstance(value, dict):
-        return {k: _clean(v, secrets) for k, v in value.items()}
+        return {k: _clean(v, secrets, redact or k in _DIAGNOSTICS) for k, v in value.items()}
     if isinstance(value, (tuple, list)):
-        return [_clean(v, secrets) for v in value]
+        return [_clean(v, secrets, redact) for v in value]
     if isinstance(value, float) and not math.isfinite(value):
         return None
     if isinstance(value, (str, Path)):
         value = str(value)
-        for key in secrets:
-            value = value.replace(key, "[redacted]")
+        if redact:
+            for key in secrets:
+                value = value.replace(key, "[redacted]")
     return value
 
 

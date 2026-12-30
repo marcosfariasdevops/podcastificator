@@ -56,3 +56,29 @@ def test_tinyasr_offline_missing_pack_never_downloads(tmp_path, monkeypatch):
     monkeypatch.setattr(tinymodels, "urlopen", lambda *a, **k: pytest.fail("unexpected download"))
     result = invoke("model", "install", "pt", "--backend", "tinyasr", "--offline", exit_code=1)
     assert result["error"]["code"] == "not_found"
+
+
+def test_ollama_startup_does_not_write_to_json_stdout(monkeypatch):
+    localai = cli_setup.localai
+    started = []
+
+    def ensure(log=print):
+        started.append(True)
+        log("starting Ollama")
+
+    monkeypatch.setattr(localai, "ensure_own", ensure)
+    monkeypatch.setattr(localai, "models", lambda: [])
+    monkeypatch.setattr(localai, "pulled", lambda *_: ["sample:latest"])
+    monkeypatch.setattr(localai.contentorder, "ollama_url", lambda: "http://127.0.0.1:1")
+    monkeypatch.setattr(localai.contentorder, "model", lambda: "other:latest")
+    monkeypatch.setattr(localai, "_json", lambda *a, **k: {})
+    monkeypatch.setattr(localai, "_record", lambda *a: None)
+    assert invoke("model", "list", "--backend", "ollama")["models"] == []
+    assert invoke("model", "remove", "sample", "--backend", "ollama")["name"] == "sample"
+    assert len(started) == 2
+
+
+def test_unsafe_ollama_override_does_not_expose_url(monkeypatch):
+    monkeypatch.setenv("PODCASTIFICATOR_OLLAMA", "https://user:secret@example.org/?credential=hidden")
+    assert invoke("config", "get", "ollama")["value"] == "[redacted]"
+    assert invoke("config", "set", "ollama", "system")["value"] == "[redacted]"

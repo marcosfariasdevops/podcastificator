@@ -38,6 +38,7 @@ def list_models(backend: Backend = Backend.whisper, as_json: Json = False):
     if backend == Backend.whisper:
         data = whispermodels.status()
     elif backend == Backend.ollama:
+        localai.ensure_own(log=lambda _: None)
         data = {"models": localai.models()}
     else:
         data = {"models": [{"name": lang, **info,
@@ -71,7 +72,7 @@ def remove(name: str, backend: Backend = Backend.whisper, as_json: Json = False)
     if backend == Backend.whisper:
         data["freed"] = whispermodels.remove(name)
     elif backend == Backend.ollama:
-        localai.remove_model(name)
+        localai.remove_model(name, log=lambda _: None)
     else:
         pack, _ = _tiny_files(name)
         tinymodels.cached_path(pack).unlink(missing_ok=True)
@@ -119,11 +120,20 @@ def _public(key):
     return key
 
 
+def _setting_value(key, value):
+    if key == "ollama":
+        try:
+            return settings.CHECKS[key](value)
+        except ValueError:
+            return "[redacted]"
+    return value
+
+
 @config.command("get")
 def get_setting(key: str, as_json: Json = False):
     """Read an effective setting and report any environment override."""
     _public(key)
-    emit({"key": key, "value": settings.get(key), "override": settings.overridden(key)}, compact=as_json)
+    emit({"key": key, "value": _setting_value(key, settings.get(key)), "override": settings.overridden(key)}, compact=as_json)
 
 
 @config.command("set")
@@ -138,7 +148,7 @@ def set_setting(key: str, value: str, as_json: Json = False):
         saved = settings.save({key: parsed})
     except (ValueError, TypeError):
         raise ValueError("Invalid setting value.") from None
-    emit({"key": key, "value": settings.get(key), "saved": saved[key], "override": settings.overridden(key)},
+    emit({"key": key, "value": _setting_value(key, settings.get(key)), "saved": saved[key], "override": settings.overridden(key)},
          compact=as_json)
 
 

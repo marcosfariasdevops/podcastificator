@@ -30,3 +30,27 @@ def test_json_and_events_stop_before_work(tmp_path):
         r = CliRunner().invoke(cli.app, ["render", str(tmp_path), flag, "--cancel-file", str(marker)])
         assert r.exit_code == 130, r.output
         assert "cancelled" in r.stdout
+
+
+def test_short_secret_preserves_protocol_identifiers(tmp_path, monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "a")
+    result = CliRunner().invoke(cli.app, ["prepare", str(tmp_path), "--events"])
+    start, end = map(json.loads, result.stdout.splitlines())
+    assert start["task"] == "prepare" and start["event"] == "started"
+    assert end["event"] == "failed" and end["error"]["code"] == "not_found"
+
+
+def test_error_diagnostics_redact_configured_credentials(tmp_path, monkeypatch):
+    from podcastificator import i18n
+
+    key = "test-secret-for-diagnostics"
+    monkeypatch.setenv("OPENAI_API_KEY", key)
+
+    def fail(_):
+        raise i18n.Invalid("err.detail", detail=f"Credentials rejected for {key}")
+
+    monkeypatch.setattr(cli.Episode, "open", fail)
+    result = CliRunner().invoke(cli.app, ["prepare", str(tmp_path), "--events"])
+    error = json.loads(result.stdout.splitlines()[-1])["error"]
+    assert error["code"] == "err.detail"
+    assert "[redacted]" in error["message"] and key not in result.output

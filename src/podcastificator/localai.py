@@ -427,7 +427,7 @@ def pull_model(name: str, log=print) -> None:
     log(i18n.t("log.model_ready", name=name))
 
 
-def remove_model(name: str) -> None:
+def remove_model(name: str, log=print) -> None:
     """Remove a model this app pulled into the instance in use (never one the user had before, nor one pulled into
     another instance). ValueError for any other, or the one in use."""
     _require_on()
@@ -436,7 +436,7 @@ def remove_model(name: str) -> None:
         raise i18n.Invalid("err.not_pulled_here", name=name)
     if name == settings.tag(contentorder.model()):
         raise i18n.Invalid("err.model_in_use", name=name)
-    ensure_own()
+    ensure_own(log)
     url = contentorder.ollama_url()
     if url is None:
         raise i18n.Failed("err.not_running")
