@@ -349,10 +349,11 @@ Kirigami.ScrollablePage {
         anchors.centerIn: parent
         modal: true
         title: qsTr("Suggest split topics with AI?")
+        width: Math.min(parent.width, Kirigami.Units.gridUnit * 20)
         standardButtons: Controls.Dialog.Ok | Controls.Dialog.Cancel
         onAccepted: page.suggestTopics()
         Controls.Label {
-            width: Kirigami.Units.gridUnit * 18
+            width: topicConsent.availableWidth
             wrapMode: Text.Wrap
             text: qsTr("The selected clip transcript, including corrections, may be sent to the configured cloud AI provider. Suggestions do not change audio or save edits. Continue?")
         }
@@ -363,19 +364,24 @@ Kirigami.ScrollablePage {
         anchors.centerIn: parent
         modal: true
         title: qsTr("Review split")
+        width: Math.min(parent.width, Kirigami.Units.gridUnit * 22)
         standardButtons: Controls.Dialog.Ok | Controls.Dialog.Cancel
         onAccepted: page.applySplit()
         onRejected: page.splitPlan = null
         ColumnLayout {
             Controls.Label {
-                Layout.preferredWidth: Kirigami.Units.gridUnit * 18
+                Layout.fillWidth: true
                 wrapMode: Text.Wrap
                 text: qsTr("The original audio is kept. Pieces are prepared again. Any pending edits to other clips are saved before splitting; clips with manual transcript edits cannot be split yet.")
             }
             Controls.ScrollView {
+                id: splitReviewScroll
                 Layout.fillWidth: true
                 Layout.preferredHeight: Math.min(contentHeight, Kirigami.Units.gridUnit * 12)
+                contentWidth: availableWidth
                 Controls.Label {
+                    width: splitReviewScroll.availableWidth
+                    wrapMode: Text.Wrap
                     textFormat: Text.PlainText
                     text: page.splitPlan ? page.splitPlan.pieces.map((p, i) =>
                         qsTr("%1: %2–%3 s").arg(p.id).arg(p.start.toFixed(2)).arg(p.end.toFixed(2)) +
