@@ -14,7 +14,7 @@ On a Windows x64 machine, install .NET 8 SDK, Windows SDK with MakeAppx, Visual 
 uv sync --locked --no-dev --no-editable
 uv pip install pyinstaller==6.22.3
 uv run --no-sync python packaging/desktop/build.py --cli-only
-dotnet publish frontends/windows/App/Podcastificator.csproj -c Release -p:Platform=x64 -o native
+packaging/windows/build-native.ps1 -Output native
 New-Item -ItemType Directory native/cli -Force
 Copy-Item dist/podcastificator-cli/* native/cli -Recurse
 ./native/Podcastificator.exe
