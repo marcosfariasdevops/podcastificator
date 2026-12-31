@@ -115,3 +115,17 @@ def test_topic_split_suggests_without_mutating(tmp_path, prepared_guest, monkeyp
     assert response["preview"]["pieces"][1]["start"] == 5.0
     assert (ep / "edit.md").read_bytes() == before
     assert sorted((ep / "raw").iterdir()) == raw
+
+    # Reject boundaries outside the source rather than advertising an unusable preview.
+    monkeypatch.setattr(aiassist, "topics", lambda *_: ([0.0], ["A", "B"]))
+    assert invoke(*args, "--revision", state["revision"], data=state, exit_code=1)["error"]["code"] == "invalid_input"
+    assert (ep / "edit.md").read_bytes() == before
+
+    def concurrent_edit(*_):
+        (ep / "edit.md").write_bytes(before + b"\n")
+        return [5.0], ["Introduction", "Discussion"]
+
+    monkeypatch.setattr(aiassist, "topics", concurrent_edit)
+    assert invoke(*args, "--revision", state["revision"], data=state, exit_code=1)["error"]["code"] == "err.conflict_edit"
+    assert (ep / "edit.md").read_bytes() == before + b"\n"
+    assert sorted((ep / "raw").iterdir()) == raw
