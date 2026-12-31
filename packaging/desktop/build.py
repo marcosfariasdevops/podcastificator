@@ -36,21 +36,24 @@ def binaries(folder):
         yield binary
 
 
-def build(tools):
-    command = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--windowed",
+def build(tools, cli=False):
+    command = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--console" if cli else "--windowed",
                "--python-option", "X utf8", "--add-data", "LICENSE:.",
-               "--name", "Podcastificator", "--collect-data", "podcastificator",
+               "--name", "podcastificator-cli" if cli else "Podcastificator", "--collect-data", "podcastificator",
                "--copy-metadata", "podcastificator", "--collect-all", "faster_whisper",
                "--collect-all", "ctranslate2", "--collect-all", "onnxruntime",
                "--collect-all", "tokenizers", "--collect-submodules", "huggingface_hub"]
     for binary in tools:
         command.extend(["--add-binary", f"{binary}:tools"])
-    subprocess.run([*command, "packaging/desktop/launch.py"], check=True)
+    subprocess.run([*command, "packaging/desktop/cli_launch.py" if cli else "packaging/desktop/launch.py"], check=True)
 
 
 if __name__ == "__main__":
+    cli = sys.argv[1:] == ["--cli-only"]
     with tempfile.TemporaryDirectory() as tmp:
-        build(binaries(Path(tmp)))
+        build(binaries(Path(tmp)), cli=cli)
+    if cli:
+        sys.exit(0)
     dist = Path("dist")
     if WIN:
         folder = dist / "Podcastificator"
