@@ -1,0 +1,60 @@
+# Windows native frontend (preview)
+
+The WinUI 3 app targets Windows 10 2004 or later on x64. It uses .NET and the Windows
+App SDK and starts a bundled console CLI for each operation. It reads the same version 1
+[JSON and NDJSON protocol](cli.md) as the KDE frontend: no HTTP server is needed.
+The old browser-based ZIP remains separate.
+
+## Build from a checkout
+
+On a Windows x64 machine, install .NET 8 SDK, Windows SDK with MakeAppx, Visual Studio
+2022 Build Tools with Windows app development support, and uv. From the repository root:
+
+```powershell
+uv sync --locked --no-dev --no-editable
+uv pip install pyinstaller==6.22.3
+uv run --no-sync python packaging/desktop/build.py --cli-only
+dotnet publish frontends/windows/App/Podcastificator.csproj -c Release -p:Platform=x64 -o native
+New-Item -ItemType Directory native/cli -Force
+Copy-Item dist/podcastificator-cli/* native/cli -Recurse
+./native/Podcastificator.exe
+```
+
+The CLI may also be selected with the `PODCASTIFICATOR_CLI` environment variable.
+No API keys are passed as process arguments. Use provider-specific environment variables
+for cloud credentials. The app uses the existing library and settings directory and
+does not store projects in the read-only application installation folder.
+
+## Workflow
+
+Create an episode from a show format, import recordings and prepare them. Select a clip
+and click words to toggle cuts (marked with a scissors icon); move or drop clips, save,
+or undo. Preview renders the current cuts without publishing an export and displays the
+word currently playing. Export saves pending cuts and produces a scored version. Check or
+restore a selected export; existing versions are retained. Prepare and render report progress
+and support cooperative cancellation. After a conflict or external change, discard pending
+changes and reopen the episode before retrying.
+
+Settings exposes library, language, Whisper, model management, AI providers and diagnostics.
+The AI feature operates on saved edits; accepting a suggestion changes the pending selection.
+Use the CLI or browser editor for advanced show format editing, splitting, waveform inspection,
+and editing arbitrary transcript corrections. Configuring an app-wide transcription default
+does not rewrite an existing show format. TinyASR remains Linux-only.
+
+## MSIX preview
+
+```powershell
+packaging/windows/package.ps1 -App native -Cli dist/podcastificator-cli -Output "$PWD/Podcastificator-Windows-x64.msix" -Version 0.8.0.0
+```
+
+The preview CI artifact is **unsigned** and must be signed with a trusted code-signing
+certificate matching the manifest publisher before installation. The installation smoke test
+signs two copies with an ephemeral certificate in the isolated runner, tests upgrade, and
+removes the certificate. Never install the CI certificate on your own machine.
+Production signing and Microsoft Store publishing are separate release work. For local
+development, the unpackaged self-contained app above needs no MSIX signing.
+
+The Windows workflow builds the CLI and app, checks project discovery, malformed protocol
+responses, cancellation, Unicode, real Whisper preparation and FFmpeg import/render, checks
+an export, and tests installation and upgrade with existing projects. It does not automate
+the interactive WinUI controls; a Windows desktop manual smoke is still required.

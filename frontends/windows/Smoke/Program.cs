@@ -1,6 +1,25 @@
 using Podcastificator.Windows;
 using System.Text.Json.Nodes;
 
+if (args[0] == "fixture")
+{
+    if (args[1] == "bad") { Console.WriteLine("{\"version\":2}"); return; }
+    string marker = args[Array.IndexOf(args, "--cancel-file") + 1];
+    Console.WriteLine("{\"version\":1,\"task\":\"fixture\",\"event\":\"started\"}");
+    Console.WriteLine("{\"version\":1,\"task\":\"fixture\",\"event\":\"progress\"}");
+    while (!File.Exists(marker)) await Task.Delay(25);
+    Console.WriteLine("{\"version\":1,\"task\":\"fixture\",\"event\":\"cancelled\"}");
+    Environment.ExitCode = 130;
+    return;
+}
+var fixture = new CliClient(Environment.ProcessPath!);
+try { await fixture.RunAsync(["fixture", "bad"]); throw new Exception("Expected protocol rejection"); }
+catch (CliException e) when (e.Code == "protocol") { }
+using (var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(5)))
+{
+    try { await fixture.RunAsync(["fixture", "cancel"], progress: _ => cancellation.Cancel(), cancellation: cancellation.Token); throw new Exception("Expected cancellation"); }
+    catch (OperationCanceledException) { }
+}
 var cli = new CliClient(args[0]);
 static void Check(bool ok, string message) { if (!ok) throw new Exception(message); }
 var doctor = await cli.RunAsync(["doctor"]);
@@ -14,4 +33,31 @@ var list = await cli.RunAsync(["project", "list"]);
 Check(((JsonArray)list["projects"]!).Count == 1, "Project missing");
 try { await new CliClient("missing-podcastificator.exe").RunAsync(["project", "list"]); throw new Exception("Expected failure"); }
 catch (CliException e) when (e.Code == "missing_runtime") { }
+try { await cli.RunAsync(["project", "info", Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString())]); throw new Exception("Expected structured error"); }
+catch (CliException e) when (e.Code != "protocol") { }
+if (args.Length > 1)
+{
+    var episode = created["path"]!.ToString();
+    await cli.RunAsync(["project", "import", episode, args[1]]);
+    var progress = new List<string>();
+    await cli.RunAsync(["prepare", episode], progress: progress.Add);
+    Check(progress.Count > 0, "Missing job progress");
+    var snapshot = await cli.RunAsync(["edit", "show", episode]);
+    var id = snapshot["order"]![0]!.ToString();
+    Check(((JsonArray)snapshot["clips"]![id]!["words"]!).Count > 1, "Whisper did not transcribe speech");
+    ((JsonObject)snapshot["cut"]!)[id] = new JsonArray(JsonValue.Create(0));
+    var wav = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".wav");
+    try
+    {
+        var preview = await cli.RunAsync(["edit", "listen", episode, "-", "--out", wav], snapshot);
+        Check(File.Exists(wav) && ((JsonArray)preview["words"]!).Count > 0, "Preview failed");
+    }
+    finally { File.Delete(wav); }
+    var applied = await cli.RunAsync(["edit", "apply", episode, "-"], snapshot);
+    await cli.RunAsync(["edit", "undo", episode, "--revision", applied["revision"]!.ToString()]);
+    var rendered = await cli.RunAsync(["render", episode], progress: progress.Add);
+    Check(File.Exists(rendered["path"]!.ToString()), "Missing rendered audio");
+    var score = await cli.RunAsync(["check", episode]);
+    Check(score["score"]!["overall"]!.GetValue<int>() >= 0, "Missing score");
+}
 Console.WriteLine("Windows CLI transport smoke passed");

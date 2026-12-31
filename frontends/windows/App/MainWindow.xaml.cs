@@ -30,6 +30,14 @@ public sealed partial class MainWindow : Window
         InitializeComponent();
         timer.Tick += (_, _) => FollowPlayback();
         timer.Start();
+        AppWindow.Closing += (_, args) =>
+        {
+            if (Busy.IsActive || dirty)
+            {
+                args.Cancel = true;
+                Report(Busy.IsActive ? "Wait for the operation or cancel the job before closing." : "Save or undo unsaved cuts before closing.", true);
+            }
+        };
         Closed += (_, _) => { timer.Stop(); job?.Cancel(); StopPreview(); };
         _ = Execute(RefreshAsync);
     }
@@ -106,7 +114,7 @@ public sealed partial class MainWindow : Window
     }
     private async Task LoadSelection()
     {
-        StopPreview();
+        StopPreview(); Suggestions.Children.Clear();
         selection = await cli.RunAsync(["edit", "show", PathOfProject]);
         dirty = false;
         RefreshClips();
@@ -226,13 +234,13 @@ public sealed partial class MainWindow : Window
         var result = await cli.RunAsync(["edit", "listen", PathOfProject, "-", "--out", previewFile], Edit);
         timeline = ArrayOf(result["words"]);
         Player.Source = MediaSource.CreateFromUri(new Uri(previewFile));
-        Player.MediaPlayer.Play();
+        Player.MediaPlayer?.Play();
         Report("Playing edited preview.");
     });
     private void StopPreview()
     {
         Player.MediaPlayer?.Pause(); Player.Source = null; timeline = null; PlayingWord.Text = "";
-        if (previewFile != null) { try { File.Delete(previewFile); } catch (IOException) { } previewFile = null; }
+        if (previewFile != null) { try { File.Delete(previewFile); } catch (IOException) { } catch (UnauthorizedAccessException) { } previewFile = null; }
     }
     private void FollowPlayback()
     {

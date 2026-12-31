@@ -16,7 +16,7 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.7.250606001" />
+    <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.7.260114001" />
     <Compile Include="../CliClient.cs" Link="CliClient.cs" />
   </ItemGroup>
 </Project>

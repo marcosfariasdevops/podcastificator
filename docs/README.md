@@ -5,6 +5,7 @@ How podcastificator works, step by step, with diagrams of the main flows. The [R
 | page | covers |
 |---|---|
 | [Command line clients](cli.md) | JSON output, event streaming and cancellation |
+| [Windows frontend](windows.md) | Native WinUI editor, CLI runtime and MSIX preview |
 | [KDE frontend](kde.md) | Install the episode browser and choose a Qt Quick Controls style |
 | [Making an episode](episodes.md) | the commands, the `prepare` cache, render versions, editing `edit.md` |
 | [The web UI](web-ui.md) | the projects page (`podcastificator web`) and the editor (`podcastificator edit`), local AI buttons |
