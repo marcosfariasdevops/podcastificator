@@ -10,7 +10,7 @@ from typing import Annotated
 
 import typer
 
-from . import audio, projects, render, settings, split
+from . import audio, i18n, projects, render, settings, split
 from .cutlist import word_times
 from .clips import AUDIO_EXT
 from .editor import Editor
@@ -98,7 +98,7 @@ def split_clip(episode: Path, clip_id: str, pieces: int | None = None,
             raise typer.BadParameter("Missing --revision. Use edit show first.")
         ed._current(revision)
     if selection is not None:
-        pending, snapshot_revision = _read(ed, selection)
+        pending, snapshot_revision = _read(ed, selection, require_clips=True)
         if snapshot_revision != revision:
             raise ValueError("Snapshot revision does not match --revision.")
     if dry_run:
@@ -120,10 +120,12 @@ def show(episode: Path, as_json: Json = False):
     emit(_editor(episode).snapshot(), compact=as_json)
 
 
-def _read(ed, source):
+def _read(ed, source, *, require_clips=False):
     body = json.loads(sys.stdin.read() if str(source) == "-" else source.read_text(encoding="utf-8"))
     if not isinstance(body, dict) or body.get("version") != 1 or not isinstance(body.get("revision"), str):
         raise ValueError("Expected a version 1 edit snapshot.")
+    if require_clips and body.get("clips") != ed._clip_data():
+        raise i18n.Invalid("err.split_source_changed")
     if not isinstance(body["order"], list) or sorted(body["order"]) != sorted(ed.sources):
         raise ValueError("Invalid clip order.")
     if not isinstance(body["dropped"], list) or set(body["dropped"]) - ed.sources.keys():

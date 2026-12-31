@@ -64,8 +64,12 @@ def stage_prepared_split(ep: Episode, sp: split.Split, *, transcriber=None, log=
     """Prepare new pieces before changing raw IDs; content-addressed caches can be reused after publishing."""
     if ep.raw.is_symlink() or sp.source.src.is_symlink() or (ep.raw / "original").is_symlink():
         raise i18n.Invalid("err.no_clip", clip_id=sp.source.id)
-    original = file_sha(sp.source.src)
+    manifest = {c.src: file_sha(c.src) for c in ep.clips()[0] if not c.src.is_symlink()}
+    if len(manifest) != len(ep.clips()[0]):
+        raise i18n.Invalid("err.split_source_changed")
     meta_path = ep.root / "episode.yaml"
+    if meta_path.is_symlink():
+        raise i18n.Invalid("err.split_source_changed")
     meta_before = meta_path.read_bytes()
     with split.staged_pieces(sp, ep.raw) as paths:
         try:
@@ -79,7 +83,9 @@ def stage_prepared_split(ep: Episode, sp: split.Split, *, transcriber=None, log=
         except Exception as e:
             raise i18n.Failed("err.split_stage_failed", detail=i18n.message(e)) from e
         def verify_source():
-            if sp.source.src.is_symlink() or not sp.source.src.is_file() or file_sha(sp.source.src) != original:
+            if {c.src for c in ep.clips()[0]} != manifest.keys() or any(
+                p.is_symlink() or not p.is_file() or file_sha(p) != digest for p, digest in manifest.items()
+            ):
                 raise i18n.Invalid("err.split_source_changed")
             if meta_path.is_symlink() or meta_path.read_bytes() != meta_before:
                 raise i18n.Invalid("err.split_source_changed")
@@ -151,7 +157,9 @@ def apply_split(ep: Episode, sp: split.Split, sel: Selection, *, transcriber=Non
         cut[cid] = autocut.suggest(words, list(edit.autocut_phrases), edit.edge_window)
     if remapped is not None:
         mapped_cut, mapped_text, expected_words = remapped
-        if any(fingerprint(sources[0][cid][1].words) != digest for cid, digest in expected_words.items()):
+        if sources[0].keys() != expected_words.keys() or any(
+            fingerprint(sources[0][cid][1].words) != digest for cid, digest in expected_words.items()
+        ):
             raise i18n.Invalid("err.split_source_changed")
         cut.update(mapped_cut)
         said.update(mapped_text)

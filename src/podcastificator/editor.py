@@ -271,9 +271,11 @@ class Editor:
     def validate_split_selection(self, clip_id: str, selection: Selection,
                                  boundaries: list[tuple[float, float]]) -> None:
         """Geometric preflight. Full word matching needs the staged transcriptions."""
+        if clip_id in selection.dropped:
+            if selection.cut.get(clip_id) or selection.text.get(clip_id):
+                raise i18n.Invalid("err.split_edit_unmapped")
+            return
         required = (selection.cut.get(clip_id, set()) ^ self._split_default(clip_id)) | set(selection.text.get(clip_id, {}))
-        if clip_id in selection.dropped and required:
-            raise i18n.Invalid("err.split_edit_unmapped")
         try:
             split_remap.validate_boundaries(self.sources[clip_id].words, required, boundaries)
         except split_remap.UnmappedEdit as e:
@@ -323,10 +325,13 @@ class Editor:
                         mapped = split_remap.remap_edits(
                             self.sources[clip_id].words,
                             [split_remap.PieceTranscript(p.clip_id, p.start, p.end, words[p.clip_id]) for p in sp.pieces],
-                            sel.cut.get(clip_id, set()), self._split_default(clip_id), sel.text.get(clip_id, {}), defaults)
+                            sel.cut.get(clip_id, set()), set() if clip_id in sel.dropped else self._split_default(clip_id),
+                            sel.text.get(clip_id, {}), defaults)
                     except split_remap.UnmappedEdit as e:
                         raise i18n.Invalid("err.split_edit_unmapped") from e
-                    remapped = (*mapped, {cid: editdoc.fingerprint(ws) for cid, ws in words.items()})
+                    expected = {cid: editdoc.fingerprint(src.words) for cid, src in self.sources.items() if cid != clip_id}
+                    expected.update({cid: editdoc.fingerprint(ws) for cid, ws in words.items()})
+                    remapped = (*mapped, expected)
                     # Pending edits become durable only after a successful mapping, before changing raw IDs.
                     verify_source()
                     self._current(_version(old))
