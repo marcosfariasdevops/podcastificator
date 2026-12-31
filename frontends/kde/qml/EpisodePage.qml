@@ -21,6 +21,9 @@ Kirigami.ScrollablePage {
     property var timeline: []
     property var score: null
     property var suggestions: null
+    property var splitPlan: null
+    property string splitClip: ""
+    property string splitRevision: ""
     readonly property var clip: selection && activeClip ? selection.clips[activeClip] : null
     readonly property bool available: !!project.path && !project.error
     readonly property var playingWord: wordAt(player.position / 1000)
@@ -98,6 +101,39 @@ Kirigami.ScrollablePage {
         suggestions = remaining
     }
 
+    function previewSplit() {
+        const args = ["clip", "split", project.path, splitClip, "--no-fill",
+                      "--revision", splitRevision, "--dry-run"]
+        if (splitMode.currentIndex === 0)
+            args.push("--pieces", String(splitCount.value))
+        else {
+            const times = splitTimes.text.trim().split(/\s+/).filter(Boolean)
+            if (!times.length) {
+                feedback = qsTr("Enter at least one split time.")
+                failed = true
+                return
+            }
+            for (const time of times)
+                args.push("--at", time)
+        }
+        args.push("--selection", "-")
+        run("split-preview", args, selection)
+    }
+
+    function applySplit() {
+        if (!splitPlan || !selection || selection.revision !== splitRevision)
+            return
+        if (dirty) {
+            run("split-save", ["edit", "apply", project.path, "-"], selection)
+            return
+        }
+        const args = ["clip", "split", project.path, splitClip, "--no-fill",
+                      "--revision", splitRevision, "--selection", "-"]
+        for (let i = 1; i < splitPlan.pieces.length; ++i)
+            args.push("--at", String(splitPlan.pieces[i].start))
+        run("split-apply", args, selection)
+    }
+
     function moveClip(delta) {
         const order = selection.order.slice()
         const index = order.indexOf(activeClip)
@@ -142,6 +178,24 @@ Kirigami.ScrollablePage {
                 page.selection = Object.assign({}, page.selection, { revision: result.revision })
                 page.dirty = false
                 page.feedback = qsTr("Transcript saved.")
+                break
+            case "split-preview":
+                page.splitPlan = result
+                confirmSplit.open()
+                break
+            case "split-save":
+                page.selection = Object.assign({}, page.selection, { revision: result.revision })
+                page.splitRevision = result.revision
+                page.dirty = false
+                page.applySplit()
+                break
+            case "split-apply":
+                page.splitPlan = null
+                page.dirty = false
+                page.selection = null
+                page.activeClip = result.pieces[0]
+                page.libraryChanged()
+                page.reload()
                 break
             case "undo":
             case "restore":
@@ -209,6 +263,68 @@ Kirigami.ScrollablePage {
                 return
             }
             page.run("import", ["project", "import", page.project.path].concat(paths))
+        }
+    }
+
+    Controls.Dialog {
+        id: splitDialog
+        parent: Controls.Overlay.overlay
+        anchors.centerIn: parent
+        modal: true
+        title: qsTr("Split clip %1").arg(page.splitClip)
+        standardButtons: Controls.Dialog.Ok | Controls.Dialog.Cancel
+        onAccepted: page.previewSplit()
+        ColumnLayout {
+            Controls.ComboBox {
+                id: splitMode
+                Accessible.name: qsTr("Split method")
+                model: [qsTr("By pauses"), qsTr("Manual times")]
+            }
+            Controls.SpinBox {
+                id: splitCount
+                Accessible.name: qsTr("Number of pieces")
+                from: 2
+                to: 100
+                value: 2
+                visible: splitMode.currentIndex === 0
+            }
+            Controls.TextField {
+                id: splitTimes
+                Accessible.name: qsTr("Split times")
+                placeholderText: qsTr("e.g. 1:23  105.5")
+                visible: splitMode.currentIndex === 1
+            }
+            Controls.Label {
+                text: qsTr("Preview first; no audio or edit changes are written.")
+                wrapMode: Text.Wrap
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 16
+            }
+        }
+    }
+    Controls.Dialog {
+        id: confirmSplit
+        parent: Controls.Overlay.overlay
+        anchors.centerIn: parent
+        modal: true
+        title: qsTr("Review split")
+        standardButtons: Controls.Dialog.Ok | Controls.Dialog.Cancel
+        onAccepted: page.applySplit()
+        onRejected: page.splitPlan = null
+        ColumnLayout {
+            Controls.Label {
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 18
+                wrapMode: Text.Wrap
+                text: qsTr("The original audio is kept. Pieces are prepared again. Any pending edits to other clips are saved before splitting; clips with manual transcript edits cannot be split yet.")
+            }
+            Controls.ScrollView {
+                Layout.fillWidth: true
+                Layout.preferredHeight: Math.min(contentHeight, Kirigami.Units.gridUnit * 12)
+                Controls.Label {
+                    textFormat: Text.PlainText
+                    text: page.splitPlan ? page.splitPlan.pieces.map(p =>
+                        qsTr("%1: %2–%3 s").arg(p.id).arg(p.start.toFixed(2)).arg(p.end.toFixed(2))).join("\n") : ""
+                }
+            }
         }
     }
 
@@ -288,6 +404,18 @@ Kirigami.ScrollablePage {
                         text: qsTr("Later")
                         enabled: clips.currentIndex >= 0 && clips.currentIndex < clips.count - 1
                         onClicked: page.moveClip(1)
+                    }
+                    Controls.Button {
+                        objectName: "splitClip"
+                        text: qsTr("Split clip")
+                        enabled: !!page.clip
+                        onClicked: {
+                            player.stop()
+                            page.splitClip = page.activeClip
+                            page.splitRevision = page.selection.revision
+                            page.splitPlan = null
+                            splitDialog.open()
+                        }
                     }
                     Controls.CheckBox {
                         text: qsTr("Drop clip")

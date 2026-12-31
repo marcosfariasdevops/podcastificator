@@ -38,6 +38,7 @@
      <Button Content="↑" Click="UpClicked" AutomationProperties.Name="Move clip earlier"/>
      <Button Content="↓" Click="DownClicked" AutomationProperties.Name="Move clip later"/>
      <Button Content="Drop / keep" Click="DropClicked"/>
+     <Button Content="Split clip" Click="SplitClicked"/>
     </StackPanel>
     <TextBlock x:Name="ClipStatus" TextWrapping="Wrap"/>
     <GridView x:Name="Words" SelectionMode="None" IsItemClickEnabled="True" ItemClick="WordClicked" MaxHeight="330">
