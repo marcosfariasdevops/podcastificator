@@ -372,7 +372,7 @@ Kirigami.ScrollablePage {
             Controls.Label {
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
-                text: qsTr("The original audio is kept. Pieces are prepared again. Any pending edits to other clips are saved before splitting; clips with manual transcript edits cannot be split yet.")
+                text: qsTr("The original audio is kept. Pieces are prepared again. Pending edits are saved before splitting. Manual edits are preserved only when the new words match unambiguously; otherwise the split stops.")
             }
             Controls.ScrollView {
                 id: splitReviewScroll

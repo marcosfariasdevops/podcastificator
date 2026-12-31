@@ -29,7 +29,7 @@ from .config import CODECS, Format, load_format, safe_join
 from .editdoc import mmss
 from .cutlist import CutList, Source, fit, plan
 from .prepared import PreparedClips, StaleClip
-from .split import Split, apply as apply_split, publish as publish_split
+from .split import Split, apply as apply_split, atomic_bytes, publish as publish_split
 from .transcribe import Transcriber, make_transcriber
 
 
@@ -119,9 +119,11 @@ class Episode:
     def clips(self) -> tuple[list[Clip], list[str]]:
         return discover(self.raw, self.fmt)
 
-    def split(self, sp: Split, *, staged: list[Path] | None = None) -> list[Path]:
+    def split(self, sp: Split, *, staged: list[Path] | None = None, on_published=None) -> list[Path]:
         """Write the pieces of sp into raw/ (see split.apply) and record them in auto_order when there is one."""
         written = apply_split(sp, self.raw) if staged is None else publish_split(sp, self.raw, staged)
+        if on_published is not None:
+            on_published()
         auto = self.auto_order
         if auto:
             old = auto.by_id().get(sp.source.id)
@@ -132,7 +134,10 @@ class Episode:
             kept = [p for p in auto.placements if p.clip_id != sp.source.id]
             auto.placements = sorted(kept + added, key=lambda p: clip_key(p.clip_id))
             self.meta["auto_order"] = auto.to_yaml()
-            self.save_meta()
+            if staged is None:
+                self.save_meta()
+            else:
+                atomic_bytes(self.root / "episode.yaml", yaml.safe_dump(self.meta, allow_unicode=True, sort_keys=False).encode())
         return written
 
     def prepared(self, transcriber: Transcriber | None = None) -> PreparedClips:

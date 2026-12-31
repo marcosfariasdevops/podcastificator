@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
+from copy import deepcopy
+
+import yaml
 
 from . import audio, autocut, i18n, jobs, split
 from .clips import Clip, clip_key, file_sha
-from .editdoc import Selection
+from .editdoc import Selection, fingerprint
 from .episode import Episode
 
 
@@ -62,25 +65,64 @@ def stage_prepared_split(ep: Episode, sp: split.Split, *, transcriber=None, log=
     if ep.raw.is_symlink() or sp.source.src.is_symlink() or (ep.raw / "original").is_symlink():
         raise i18n.Invalid("err.no_clip", clip_id=sp.source.id)
     original = file_sha(sp.source.src)
+    meta_path = ep.root / "episode.yaml"
+    meta_before = meta_path.read_bytes()
     with split.staged_pieces(sp, ep.raw) as paths:
         try:
             store = ep.prepared(transcriber)
+            words = {}
             for piece, path in zip(sp.pieces, paths):
                 jobs.checkpoint()
-                store.get(Clip(piece.clip_id, sp.source.speaker, path), build=True, log=log)
+                words[piece.clip_id] = store.get(Clip(piece.clip_id, sp.source.speaker, path), build=True, log=log).words
         except jobs.Cancelled:
             raise
         except Exception as e:
             raise i18n.Failed("err.split_stage_failed", detail=i18n.message(e)) from e
         def verify_source():
-            if not sp.source.src.is_file() or file_sha(sp.source.src) != original:
+            if sp.source.src.is_symlink() or not sp.source.src.is_file() or file_sha(sp.source.src) != original:
+                raise i18n.Invalid("err.split_source_changed")
+            if meta_path.is_symlink() or meta_path.read_bytes() != meta_before:
                 raise i18n.Invalid("err.split_source_changed")
 
         verify_source()
-        yield paths, verify_source
+        yield paths, verify_source, words
 
 
-def apply_split(ep: Episode, sp: split.Split, sel: Selection, *, transcriber=None, log=print, staged=None, before_publish=None):
+@contextmanager
+def recoverable_publication(ep: Episode, sp: split.Split, staged):
+    """Roll back a completed raw publication if later preparation or edit commit fails."""
+    original = file_sha(sp.source.src)
+    expected = [file_sha(path) for path in staged]
+    meta_path = ep.root / "episode.yaml"
+    meta_before = meta_path.read_bytes()
+    meta = deepcopy(ep.meta)
+    published = False
+
+    def mark():
+        nonlocal published
+        published = True
+
+    try:
+        yield mark
+    except BaseException as error:
+        if published:
+            try:
+                split.rollback_published(sp, ep.raw, staged, expected, original)
+                if meta_path.read_bytes() != meta_before:
+                    expected_meta = yaml.safe_dump(ep.meta, allow_unicode=True, sort_keys=False)
+                    if meta_path.is_symlink() or meta_path.read_text() != expected_meta:
+                        raise ValueError("Episode metadata changed during split recovery.")
+                    split.atomic_bytes(meta_path, meta_before)
+                ep.meta = meta
+            except Exception as recovery:
+                raise i18n.Failed("err.split_rollback_failed", detail=i18n.message(recovery)) from error
+            if isinstance(error, PrepareFailed):
+                raise i18n.Failed("err.split_rolled_back", detail=i18n.message(error.__cause__ or error)) from error
+        raise
+
+
+def apply_split(ep: Episode, sp: split.Split, sel: Selection, *, transcriber=None, log=print,
+                staged=None, before_publish=None, on_published=None, remapped=None):
     """Prepare pieces and return the updated selection, warnings and refreshed audio sources.
 
     The caller owns the edit version check, lock and persistence of the new selection.
@@ -95,7 +137,7 @@ def apply_split(ep: Episode, sp: split.Split, sel: Selection, *, transcriber=Non
     said = {cid: v for cid, v in sel.text.items() if cid != clip_id}
     if before_publish is not None:
         before_publish()
-    ep.split(sp, staged=staged)
+    ep.split(sp, staged=staged, on_published=on_published)
     try:
         warnings = ep.prepare(log=log, transcriber=transcriber, text=said, retakes=False)
         sources = ep.sources(transcriber)
@@ -107,4 +149,10 @@ def apply_split(ep: Episode, sp: split.Split, sel: Selection, *, transcriber=Non
     for cid in ids:
         words = sources[0][cid][1].words
         cut[cid] = autocut.suggest(words, list(edit.autocut_phrases), edit.edge_window)
+    if remapped is not None:
+        mapped_cut, mapped_text, expected_words = remapped
+        if any(fingerprint(sources[0][cid][1].words) != digest for cid, digest in expected_words.items()):
+            raise i18n.Invalid("err.split_source_changed")
+        cut.update(mapped_cut)
+        said.update(mapped_text)
     return Selection(order, dropped, cut, said), warnings, sources
