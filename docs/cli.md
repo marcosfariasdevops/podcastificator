@@ -80,3 +80,12 @@ and save. Measure longer episodes before committing to a persistent session.
   and `summary`. Summary writes the episode notes file.
 - `config get KEY` reports the effective setting. `config set KEY VALUE` accepts a plain string or
   a JSON value. Use `null` to reset a setting. Environment overrides remain effective.
+
+### Local playback previews
+
+Project summaries include the absolute `path` used by commands that open an episode.
+Run `edit listen EPISODE SNAPSHOT --out PREVIEW.wav --json` with a version 1 edit snapshot
+from `edit show`. Pass `-` to read it from stdin. The command writes an unmastered WAV
+using the pending cuts and returns its file URL, duration, and `words`. Each word entry
+contains its start and end in preview seconds, clip ID, and zero-based source word index.
+The edit revision must still match. Previewing leaves `edit.md` and export history intact.

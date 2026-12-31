@@ -9,6 +9,7 @@ formats, commands and files.
 ### Added
 
 - Browse episode projects with the KDE frontend built on Kirigami. KDE Union is supported when the style plugin is installed.
+- Edit cuts, preview synchronized audio, prepare and export episodes in the KDE frontend. The KDE Flatpak bundles the CLI and its audio dependencies.
 - Manage episodes, clips and transcript edits in the terminal.
 - Manage transcription models, AI providers and application settings from the CLI. Run `doctor` to check the local installation.
 - Stream preparation and rendering progress with `--events` or read the result with `--json`. Clients can cancel at safe boundaries on Linux and Windows.

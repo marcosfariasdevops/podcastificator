@@ -37,7 +37,7 @@ void verify_library(const QQmlApplicationEngine& engine)
 {
     auto* root = engine.rootObjects().constFirst();
     auto* timer = new QTimer(root);
-    QObject::connect(timer, &QTimer::timeout, root, [root] {
+    QObject::connect(timer, &QTimer::timeout, root, [root, opened = false]() mutable {
         const auto state = root->property("libraryState").toString();
         if (state.isEmpty() || state == "loading") {
             return;
@@ -47,6 +47,18 @@ void verify_library(const QQmlApplicationEngine& engine)
         const bool ok = state == expected
             && (style.isEmpty() || style == QQuickStyle::name())
             && (state != "ready" || root->property("projectCount").toInt() == 1);
+        if (ok && qEnvironmentVariableIsSet("PODCASTIFICATOR_SMOKE_EPISODE")) {
+            if (!opened) {
+                opened = QMetaObject::invokeMethod(root, "openFirstEpisode");
+                if (!opened) {
+                    QCoreApplication::exit(1);
+                }
+                return;
+            }
+            if (!root->property("episodeLoaded").toBool()) {
+                return;
+            }
+        }
         qInfo() << "Library state:" << state << "Qt Quick Controls style:" << QQuickStyle::name();
         QCoreApplication::exit(ok ? 0 : 1);
     });

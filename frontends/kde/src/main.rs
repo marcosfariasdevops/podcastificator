@@ -1,5 +1,6 @@
 mod cli;
 mod library;
+mod operation;
 mod platform;
 
 use cxx_qt_lib::{QGuiApplication, QQmlApplicationEngine, QString, QUrl};

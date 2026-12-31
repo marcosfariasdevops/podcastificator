@@ -15,6 +15,8 @@ const LIMIT: u64 = 32 * 1024 * 1024;
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Project {
     name: String,
+    #[serde(default)]
+    path: String,
     title: String,
     #[serde(default)]
     date: String,
@@ -61,10 +63,14 @@ pub fn decode(bytes: &[u8], success: bool) -> Result<Vec<Project>, Failure> {
         .map_err(|_| Failure::InvalidResponse)
 }
 
-pub fn projects() -> Result<Vec<Project>, Failure> {
+pub fn command() -> Command {
     let executable =
         std::env::var_os("PODCASTIFICATOR_CLI").unwrap_or_else(|| "podcastificator".into());
-    let mut child = Command::new(executable)
+    Command::new(executable)
+}
+
+pub fn projects() -> Result<Vec<Project>, Failure> {
+    let mut child = command()
         .args(["project", "list", "--json"])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

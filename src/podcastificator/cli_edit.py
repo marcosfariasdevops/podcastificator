@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import json
 import sys
+from tempfile import TemporaryDirectory
 from pathlib import Path
 from typing import Annotated
 
 import typer
 
-from . import projects, settings, split
+from . import audio, projects, render, settings, split
+from .cutlist import word_times
 from .clips import AUDIO_EXT
 from .editor import Editor
 from .episode import Episode
@@ -149,3 +151,22 @@ def undo(episode: Path, revision: Annotated[str, typer.Option("--revision")], as
 def restore(episode: Path, render: str, revision: Annotated[str, typer.Option("--revision")], as_json: Json = False):
     """Restore a render's cuts without changing the exported audio."""
     emit({"revision": _editor(episode).restore(render, revision)}, compact=as_json)
+
+
+@edit.command("listen")
+def listen(episode: Path, source: Path, out: Annotated[Path, typer.Option("--out")], as_json: Json = False):
+    """Produce an unmastered WAV preview and the timing of every retained word."""
+    ed = _editor(episode)
+    selection, revision = _read(ed, source)
+    ed._current(revision)
+    cut = ed.episode.plan(text=ed.preview(selection)["text"])
+    if not cut.pieces:
+        raise ValueError("The selection has no audio.")
+    if out.suffix.lower() != ".wav":
+        raise typer.BadParameter("--out must name a WAV file.")
+    with TemporaryDirectory(dir=out.parent) as folder:
+        staged = Path(folder) / "preview.wav"
+        audio.save_wav(render.mix(cut), staged)
+        staged.replace(out)
+    emit({"url": out.resolve().as_uri(), "duration": cut.duration,
+          "words": word_times(cut, ed.sources)}, compact=as_json)
