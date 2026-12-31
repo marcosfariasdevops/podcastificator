@@ -20,6 +20,8 @@ CI is the gate, so run only the tests you changed; the whole suite takes a while
 
 `windows.yml` builds the bundled CLI and native WinUI app on Windows x64. It exercises the machine protocol, a real Whisper/FFmpeg episode, and MSIX install/upgrade with runner-only signing. The unsigned candidate is retained as a CI artifact. The installed window is activated and its project library checked via UI Automation. Full interactive UI testing needs a Windows desktop.
 
+`site.yml` checks the bilingual static website in `site/` when its files, icon or workflow change. The checks run with read-only permissions on PRs; only a validated build from `dev` can deploy to GitHub Pages. With Pages disabled it builds without publishing. Run `python3 site/check_site.py` locally; see [site setup](../site/README.md) for enabling Pages and the first deployment.
+
 ## Review tiers and auto-merge
 
 How much review a pull request needs follows from the paths it touches. `scripts/dev/review-tier.sh` (tested by `scripts/dev/tests/review-tier-test.sh`) prints `skip`, `light`, `standard` or `deep`; the highest tier of any path wins, and a path it does not know, or a diff it cannot read, counts as code (`standard`).
