@@ -79,6 +79,7 @@ and save. Measure longer episodes before committing to a persistent session.
   Selecting a cloud provider allows AI suggestion commands to send transcript text to that provider.
 - `ai suggest EPISODE FEATURE` supports `retakes`, `fillers`, `corrections`, `fit-cuts`, `names`
   and `summary`. Summary writes the episode notes file.
+- `ai topics EPISODE CLIP --revision REV [--pieces N] --json` suggests topic boundaries without writing. Pass `--selection -` with the current edit snapshot to include pending corrections. The response includes the revision, suggested cuts in seconds, topic labels, and a validated no-fill split preview. A stale revision fails before or after inference. This explicit AI command may send the selected clip text to the configured cloud provider; confirmation is required in native clients before invoking it. Applying the split remains a separate revision-checked operation.
 - `config get KEY` reports the effective setting. `config set KEY VALUE` accepts a plain string or
   a JSON value. Use `null` to reset a setting. Environment overrides remain effective.
 

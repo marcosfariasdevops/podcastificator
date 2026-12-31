@@ -9,11 +9,12 @@ import threading
 from enum import StrEnum
 from importlib.util import find_spec
 from pathlib import Path
+from typing import Annotated
 
 import typer
 
 from . import aiprovider, i18n, localai, settings, tinymodels, whispermodels
-from .cli_edit import Json, _editor
+from .cli_edit import Json, _editor, _read
 from .protocol import emit
 
 model = typer.Typer(no_args_is_help=True, help="Manage local models.")
@@ -112,6 +113,31 @@ def suggest(episode: Path, feature: str, as_json: Json = False):
     if ed.job.error is not None:
         raise i18n.Failed("err.cli_ai_failed")
     emit({"feature": feature, "result": ed.job.result}, compact=as_json)
+
+
+@ai.command("topics")
+def topics(episode: Path, clip_id: str, revision: Annotated[str, typer.Option("--revision")],
+           pieces: Annotated[int | None, typer.Option("--pieces", min=2, max=100)] = None,
+           selection: Annotated[Path | None, typer.Option("--selection")] = None, as_json: Json = False):
+    """Suggest topic boundaries without splitting. May send transcript text to the configured AI provider."""
+    ed = _editor(episode)
+    old = ed._current(revision)
+    sel = ed._selection(old)
+    if selection is not None:
+        sel, snapshot_revision = _read(ed, selection)
+        if snapshot_revision != revision:
+            raise ValueError("Snapshot revision does not match --revision.")
+    done = threading.Event()
+    ed.on_done = lambda _: done.set()
+    ed.topics(clip_id, pieces, text=sel.text)
+    done.wait()
+    if ed.job.error is not None:
+        raise i18n.Failed("err.cli_ai_failed")
+    # Do not present suggestions for a revision changed while inference was running.
+    ed._current(revision)
+    result = ed.job.result
+    preview = ed.split_preview(clip_id, at=result["cuts"], fill=False)
+    emit({"revision": revision, "result": result, "preview": preview}, compact=as_json)
 
 
 def _public(key):

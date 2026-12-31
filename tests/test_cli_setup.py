@@ -82,3 +82,36 @@ def test_unsafe_ollama_override_does_not_expose_url(monkeypatch):
     monkeypatch.setenv("PODCASTIFICATOR_OLLAMA", "https://user:secret@example.org/?credential=hidden")
     assert invoke("config", "get", "ollama")["value"] == "[redacted]"
     assert invoke("config", "set", "ollama", "system")["value"] == "[redacted]"
+
+
+
+def test_topic_split_suggests_without_mutating(tmp_path, prepared_guest, monkeypatch):
+    from podcastificator import aiassist
+    from test_prepared import FakeTranscriber
+
+    monkeypatch.setattr("podcastificator.episode.make_transcriber", lambda *_: FakeTranscriber())
+    monkeypatch.setattr(cli_setup.localai, "ensure", lambda *_: None)
+    ep = prepared_guest(tmp_path)
+    state = invoke("edit", "show", ep)
+    state["text"]["002"] = {"0": "Corrected"}
+    before = (ep / "edit.md").read_bytes()
+    raw = sorted((ep / "raw").iterdir())
+    seen = []
+
+    def propose(words, ask, count, instruction):
+        seen.append((words[0].text.strip(), count))
+        return [5.0], ["Introduction", "Discussion"]
+
+    monkeypatch.setattr(aiassist, "topics", propose)
+    args = ("ai", "topics", ep, "002", "--pieces", "2", "--selection", "-")
+    assert invoke(*args, "--revision", "stale", data=state, exit_code=1)["error"]["code"] == "err.conflict_edit"
+    assert not seen
+    response = invoke(*args, "--revision", state["revision"], data=state)
+    assert seen == [("Corrected", 2)]
+    assert response["revision"] == state["revision"]
+    assert response["result"]["cuts"] == [5.0]
+    assert response["result"]["labels"] == ["Introduction", "Discussion"]
+    assert [p["id"] for p in response["preview"]["pieces"]] == ["002.1", "002.2"]
+    assert response["preview"]["pieces"][1]["start"] == 5.0
+    assert (ep / "edit.md").read_bytes() == before
+    assert sorted((ep / "raw").iterdir()) == raw
