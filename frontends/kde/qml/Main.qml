@@ -25,7 +25,8 @@ Kirigami.ApplicationWindow {
     // Exercised only by the installed Flatpak's --smoke test with a prepared two-word fixture.
     function verifyFirstEpisodeEdit() {
         const episode = pageStack.currentItem
-        if (!episodeLoaded || !episode.clip || episode.clip.words.length < 2)
+        if (!episodeLoaded || !episode.clip || episode.clip.words.length < 2 ||
+                episode.validCorrection("...") || !episode.validCorrection("Café"))
             return false
         const before = JSON.stringify(episode.selection.clips)
         episode.chooseWord(0, false)
@@ -36,7 +37,7 @@ Kirigami.ApplicationWindow {
         if (episode.selectedText !== "corrected" || JSON.stringify(episode.selection.clips) !== before ||
                 JSON.stringify(episode.selection.cut) !== cuts)
             return false
-        episode.correctWord(0, original)
+        episode.clearCorrection(0)
         return episode.selectedText === original && JSON.stringify(episode.selection.cut) === cuts
     }
 

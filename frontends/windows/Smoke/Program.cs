@@ -42,6 +42,11 @@ Check(wordsSnapshot["clips"]!.ToJsonString() == immutableClips && wordsSnapshot[
     "Correction changed timestamps or cut state");
 Check(TranscriptWord.Normalize("~bad") == null && TranscriptWord.Normalize("   ") == null, "Invalid correction accepted");
 Check(TranscriptWord.Correct(wordsSnapshot, "001", 0, "olá") && wordsSnapshot["text"]!["001"] == null, "Original not restored");
+var marked = (JsonObject)JsonNode.Parse("""
+    {"clips":{"001":{"words":[{"t":"<olá>"}]}},"text":{},"cut":{"001":[0]}}
+    """)!;
+Check(TranscriptWord.Correct(marked, "001", 0, "olá"), "Original markup incorrectly blocks correction");
+Check(TranscriptWord.Clear(marked, "001", 0) && TranscriptWord.Display(marked, "001", 0) == "<olá>", "Original markup could not be restored");
 var topic = (JsonObject)JsonNode.Parse("""{"revision":"rev","result":{"clip":"001","cuts":[5.25],"labels":["Opening","Discussion"]}}""")!;
 var topicPreview = TopicSplit.Read(topic, "rev", "001", 2);
 Check(topicPreview.Cuts.SequenceEqual(new[] { "5.25" }) && topicPreview.Labels[1] == "Discussion", "Topic boundaries or labels lost");

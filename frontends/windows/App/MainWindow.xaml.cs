@@ -186,7 +186,7 @@ public sealed partial class MainWindow : Window
         {
             SelectedWordDetails.Text = word.Description;
             CutWord.Content = ArrayOf(Edit["cut"]?[Clip]).Any(i => i!.GetValue<int>() == word.Index) ? "Restore word" : "Cut word";
-            CorrectWord.IsEnabled = TranscriptWord.Normalize(TranscriptWord.Original(Edit, Clip, word.Index)) != null;
+            CorrectWord.IsEnabled = TranscriptWord.CanCorrect(TranscriptWord.Original(Edit, Clip, word.Index));
             RestoreWord.IsEnabled = TranscriptWord.Display(Edit, Clip, word.Index) != TranscriptWord.Original(Edit, Clip, word.Index);
         }
     }
@@ -225,7 +225,7 @@ public sealed partial class MainWindow : Window
     private void RestoreWordClicked(object sender, RoutedEventArgs e)
     {
         if (Busy.IsActive || selection == null || Words.SelectedItem is not WordRow word) return;
-        if (TranscriptWord.Correct(Edit, Clip, word.Index, TranscriptWord.Original(Edit, Clip, word.Index))) Changed();
+        if (TranscriptWord.Clear(Edit, Clip, word.Index)) Changed();
     }
     private void FindNextWord()
     {
@@ -252,12 +252,21 @@ public sealed partial class MainWindow : Window
     }
     private void WordSearchKeyDown(object sender, KeyRoutedEventArgs e)
     {
-        if (e.Key == global::Windows.System.VirtualKey.Enter) { e.Handled = true; FindNextWord(); }
+        if (e.Key == global::Windows.System.VirtualKey.Enter || e.Key == global::Windows.System.VirtualKey.F3) { e.Handled = true; FindNextWord(); }
     }
     private async void WordsKeyDown(object sender, KeyRoutedEventArgs e)
     {
         if (Busy.IsActive || selection == null) return;
-        if (e.Key == global::Windows.System.VirtualKey.Delete) { e.Handled = true; CutSelected(); }
+        if (e.Key == global::Windows.System.VirtualKey.Delete)
+        {
+            e.Handled = true; CutSelected();
+            if (Words.SelectedItem is WordRow row)
+            {
+                Words.ScrollIntoView(row);
+                if (Words.ContainerFromItem(row) is Control container) container.Focus(FocusState.Programmatic);
+                else Words.Focus(FocusState.Programmatic);
+            }
+        }
         else if (e.Key == global::Windows.System.VirtualKey.F2 && CorrectWord.IsEnabled)
         { e.Handled = true; await Execute(EditSelectedWord); }
         else if (e.Key == global::Windows.System.VirtualKey.F3) { e.Handled = true; FindNextWord(); }

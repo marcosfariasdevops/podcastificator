@@ -99,13 +99,27 @@ Kirigami.ScrollablePage {
         return text.trim().replace(/\s+/g, " ")
     }
 
+    function hasLexicalText(text) {
+        // Qt's JS engine version can vary; use Unicode properties when supported.
+        try {
+            const word = new RegExp("[\\p{L}\\p{N}_]", "u")
+            if (word.test("á") && word.test("中") && !word.test("."))
+                return word.test(text)
+        } catch (error) {
+            // Fall back to letters with case, digits and common uncased scripts.
+        }
+        return Array.from(text).some(c => /[A-Za-z0-9_]/.test(c) ||
+            c.toUpperCase() !== c.toLowerCase() ||
+            /[\u05d0-\u05ea\u0620-\u064a\u0660-\u0669\u3041-\u30fa\u3400-\u9fff\uac00-\ud7af]/.test(c))
+    }
+
     function validCorrection(text) {
         const normalized = normalizedCorrection(text)
-        return normalized.length > 0 && !/[~{}<>]/.test(normalized)
+        return hasLexicalText(normalized) && !/[~{}<>]/.test(normalized)
     }
 
     function correctWord(index, text) {
-        if (runner.busy || !clip || index < 0 || index >= clip.words.length || !validCorrection(text))
+        if (runner.busy || !clip || index < 0 || index >= clip.words.length || !hasLexicalText(clip.words[index].t) || !validCorrection(text))
             return
         const normalized = normalizedCorrection(text)
         if (normalized === wordText(index))
@@ -123,8 +137,23 @@ Kirigami.ScrollablePage {
         changed(Object.assign({}, selection, { text: all }))
     }
 
+    function clearCorrection(index) {
+        if (runner.busy || !clip || index < 0 || index >= clip.words.length)
+            return
+        const all = Object.assign({}, selection.text)
+        const words = Object.assign({}, all[activeClip] || {})
+        if (!(index in words))
+            return
+        delete words[index]
+        if (Object.keys(words).length)
+            all[activeClip] = words
+        else
+            delete all[activeClip]
+        changed(Object.assign({}, selection, { text: all }))
+    }
+
     function openCorrection() {
-        if (!wordSelected || runner.busy)
+        if (!wordSelected || runner.busy || !hasLexicalText(selectedOriginal))
             return
         player.stop()
         correctionDialog.clipId = activeClip
@@ -701,14 +730,14 @@ Kirigami.ScrollablePage {
                     Controls.Button {
                         objectName: "correctWord"
                         text: qsTr("Correct word")
-                        enabled: page.wordSelected
+                        enabled: page.wordSelected && page.hasLexicalText(page.selectedOriginal)
                         onClicked: page.openCorrection()
                     }
                     Controls.Button {
                         objectName: "originalWord"
                         text: qsTr("Original text")
                         enabled: page.wordSelected && page.selectedText !== page.selectedOriginal
-                        onClicked: page.correctWord(page.selectedWord, page.selectedOriginal)
+                        onClicked: page.clearCorrection(page.selectedWord)
                     }
                 }
                 Flow {
