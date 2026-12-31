@@ -42,7 +42,7 @@ public sealed class CliClient
         }
         using var process = new Process { StartInfo = start };
         try { process.Start(); }
-        catch (System.ComponentModel.Win32Exception) { throw new CliException("Podcastificator CLI could not be started. Check installation.", "missing_runtime"); }
+        catch (System.ComponentModel.Win32Exception ex) { throw new CliException($"Podcastificator CLI could not be started (Windows error {ex.NativeErrorCode}). Check installation.", "missing_runtime"); }
         try
         {
             // Drain stderr without exposing raw diagnostics (which can contain credentials).

@@ -5,7 +5,7 @@ function Test-NativeWindow($package) {
     Add-Type -AssemblyName UIAutomationClient
     Add-Type -AssemblyName UIAutomationTypes
     $title = "Caf$([char]0xe9) $([char]0x2014) epis$([char]0xf3)dio"
-    $process = Start-Process -FilePath (Join-Path $package.InstallLocation "Podcastificator.exe") -PassThru
+    $process = Start-Process -FilePath (Join-Path $env:LOCALAPPDATA "Microsoft\WindowsApps\podcastificator-native.exe") -PassThru
     $deadline = (Get-Date).AddMinutes(2)
     try {
         do {
@@ -42,14 +42,14 @@ try {
     Add-AppxPackage -Path $First
     $package = Get-AppxPackage -Name MarcosFarias.Podcastificator
     if (!$package) { throw 'MSIX not installed' }
-    $exe = Join-Path $package.InstallLocation 'cli\podcastificator-cli.exe'
+    $exe = Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps\podcastificator-cli.exe'
     & dotnet run --project frontends/windows/Smoke -- $exe
     if ($LASTEXITCODE) { throw 'Installed CLI smoke failed' }
     Test-NativeWindow $package
     Add-AppxPackage -Path $Upgrade
     $new = Get-AppxPackage -Name MarcosFarias.Podcastificator
     if (!$new -or $new.Version -le $package.Version) { throw 'MSIX upgrade failed' }
-    $exe = Join-Path $new.InstallLocation 'cli\podcastificator-cli.exe'
+    $exe = Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps\podcastificator-cli.exe'
     $projects = & $exe project list --json | ConvertFrom-Json
     if ($LASTEXITCODE -or $projects.projects.Count -ne 1 -or $projects.projects[0].title -ne ("Caf$([char]0xe9) $([char]0x2014) epis$([char]0xf3)dio")) { throw 'Existing project missing after upgrade' }
     Test-NativeWindow $new

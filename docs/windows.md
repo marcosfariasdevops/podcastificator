@@ -20,7 +20,7 @@ Copy-Item dist/podcastificator-cli/* native/cli -Recurse
 ./native/Podcastificator.exe
 ```
 
-The CLI may also be selected with the `PODCASTIFICATOR_CLI` environment variable.
+The MSIX registers `podcastificator-native.exe` and the console `podcastificator-cli.exe` as app execution aliases; Windows Settings can disable them. The CLI may also be selected with the `PODCASTIFICATOR_CLI` environment variable.
 No API keys are passed as process arguments. Use provider-specific environment variables
 for cloud credentials. The app uses the existing library and settings directory and
 does not store projects in the read-only application installation folder.
