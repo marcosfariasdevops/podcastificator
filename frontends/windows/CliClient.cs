@@ -99,3 +99,39 @@ public sealed class CliClient
         }
     }
 }
+
+
+// Translate protocol proposals into reviewable transcript context without changing the selection.
+public static class SuggestionText
+{
+    public static string? Describe(JsonObject selection, JsonObject item, bool correction)
+    {
+        var cid = item["clip"]?.ToString();
+        if (cid == null || selection["clips"]?[cid] is not JsonObject clip ||
+            clip["words"] is not JsonArray words || item["words"] is not JsonArray indices || indices.Count == 0)
+            return null;
+
+        var said = new List<string>();
+        foreach (var index in indices)
+        {
+            if (index is not JsonValue value || !value.TryGetValue<int>(out int i) || i < 0 || i >= words.Count)
+                return null;
+            var word = selection["text"]?[cid]?[i.ToString()] ?? words[i]?["t"];
+            if (word == null) return null;
+            said.Add(word.ToString().Trim());
+        }
+        string spoken = string.Join(" ", said);
+        string speaker = clip["speaker"]?.ToString() ?? cid;
+        string prefix = $"{cid} · {speaker}";
+        if (correction)
+        {
+            if (item["text"] is not JsonArray replacements || replacements.Count != indices.Count ||
+                replacements.Any(x => x is not JsonValue v || !v.TryGetValue<string>(out _)))
+                return null;
+            string replacement = string.Join(" ", replacements.Select(x => x!.ToString().Trim()));
+            return $"{prefix}: “{spoken}” → “{replacement}”";
+        }
+        string reason = item["why"]?.ToString() ?? "";
+        return $"{prefix}: “{spoken}”" + (string.IsNullOrWhiteSpace(reason) ? "" : $" — {reason}");
+    }
+}

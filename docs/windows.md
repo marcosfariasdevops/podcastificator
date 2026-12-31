@@ -36,7 +36,7 @@ and support cooperative cancellation. Model and AI commands use an indeterminate
 changes and reopen the episode before retrying.
 
 Settings exposes library, language, Whisper, model management, AI providers and diagnostics.
-The AI feature operates on saved edits; accepting a suggestion changes the pending selection.
+The AI feature operates on saved edits; review the quoted transcript and proposed changes before accepting a suggestion. Partial-failure notes stay visible alongside valid suggestions. Accepting a cut or correction changes the pending selection.
 Use the CLI or browser editor for advanced show format editing, splitting, waveform inspection,
 and editing arbitrary transcript corrections. Configuring an app-wide transcription default
 does not rewrite an existing show format. TinyASR remains Linux-only.

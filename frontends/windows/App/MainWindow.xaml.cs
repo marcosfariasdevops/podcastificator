@@ -296,7 +296,16 @@ public sealed partial class MainWindow : Window
             foreach (var key in new[] { "proposals", "corrections" })
                 foreach (var item in ArrayOf(data[key]).OfType<JsonObject>())
                 {
-                    var button = new Button { Content = $"Accept {key}: {item["reason"] ?? item["text"] ?? item["words"]}", HorizontalAlignment = HorizontalAlignment.Left };
+                    var description = selection == null ? null : SuggestionText.Describe(selection, item, key == "corrections");
+                    if (description == null)
+                    {
+                        Suggestions.Children.Add(new TextBlock { Text = "A suggestion could not be matched to the transcript. Reload before trying again.", TextWrapping = TextWrapping.Wrap });
+                        continue;
+                    }
+                    var card = new StackPanel { Spacing = 4 };
+                    card.Children.Add(new TextBlock { Text = description, TextWrapping = TextWrapping.Wrap });
+                    var button = new Button { Content = key == "corrections" ? "Accept correction" : "Accept cut", HorizontalAlignment = HorizontalAlignment.Left };
+                    Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, $"{button.Content}: {description}");
                     button.Click += (_, _) => {
                         if (Busy.IsActive || selection == null) return;
                         string cid = item["clip"]!.ToString();
@@ -314,10 +323,20 @@ public sealed partial class MainWindow : Window
                         }
                         Clips.SelectedItem = cid; Changed(); button.IsEnabled = false;
                     };
-                    Suggestions.Children.Add(button);
+                    card.Children.Add(button);
+                    Suggestions.Children.Add(card);
                 }
+            if (data["names"] is JsonArray names && names.Count > 0)
+                Suggestions.Children.Add(new TextBlock { Text = "Suggested vocabulary: " + string.Join(", ", names.Select(n => n?.ToString())), TextWrapping = TextWrapping.Wrap });
+            if (data["text"] is JsonValue summary)
+                Suggestions.Children.Add(new TextBlock { Text = summary.ToString(), TextWrapping = TextWrapping.Wrap });
+            if (data["notes"] is JsonArray notes)
+                foreach (var note in notes)
+                    Suggestions.Children.Add(new InfoBar { IsOpen = true, IsClosable = false, Severity = InfoBarSeverity.Warning, Message = note?.ToString() ?? "" });
         }
-        if (Suggestions.Children.Count == 0) Suggestions.Children.Add(new TextBlock { Text = result["result"]?.ToString() ?? "No suggestions.", TextWrapping = TextWrapping.Wrap });
+        else if (result["result"] != null)
+            Suggestions.Children.Add(new TextBlock { Text = result["result"]!.ToString(), TextWrapping = TextWrapping.Wrap });
+        if (Suggestions.Children.Count == 0) Suggestions.Children.Add(new TextBlock { Text = "No suggestions.", TextWrapping = TextWrapping.Wrap });
         Report("Suggestions ready.");
     });
     private async void SettingsClicked(object sender, RoutedEventArgs e) => await Execute(async () =>

@@ -8,7 +8,7 @@ formats, commands and files.
 
 ### Added
 
-- Experimental Windows x64 WinUI 3 native frontend, with transcript cuts, preview, export, settings and AI through the CLI, plus an unsigned MSIX CI candidate.
+- Experimental Windows x64 WinUI 3 native frontend, with transcript cuts, preview, export, settings and AI through the CLI, plus an unsigned MSIX CI candidate. AI proposals show the quoted transcript, replacement or reason, and partial-failure notes before acceptance.
 
 - Browse episode projects with the KDE frontend built on Kirigami. KDE Union is supported when the style plugin is installed.
 - Edit cuts, preview synchronized audio, prepare and export episodes in the KDE frontend. The KDE Flatpak bundles the CLI and its audio dependencies.

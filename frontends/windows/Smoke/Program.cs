@@ -22,6 +22,15 @@ using (var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(5)))
 }
 var cli = new CliClient(args[0]);
 static void Check(bool ok, string message) { if (!ok) throw new Exception(message); }
+var transcript = (JsonObject)JsonNode.Parse("""
+    {"clips":{"001":{"speaker":"Host","words":[{"t":" um "},{"t":" recording"}]}},"text":{"001":{"1":"episode"}}}
+    """)!;
+var proposal = (JsonObject)JsonNode.Parse("""{"clip":"001","words":[0,1],"why":"Retake"}""")!;
+Check(SuggestionText.Describe(transcript, proposal, false) == "001 · Host: “um episode” — Retake", "AI proposal must show corrected spoken text and reason");
+var correction = (JsonObject)JsonNode.Parse("""{"clip":"001","words":[1],"heard":"episode","text":["podcast"]}""")!;
+Check(SuggestionText.Describe(transcript, correction, true) == "001 · Host: “episode” → “podcast”", "AI correction must show old and new text");
+proposal["words"] = new JsonArray(JsonValue.Create(2));
+Check(SuggestionText.Describe(transcript, proposal, false) == null, "Invalid proposal index accepted");
 var doctor = await cli.RunAsync(["doctor"]);
 Check(doctor["ok"]!.GetValue<bool>(), "Missing runtime");
 var empty = await cli.RunAsync(["project", "list"]);
