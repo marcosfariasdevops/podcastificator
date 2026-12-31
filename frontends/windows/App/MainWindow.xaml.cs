@@ -1,0 +1,389 @@
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using System.Text.Json.Nodes;
+using Windows.Media.Core;
+using Windows.Storage.Pickers;
+using WinRT.Interop;
+
+namespace Podcastificator.Windows;
+
+public sealed record ProjectRow(string Title, string Detail, string? Path);
+public sealed record WordRow(int Index, string Label)
+{
+    public override string ToString() => Label;
+}
+
+public sealed partial class MainWindow : Window
+{
+    private readonly CliClient cli = new();
+    private ProjectRow? current;
+    private JsonObject? selection;
+    private JsonObject? info;
+    private bool dirty, refreshing;
+    private CancellationTokenSource? job;
+    private string? previewFile;
+    private JsonArray? timeline;
+    private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(200) };
+
+    public MainWindow()
+    {
+        App.StartupTrace("MainWindow.InitializeComponent: begin");
+        InitializeComponent();
+        App.StartupTrace("MainWindow.InitializeComponent: complete; creating media player");
+        var media = new global::Windows.Media.Playback.MediaPlayer();
+        Player.SetMediaPlayer(media);
+        App.StartupTrace("MainWindow: media player created");
+        media.MediaFailed += (_, _) => DispatcherQueue.TryEnqueue(() => Report("Preview playback failed.", true));
+        timer.Tick += (_, _) => FollowPlayback();
+        timer.Start();
+        AppWindow.Closing += (_, args) =>
+        {
+            if (Busy.IsActive || dirty)
+            {
+                args.Cancel = true;
+                Report(Busy.IsActive ? "Wait for the operation or cancel the job before closing." : "Save or undo unsaved cuts before closing.", true);
+            }
+        };
+        Closed += (_, _) => { timer.Stop(); job?.Cancel(); StopPreview(); media.Dispose(); };
+        _ = Execute(RefreshAsync);
+    }
+
+    private void Report(string message, bool error = false)
+    {
+        Feedback.Message = message;
+        Feedback.Severity = error ? InfoBarSeverity.Error : InfoBarSeverity.Informational;
+    }
+    private async Task Execute(Func<Task> action)
+    {
+        if (Busy.IsActive) return;
+        Busy.IsActive = true;
+        Projects.IsEnabled = false;
+        try { await action(); }
+        catch (OperationCanceledException) { Report("Job cancelled."); }
+        catch (Exception ex) { Report(ex.Message, true); }
+        finally { Busy.IsActive = false; Projects.IsEnabled = true; }
+    }
+    private static JsonArray ArrayOf(JsonNode? node) => node as JsonArray ?? new JsonArray();
+    private string PathOfProject => current?.Path ?? throw new CliException("Select an episode first.");
+    private JsonObject Edit => selection ?? throw new CliException("Prepare the episode first.");
+    private string Clip => Clips.SelectedItem as string ?? throw new CliException("Choose a clip.");
+    private string Revision => Edit["revision"]!.ToString();
+    private async Task<bool> Discard()
+    {
+        if (!dirty) return true;
+        var dialog = new ContentDialog
+        {
+            XamlRoot = Root.XamlRoot, Title = "Unsaved transcript cuts",
+            Content = "Discard unsaved changes?", PrimaryButtonText = "Discard", CloseButtonText = "Keep editing"
+        };
+        return await dialog.ShowAsync() == ContentDialogResult.Primary;
+    }
+    private async Task RefreshAsync()
+    {
+        var result = await cli.RunAsync(["project", "list"]);
+        var rows = ArrayOf(result["projects"]).Select(p => new ProjectRow(p!["title"]!.ToString(),
+            p["error"]?.ToString() ?? $"{p["date"]} · {p["stage"]}", p["path"]?.ToString())).ToList();
+        var selected = rows.FirstOrDefault(p => p.Path != null && p.Path == current?.Path);
+        if (current != null && selected == null && dirty)
+            throw new CliException("The episode is missing from the library. Save or undo pending cuts before refreshing.");
+        refreshing = true;
+        try
+        {
+            Projects.ItemsSource = rows;
+            Projects.SelectedItem = selected;
+            if (current != null && selected == null)
+            {
+                current = null; info = null; selection = null; StopPreview();
+                Clips.ItemsSource = null; Words.ItemsSource = null; Renders.ItemsSource = null;
+                EpisodeTitle.Text = ""; ClipStatus.Text = ""; Suggestions.Children.Clear();
+            }
+            else if (selected != null) current = selected;
+        }
+        finally { refreshing = false; }
+        Report(rows.Count == 0 ? "No episodes yet. Create one to start." : $"{rows.Count} episodes");
+    }
+    private async void RefreshClicked(object sender, RoutedEventArgs e) => await Execute(RefreshAsync);
+    private async void ProjectChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (refreshing || Busy.IsActive || Projects.SelectedItem is not ProjectRow row) return;
+        await Execute(async () =>
+        {
+            if (!await Discard())
+            {
+                Projects.SelectedItem = current;
+                return;
+            }
+            current = row; selection = null; dirty = false; Suggestions.Children.Clear(); StopPreview();
+            await LoadEpisode();
+        });
+    }
+    private async Task LoadEpisode()
+    {
+        EpisodeTitle.Text = current?.Title ?? "";
+        selection = null; info = null; Renders.ItemsSource = null; Clips.ItemsSource = null; Words.ItemsSource = null; ClipStatus.Text = "";
+        if (current?.Path == null) { Report(current?.Detail ?? "Select an episode.", true); return; }
+        info = (JsonObject)(await cli.RunAsync(["project", "info", PathOfProject]))["project"]!;
+        Renders.ItemsSource = ArrayOf(info["renders"]).Select(r => $"{r!["name"]} · score {r["score"] ?? JsonValue.Create("—")}").ToList();
+        var stage = info["stage"]!.ToString();
+        if (stage is "edit" or "done") await LoadSelection();
+        Report($"Episode stage: {stage}");
+    }
+    private async Task LoadSelection()
+    {
+        StopPreview(); Suggestions.Children.Clear();
+        selection = await cli.RunAsync(["edit", "show", PathOfProject]);
+        dirty = false;
+        RefreshClips();
+    }
+    private void RefreshClips()
+    {
+        var selected = Clips.SelectedItem as string;
+        var order = ArrayOf(Edit["order"]).Select(c => c!.ToString()).ToList();
+        Clips.ItemsSource = order;
+        Clips.SelectedItem = order.Contains(selected ?? "") ? selected : order.FirstOrDefault();
+        RefreshWords();
+    }
+    private void RefreshWords()
+    {
+        if (selection == null || Clips.SelectedItem is not string cid) return;
+        var cut = ArrayOf(Edit["cut"]?[cid]).Select(i => i!.GetValue<int>()).ToHashSet();
+        var clip = Edit["clips"]![cid]!;
+        ClipStatus.Text = $"{clip["speaker"]} · {(ArrayOf(Edit["dropped"]).Any(d => d!.ToString() == cid) ? "Dropped" : "Included")}"
+            + (dirty ? " · Unsaved changes" : "");
+        Words.ItemsSource = ArrayOf(clip["words"]).Select((w, i) => new WordRow(i,
+            (cut.Contains(i) ? "✂ " : "") + (Edit["text"]?[cid]?[i.ToString()] ?? w!["t"])!.ToString())).ToList();
+    }
+    private void ClipChanged(object sender, SelectionChangedEventArgs e) => RefreshWords();
+    private void Changed() { dirty = true; StopPreview(); RefreshWords(); }
+    private void WordClicked(object sender, ItemClickEventArgs e)
+    {
+        if (Busy.IsActive || selection == null || e.ClickedItem is not WordRow w) return;
+        var cuts = (JsonObject)Edit["cut"]!;
+        if (cuts[Clip] is not JsonArray arr) { arr = new JsonArray(); cuts[Clip] = arr; }
+        int i = arr.ToList().FindIndex(n => n!.GetValue<int>() == w.Index);
+        if (i >= 0) arr.RemoveAt(i); else arr.Add(w.Index);
+        Changed();
+    }
+    private void Move(int delta)
+    {
+        if (Busy.IsActive || selection == null || Clips.SelectedItem is not string cid) return;
+        var order = ArrayOf(Edit["order"]);
+        int i = order.ToList().FindIndex(n => n!.ToString() == cid);
+        if (i + delta < 0 || i + delta >= order.Count) return;
+        order.RemoveAt(i); order.Insert(i + delta, JsonValue.Create(cid)); Changed(); RefreshClips();
+    }
+    private void UpClicked(object sender, RoutedEventArgs e) => Move(-1);
+    private void DownClicked(object sender, RoutedEventArgs e) => Move(1);
+    private void DropClicked(object sender, RoutedEventArgs e)
+    {
+        if (Busy.IsActive || selection == null || Clips.SelectedItem is not string cid) return;
+        var dropped = ArrayOf(Edit["dropped"]);
+        int i = dropped.ToList().FindIndex(n => n!.ToString() == cid);
+        if (i >= 0) dropped.RemoveAt(i); else dropped.Add(cid);
+        Changed();
+    }
+    private async void CreateClicked(object sender, RoutedEventArgs e) => await Execute(async () =>
+    {
+        if (!await Discard()) return;
+        var formats = ArrayOf((await cli.RunAsync(["formats"]))["formats"]);
+        var title = new TextBox { Header = "Episode title" };
+        var format = new ComboBox { Header = "Show format", ItemsSource = formats.Select(f => f!["id"]!.ToString()).ToList(), SelectedIndex = 0 };
+        var panel = new StackPanel { Spacing = 10 };
+        panel.Children.Add(title); panel.Children.Add(format);
+        var dialog = new ContentDialog { XamlRoot = Root.XamlRoot, Title = "New episode", Content = panel, PrimaryButtonText = "Create", CloseButtonText = "Cancel" };
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+        if (string.IsNullOrWhiteSpace(title.Text) || format.SelectedItem is not string fmt) throw new CliException("Enter a title and format.");
+        var created = await cli.RunAsync(["project", "create", title.Text, "-f", fmt]);
+        current = new ProjectRow(title.Text, "", created["path"]!.ToString()); dirty = false;
+        await RefreshAsync(); await LoadEpisode();
+    });
+    private async void ImportClicked(object sender, RoutedEventArgs e) => await Execute(async () =>
+    {
+        var path = PathOfProject;
+        if (!await Discard()) return;
+        var picker = new FileOpenPicker();
+        InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
+        foreach (var ext in new[] { ".wav", ".mp3", ".m4a", ".ogg", ".opus", ".flac", ".aac", ".webm", ".mp4", ".amr", ".3gp" }) picker.FileTypeFilter.Add(ext);
+        var files = await picker.PickMultipleFilesAsync();
+        if (files.Count == 0) return;
+        await cli.RunAsync(new[] { "project", "import", path }.Concat(files.Select(f => f.Path)));
+        dirty = false; await RefreshAsync(); await LoadEpisode();
+    });
+    private async Task<JsonObject> Job(string task)
+    {
+        using var cancel = new CancellationTokenSource();
+        job = cancel; Cancel.IsEnabled = true;
+        try
+        {
+            return await cli.RunAsync([task, PathOfProject], progress: message => DispatcherQueue.TryEnqueue(() => Report(message)), cancellation: cancel.Token);
+        }
+        finally { Cancel.IsEnabled = false; job = null; }
+    }
+    private void CancelClicked(object sender, RoutedEventArgs e) { job?.Cancel(); Report("Cancellation requested…"); }
+    private async void PrepareClicked(object sender, RoutedEventArgs e) => await Execute(async () =>
+    {
+        if (!await Discard()) return;
+        StopPreview(); await Job("prepare"); dirty = false; await RefreshAsync(); await LoadEpisode();
+    });
+    private async Task Save()
+    {
+        var result = await cli.RunAsync(["edit", "apply", PathOfProject, "-"], Edit);
+        Edit["revision"] = result["revision"]!.DeepClone(); dirty = false; RefreshWords(); Report("Transcript saved.");
+    }
+    private async void SaveClicked(object sender, RoutedEventArgs e) => await Execute(Save);
+    private async void UndoClicked(object sender, RoutedEventArgs e) => await Execute(async () =>
+    {
+        if (!dirty) await cli.RunAsync(["edit", "undo", PathOfProject, "--revision", Revision]);
+        await LoadSelection(); Report("Changes undone.");
+    });
+    private async void ExportClicked(object sender, RoutedEventArgs e) => await Execute(async () =>
+    {
+        if (dirty) await Save();
+        StopPreview(); var result = await Job("render");
+        await RefreshAsync(); await LoadEpisode();
+        Report($"Exported {result["path"]} · score {result["score"]?["overall"]}");
+    });
+    private async void PreviewClicked(object sender, RoutedEventArgs e) => await Execute(async () =>
+    {
+        StopPreview();
+        previewFile = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".wav");
+        var result = await cli.RunAsync(["edit", "listen", PathOfProject, "-", "--out", previewFile], Edit);
+        timeline = ArrayOf(result["words"]);
+        var file = await global::Windows.Storage.StorageFile.GetFileFromPathAsync(previewFile);
+        Player.Source = MediaSource.CreateFromStorageFile(file);
+        Player.MediaPlayer?.Play();
+        Report("Playing edited preview.");
+    });
+    private void StopPreview()
+    {
+        Player.MediaPlayer?.Pause(); Player.Source = null; timeline = null; PlayingWord.Text = "";
+        if (previewFile != null) { try { File.Delete(previewFile); } catch (IOException) { } catch (UnauthorizedAccessException) { } previewFile = null; }
+    }
+    private void FollowPlayback()
+    {
+        if (timeline == null || Player.MediaPlayer == null || selection == null) return;
+        double time = Player.MediaPlayer.PlaybackSession.Position.TotalSeconds;
+        var entry = timeline.OfType<JsonArray>().FirstOrDefault(w => w[0]!.GetValue<double>() <= time && time <= w[1]!.GetValue<double>());
+        if (entry == null) { PlayingWord.Text = ""; return; }
+        string cid = entry[2]!.ToString(); int index = entry[3]!.GetValue<int>();
+        Clips.SelectedItem = cid;
+        PlayingWord.Text = "Now playing: " + (Edit["text"]?[cid]?[index.ToString()] ?? Edit["clips"]![cid]!["words"]![index]!["t"])!.ToString();
+    }
+    private string RenderName => Renders.SelectedIndex >= 0 ? ArrayOf(info?["renders"])[Renders.SelectedIndex]!["name"]!.ToString()
+        : throw new CliException("Choose an export.");
+    private async void CheckClicked(object sender, RoutedEventArgs e) => await Execute(async () =>
+    {
+        var result = await cli.RunAsync(["check", PathOfProject, "--out", Path.Combine(PathOfProject, "out", RenderName)]);
+        Report($"Score: {result["score"]?["overall"]}\n" + string.Join("\n", ArrayOf(result["warnings"]).Select(w => w?.ToString())));
+    });
+    private async void RestoreClicked(object sender, RoutedEventArgs e) => await Execute(async () =>
+    {
+        if (!await Discard()) return;
+        await cli.RunAsync(["edit", "restore", PathOfProject, RenderName, "--revision", Revision]);
+        await LoadSelection(); Report("Restored saved cuts.");
+    });
+    private async void OpenExportsClicked(object sender, RoutedEventArgs e) => await Execute(async () =>
+    {
+        var folder = await global::Windows.Storage.StorageFolder.GetFolderFromPathAsync(Path.Combine(PathOfProject, "out"));
+        await global::Windows.System.Launcher.LaunchFolderAsync(folder);
+    });
+    private async void SuggestClicked(object sender, RoutedEventArgs e) => await Execute(async () =>
+    {
+        if (dirty) throw new CliException("Save cuts before requesting AI suggestions.");
+        var confirm = new ContentDialog { XamlRoot = Root.XamlRoot, Title = "AI suggestions", Content = "A configured cloud provider may receive the saved transcript.", PrimaryButtonText = "Continue", CloseButtonText = "Cancel" };
+        if (await confirm.ShowAsync() != ContentDialogResult.Primary) return;
+        var result = await cli.RunAsync(["ai", "suggest", PathOfProject, Features.SelectedItem!.ToString()!]);
+        Suggestions.Children.Clear();
+        if (result["result"] is JsonObject data)
+        {
+            foreach (var key in new[] { "proposals", "corrections" })
+                foreach (var item in ArrayOf(data[key]).OfType<JsonObject>())
+                {
+                    var description = selection == null ? null : SuggestionText.Describe(selection, item, key == "corrections");
+                    if (description == null)
+                    {
+                        Suggestions.Children.Add(new TextBlock { Text = "A suggestion could not be matched to the transcript. Reload before trying again.", TextWrapping = TextWrapping.Wrap });
+                        continue;
+                    }
+                    var card = new StackPanel { Spacing = 4 };
+                    card.Children.Add(new TextBlock { Text = description, TextWrapping = TextWrapping.Wrap });
+                    var button = new Button { Content = key == "corrections" ? "Accept correction" : "Accept cut", HorizontalAlignment = HorizontalAlignment.Left };
+                    Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, $"{button.Content}: {description}");
+                    button.Click += (_, _) => {
+                        if (Busy.IsActive || selection == null) return;
+                        string cid = item["clip"]!.ToString();
+                        if (Edit["clips"]?[cid] == null) return;
+                        var indices = ArrayOf(item["words"]);
+                        if (key == "corrections") {
+                            var text = (JsonObject)Edit["text"]!;
+                            if (text[cid] is not JsonObject words) { words = new JsonObject(); text[cid] = words; }
+                            var values = ArrayOf(item["text"]);
+                            for (int i = 0; i < Math.Min(indices.Count, values.Count); i++) words[indices[i]!.ToString()] = values[i]!.DeepClone();
+                        } else {
+                            var cut = (JsonObject)Edit["cut"]!;
+                            if (cut[cid] is not JsonArray words) { words = new JsonArray(); cut[cid] = words; }
+                            foreach (var index in indices) if (!words.Any(w => JsonNode.DeepEquals(w, index))) words.Add(index!.DeepClone());
+                        }
+                        Clips.SelectedItem = cid; Changed(); button.IsEnabled = false;
+                    };
+                    card.Children.Add(button);
+                    Suggestions.Children.Add(card);
+                }
+            if (data["names"] is JsonArray names && names.Count > 0)
+                Suggestions.Children.Add(new TextBlock { Text = "Suggested vocabulary: " + string.Join(", ", names.Select(n => n?.ToString())), TextWrapping = TextWrapping.Wrap });
+            if (data["text"] is JsonValue summary)
+                Suggestions.Children.Add(new TextBlock { Text = summary.ToString(), TextWrapping = TextWrapping.Wrap });
+            if (data["notes"] is JsonArray notes)
+                foreach (var note in notes)
+                    Suggestions.Children.Add(new InfoBar { IsOpen = true, IsClosable = false, Severity = InfoBarSeverity.Warning, Message = note?.ToString() ?? "" });
+        }
+        else if (result["result"] != null)
+            Suggestions.Children.Add(new TextBlock { Text = result["result"]!.ToString(), TextWrapping = TextWrapping.Wrap });
+        if (Suggestions.Children.Count == 0) Suggestions.Children.Add(new TextBlock { Text = "No suggestions.", TextWrapping = TextWrapping.Wrap });
+        Report("Suggestions ready.");
+    });
+    private async void SettingsClicked(object sender, RoutedEventArgs e) => await Execute(async () =>
+    {
+        if (dirty) throw new CliException("Save or undo transcript cuts before changing settings.");
+        var pane = new StackPanel { Spacing = 10 };
+        var key = new ComboBox { Header = "Setting", ItemsSource = new[] { "episodes", "language", "whisper_model", "ai_on", "ollama", "ai_after_prepare" }, SelectedIndex = 0 };
+        var value = new TextBox { Header = "Value (JSON or text; null resets)" };
+        var output = new TextBlock { TextWrapping = TextWrapping.Wrap };
+        var backend = new ComboBox { Header = "Model backend", ItemsSource = new[] { "whisper", "ollama" }, SelectedIndex = 0 };
+        var model = new TextBox { Header = "Model name" };
+        var provider = new ComboBox { Header = "AI provider", ItemsSource = new[] { "ollama", "anthropic", "openai", "opencode" }, SelectedIndex = 0 };
+        var providerModel = new TextBox { Header = "Provider model (optional)" };
+        bool running = false;
+        var buttons = new List<Button>();
+        void Add(string text, Func<Task<JsonObject>> action)
+        {
+            var button = new Button { Content = text };
+            buttons.Add(button); pane.Children.Add(button);
+            button.Click += async (_, _) =>
+            {
+                if (running) return;
+                running = true; foreach (var b in buttons) b.IsEnabled = false;
+                try { output.Text = "Working…"; output.Text = (await action()).ToString(); }
+                catch (Exception ex) { output.Text = ex.Message; }
+                finally { running = false; foreach (var b in buttons) b.IsEnabled = true; }
+            };
+        }
+        pane.Children.Add(key); pane.Children.Add(value);
+        Add("Read setting", async () => { var doc = await cli.RunAsync(["config", "get", key.SelectedItem!.ToString()!]); value.Text = doc["value"]?.ToJsonString() ?? "null"; return doc; });
+        Add("Save setting", () => cli.RunAsync(["config", "set", key.SelectedItem!.ToString()!, value.Text]));
+        Add("Installation diagnostics", () => cli.RunAsync(["doctor"]));
+        pane.Children.Add(backend); pane.Children.Add(model);
+        Add("List models", () => cli.RunAsync(["model", "list", "--backend", backend.SelectedItem!.ToString()!]));
+        Add("Install model", () => cli.RunAsync(["model", "install", model.Text, "--backend", backend.SelectedItem!.ToString()!]));
+        Add("Remove model", () => cli.RunAsync(["model", "remove", model.Text, "--backend", backend.SelectedItem!.ToString()!]));
+        pane.Children.Add(provider); pane.Children.Add(providerModel);
+        Add("Read provider", () => cli.RunAsync(["ai", "provider"]));
+        Add("Select provider", () => cli.RunAsync(new[] { "ai", "provider", provider.SelectedItem!.ToString()! }.Concat(string.IsNullOrWhiteSpace(providerModel.Text) ? Array.Empty<string>() : new[] { "--model", providerModel.Text })));
+        pane.Children.Add(new TextBlock { Text = "Cloud providers use API key environment variables. Selecting a cloud provider may send transcripts off-device.", TextWrapping = TextWrapping.Wrap });
+        pane.Children.Add(output);
+        var dialog = new ContentDialog { XamlRoot = Root.XamlRoot, Title = "Settings", Content = new ScrollViewer { Content = pane, MaxHeight = 520 }, CloseButtonText = "Done" };
+        dialog.Closing += (_, args) => { if (running) args.Cancel = true; };
+        await dialog.ShowAsync();
+        await RefreshAsync();
+    });
+}

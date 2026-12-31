@@ -1,0 +1,137 @@
+using System.Diagnostics;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace Podcastificator.Windows;
+
+public sealed class CliException(string message, string code = "protocol") : Exception(message)
+{
+    public string Code { get; } = code;
+}
+
+// The only transport boundary: no shell, UTF-8, one document or versioned NDJSON.
+public sealed class CliClient
+{
+    private readonly string executable;
+    public CliClient(string? executable = null)
+    {
+        this.executable = executable ?? Environment.GetEnvironmentVariable("PODCASTIFICATOR_CLI")
+            ?? Path.Combine(AppContext.BaseDirectory, "cli", "podcastificator-cli.exe");
+    }
+
+    public async Task<JsonObject> RunAsync(IEnumerable<string> args, JsonObject? input = null,
+        Action<string>? progress = null, CancellationToken cancellation = default)
+    {
+        bool events = progress != null;
+        cancellation.ThrowIfCancellationRequested();
+        string? marker = events ? Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".cancel") : null;
+        var start = new ProcessStartInfo(executable)
+        {
+            UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true,
+            RedirectStandardError = true, RedirectStandardInput = true,
+            StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
+            StandardInputEncoding = new UTF8Encoding(false)
+        };
+        foreach (var arg in args) start.ArgumentList.Add(arg);
+        start.ArgumentList.Add(events ? "--events" : "--json");
+        if (marker != null)
+        {
+            start.ArgumentList.Add("--cancel-file");
+            start.ArgumentList.Add(marker);
+        }
+        using var process = new Process { StartInfo = start };
+        try { process.Start(); }
+        catch (System.ComponentModel.Win32Exception ex) { throw new CliException($"Podcastificator CLI could not be started (Windows error {ex.NativeErrorCode}). Check installation.", "missing_runtime"); }
+        try
+        {
+            // Drain stderr without exposing raw diagnostics (which can contain credentials).
+            var drain = process.StandardError.BaseStream.CopyToAsync(Stream.Null);
+            using var registration = marker == null ? default : cancellation.Register(() =>
+            {
+                try { File.WriteAllText(marker, ""); }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            });
+            if (input != null) await process.StandardInput.WriteAsync(input.ToJsonString()).ConfigureAwait(false);
+            process.StandardInput.Close();
+            JsonObject? result = null;
+            CliException? protocolError = null;
+            bool started = false, terminal = false;
+            string? line;
+            while ((line = await process.StandardOutput.ReadLineAsync().ConfigureAwait(false)) != null)
+            {
+                try
+                {
+                    var doc = JsonNode.Parse(line) as JsonObject ?? throw new CliException("Expected a JSON object.");
+                    if (doc["version"]?.GetValue<int>() != 1) throw new CliException("Incompatible CLI protocol.");
+                    if (terminal) throw new CliException("Unexpected record after terminal response.");
+                    if (!events) { result = doc; terminal = true; continue; }
+                    var kind = doc["event"]?.GetValue<string>();
+                    switch (kind)
+                    {
+                        case "started" when !started: started = true; break;
+                        case "progress" when started: progress!(doc["message"]?.ToString() ?? "Working…"); break;
+                        case "completed" when started: result = doc["result"] as JsonObject; terminal = true; break;
+                        case "failed": result = doc; terminal = true; break;
+                        case "cancelled" when started: terminal = true; break;
+                        default: throw new CliException("Invalid CLI job event.");
+                    }
+                }
+                catch (Exception ex) when (ex is JsonException or InvalidOperationException or CliException)
+                { protocolError ??= new CliException("Malformed or incompatible CLI response."); }
+            }
+            await process.WaitForExitAsync().ConfigureAwait(false);
+            await drain.ConfigureAwait(false);
+            if (protocolError != null) throw protocolError;
+            if (process.ExitCode == 130 && terminal) throw new OperationCanceledException("Job cancelled.");
+            if (!terminal || result == null) throw new CliException("CLI exited without a complete response.");
+            if (result["error"] is JsonObject error)
+                throw new CliException(error["message"]?.ToString() ?? "Operation failed.", error["code"]?.ToString() ?? "failed");
+            // doctor reports a valid diagnostic document with exit 1 when checks fail.
+            if (process.ExitCode != 0 && !(args.FirstOrDefault() == "doctor" && result["ok"]?.GetValue<bool>() == false))
+                throw new CliException($"CLI exited with code {process.ExitCode}.");
+            return result;
+        }
+        finally
+        {
+            if (marker != null) File.Delete(marker);
+        }
+    }
+}
+
+
+// Translate protocol proposals into reviewable transcript context without changing the selection.
+public static class SuggestionText
+{
+    public static string? Describe(JsonObject selection, JsonObject item, bool correction)
+    {
+        var cid = item["clip"]?.ToString();
+        if (cid == null || selection["clips"]?[cid] is not JsonObject clip ||
+            clip["words"] is not JsonArray words || item["words"] is not JsonArray indices || indices.Count == 0)
+            return null;
+
+        var said = new List<string>();
+        foreach (var index in indices)
+        {
+            if (index is not JsonValue value || !value.TryGetValue<int>(out int i) || i < 0 || i >= words.Count)
+                return null;
+            var word = selection["text"]?[cid]?[i.ToString()] ?? words[i]?["t"];
+            if (word == null) return null;
+            said.Add(word.ToString().Trim());
+        }
+        string spoken = string.Join(" ", said);
+        string speaker = clip["speaker"]?.ToString() ?? cid;
+        string prefix = $"{cid} · {speaker}";
+        if (correction)
+        {
+            if (item["text"] is not JsonArray replacements || replacements.Count != indices.Count ||
+                replacements.Any(x => x is not JsonValue v || !v.TryGetValue<string>(out _)))
+                return null;
+            string replacement = string.Join(" ", replacements.Select(x => x!.ToString().Trim()));
+            return $"{prefix}: “{spoken}” → “{replacement}”";
+        }
+        string reason = item["why"]?.ToString() ?? "";
+        return $"{prefix}: “{spoken}”" + (string.IsNullOrWhiteSpace(reason) ? "" : $" — {reason}");
+    }
+}
