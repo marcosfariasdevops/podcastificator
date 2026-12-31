@@ -423,6 +423,7 @@
   "err.cannot_read": "cannot read {name}: {detail}",
   "err.cannot_remove_model": "could not remove the model: {detail}",
   "err.conflict_edit": "edit.md changed on disk since the page loaded it; reload the page",
+  "err.transcript_changed": "the transcript changed since the snapshot was loaded; reload and retry",
   "err.cut_list_stale": "{name} no longer fits this episode's clips: {detail}",
   "err.detail": "{detail}",
   "err.install_ollama_desktop": "Install Ollama for your operating system and choose the system instance in Settings.",

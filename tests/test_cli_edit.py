@@ -372,3 +372,40 @@ def test_native_split_rejects_same_revision_stale_words(tmp_path, prepared_guest
         assert error["error"]["code"] == "err.split_source_changed"
     assert (ep / "edit.md").read_bytes() == before
     assert sorted((ep / "raw").iterdir()) == raw
+
+
+def test_edit_apply_rejects_same_revision_stale_words(tmp_path, prepared_guest, monkeypatch):
+    monkeypatch.setattr("podcastificator.episode.make_transcriber", lambda *_: FakeTranscriber())
+    ep = prepared_guest(tmp_path)
+    state = invoke("edit", "show", ep)
+    before = (ep / "edit.md").read_bytes()
+    state["clips"]["002"]["words"][0]["t"] = "Previous transcription"
+    state["text"]["002"] = {"0": "Corrected"}
+    error = invoke("edit", "apply", ep, "-", data=state, exit_code=1)
+    assert error["error"]["code"] == "err.transcript_changed"
+    assert (ep / "edit.md").read_bytes() == before
+
+
+def test_native_split_rejects_changed_surviving_transcript_after_publish(tmp_path, prepared_guest, monkeypatch):
+    from dataclasses import replace
+    from podcastificator.prepared import PreparedClips
+
+    monkeypatch.setattr("podcastificator.episode.make_transcriber", lambda *_: FakeTranscriber())
+    ep = prepared_guest(tmp_path)
+    state = invoke("edit", "show", ep)
+    before = (ep / "edit.md").read_bytes()
+    raw = {p.name: p.read_bytes() for p in (ep / "raw").iterdir() if p.is_file()}
+    original_get = PreparedClips.get
+
+    def changed_words(self, clip, **kwargs):
+        result = original_get(self, clip, **kwargs)
+        if clip.id == "001" and not kwargs["build"] and (ep / "raw" / "002.1_Guest.wav").exists():
+            return replace(result, words=[transcribe.Word(0.1, 0.4, "different", 0)])
+        return result
+
+    monkeypatch.setattr(PreparedClips, "get", changed_words)
+    error = invoke("clip", "split", ep, "002", "--at", "5", "--no-fill",
+                   "--revision", state["revision"], "--selection", "-", data=state, exit_code=1)
+    assert error["error"]["code"] == "err.split_source_changed"
+    assert (ep / "edit.md").read_bytes() == before
+    assert {p.name: p.read_bytes() for p in (ep / "raw").iterdir() if p.is_file()} == raw

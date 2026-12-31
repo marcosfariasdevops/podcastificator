@@ -423,6 +423,7 @@
   "err.cannot_read": "não foi possível ler {name}: {detail}",
   "err.cannot_remove_model": "não foi possível remover o modelo: {detail}",
   "err.conflict_edit": "edit.md mudou no disco desde que a página o carregou; recarregue a página",
+  "err.transcript_changed": "a transcrição mudou desde que o estado foi carregado; recarregue e tente novamente",
   "err.cut_list_stale": "{name} não corresponde mais aos clipes deste episódio: {detail}",
   "err.detail": "{detail}",
   "err.install_ollama_desktop": "Instale o Ollama para seu sistema operacional e selecione a instância do sistema nas configurações.",

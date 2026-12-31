@@ -124,8 +124,8 @@ def _read(ed, source, *, require_clips=False):
     body = json.loads(sys.stdin.read() if str(source) == "-" else source.read_text(encoding="utf-8"))
     if not isinstance(body, dict) or body.get("version") != 1 or not isinstance(body.get("revision"), str):
         raise ValueError("Expected a version 1 edit snapshot.")
-    if require_clips and body.get("clips") != ed._clip_data():
-        raise i18n.Invalid("err.split_source_changed")
+    if (require_clips or "clips" in body) and body.get("clips") != ed._clip_data():
+        raise i18n.Invalid("err.split_source_changed" if require_clips else "err.transcript_changed")
     if not isinstance(body["order"], list) or sorted(body["order"]) != sorted(ed.sources):
         raise ValueError("Invalid clip order.")
     if not isinstance(body["dropped"], list) or set(body["dropped"]) - ed.sources.keys():
