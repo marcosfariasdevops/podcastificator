@@ -8,6 +8,8 @@ formats, commands and files.
 
 ### Added
 
+- Bilingual project website under `site/`, with release and documentation links and GitHub Pages deployment from `dev` once enabled.
+
 - Native split operations pre-prepare the proposed pieces and recheck the edit revision before publishing new raw files, leaving the original untouched when piece transcription fails.
 
 - Native KDE and WinUI split dialogs can suggest topic boundaries with explicit AI consent, show topic labels and revalidate the exact cut times before applying them.
