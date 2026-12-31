@@ -110,6 +110,56 @@ def test_native_split_saves_pending_edits_before_failed_prepare(tmp_path, prepar
     assert any((ep / "raw" / "original").iterdir())
 
 
+def test_native_split_stage_failure_keeps_raw_ids(tmp_path, prepared_guest, monkeypatch):
+    from podcastificator.prepared import PreparedClips
+
+    monkeypatch.setattr("podcastificator.episode.make_transcriber", lambda *_: FakeTranscriber())
+    ep = prepared_guest(tmp_path)
+    state = invoke("edit", "show", ep)
+    before = (ep / "edit.md").read_bytes()
+    raw = {p.name: p.read_bytes() for p in (ep / "raw").iterdir() if p.is_file()}
+    original_get = PreparedClips.get
+
+    def fail(self, clip, **kwargs):
+        if clip.id == "002.2":
+            assert clip.src.parent.name.startswith(".split-")
+            raise RuntimeError("simulated piece transcription failure")
+        return original_get(self, clip, **kwargs)
+
+    monkeypatch.setattr(PreparedClips, "get", fail)
+    error = invoke("clip", "split", ep, "002", "--at", "5", "--no-fill",
+                   "--revision", state["revision"], "--selection", "-", data=state, exit_code=1)
+    assert error["error"]["code"] == "err.split_stage_failed"
+    assert (ep / "edit.md").read_bytes() == before
+    assert {p.name: p.read_bytes() for p in (ep / "raw").iterdir() if p.is_file()} == raw
+    assert not (ep / "raw" / "original").exists()
+    assert not list((ep / "raw").glob(".split-*"))
+
+
+def test_native_split_rechecks_revision_after_stage(tmp_path, prepared_guest, monkeypatch):
+    from podcastificator.prepared import PreparedClips
+
+    monkeypatch.setattr("podcastificator.episode.make_transcriber", lambda *_: FakeTranscriber())
+    ep = prepared_guest(tmp_path)
+    state = invoke("edit", "show", ep)
+    before = (ep / "edit.md").read_bytes()
+    raw = sorted((ep / "raw").iterdir())
+    original_get = PreparedClips.get
+
+    def concurrent_edit(self, clip, **kwargs):
+        result = original_get(self, clip, **kwargs)
+        if clip.id == "002.2":
+            (ep / "edit.md").write_bytes(before + b"\n")
+        return result
+
+    monkeypatch.setattr(PreparedClips, "get", concurrent_edit)
+    error = invoke("clip", "split", ep, "002", "--at", "5", "--no-fill",
+                   "--revision", state["revision"], "--selection", "-", data=state, exit_code=1)
+    assert error["error"]["code"] == "err.conflict_edit"
+    assert (ep / "edit.md").read_bytes() == before + b"\n"
+    assert sorted((ep / "raw").iterdir()) == raw
+
+
 def test_legacy_edit_dispatch(tmp_path, prepared_guest, monkeypatch):
     from podcastificator import webui
     monkeypatch.setattr("podcastificator.episode.make_transcriber", lambda *_: FakeTranscriber())

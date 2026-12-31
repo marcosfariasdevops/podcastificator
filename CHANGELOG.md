@@ -8,6 +8,8 @@ formats, commands and files.
 
 ### Added
 
+- Native split operations pre-prepare the proposed pieces and recheck the edit revision before publishing new raw files, leaving the original untouched when piece transcription fails.
+
 - Native KDE and WinUI split dialogs can suggest topic boundaries with explicit AI consent, show topic labels and revalidate the exact cut times before applying them.
 
 - The CLI can suggest topic-based clip split boundaries and preview pieces without modifying recordings or transcript edits.

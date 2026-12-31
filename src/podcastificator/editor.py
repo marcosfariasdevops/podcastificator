@@ -291,7 +291,14 @@ class Editor:
                     pending = self.preview(selection)["text"]
                     self._write(old, pending)
                     old = pending
-            updated, warnings, sources = clipops.apply_split(self.episode, sp, sel, transcriber=self.transcriber, log=log)
+            if selection is None:
+                updated, warnings, sources = clipops.apply_split(self.episode, sp, sel, transcriber=self.transcriber, log=log)
+            else:
+                with clipops.stage_prepared_split(self.episode, sp, transcriber=self.transcriber, log=log) as staged:
+                    # Preparation can take minutes; do not publish stale decisions.
+                    self._current(_version(old))
+                    updated, warnings, sources = clipops.apply_split(self.episode, sp, sel, transcriber=self.transcriber,
+                                                                     log=log, staged=staged)
             self._reload(sources)
             text = self.preview(updated)["text"]
             return {"version": self._write(old, text), "pieces": [p.clip_id for p in sp.pieces],
