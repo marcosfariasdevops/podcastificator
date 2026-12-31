@@ -8,6 +8,8 @@ formats, commands and files.
 
 ### Added
 
+- Native KDE and WinUI split dialogs can suggest topic boundaries with explicit AI consent, show topic labels and revalidate the exact cut times before applying them.
+
 - The CLI can suggest topic-based clip split boundaries and preview pieces without modifying recordings or transcript edits.
 
 - Native KDE and WinUI clip split previews (pause-based or manual), with confirmation, revision checks and preservation of pending edits to other clips. Splitting a manually edited target is blocked rather than silently losing its edits.
