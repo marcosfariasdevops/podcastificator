@@ -319,7 +319,7 @@ public sealed partial class MainWindow : Window
         }
         if (Suggestions.Children.Count == 0) Suggestions.Children.Add(new TextBlock { Text = result["result"]?.ToString() ?? "No suggestions.", TextWrapping = TextWrapping.Wrap });
         Report("Suggestions ready.");
-    }
+    });
     private async void SettingsClicked(object sender, RoutedEventArgs e) => await Execute(async () =>
     {
         if (dirty) throw new CliException("Save or undo transcript cuts before changing settings.");
