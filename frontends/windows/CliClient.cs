@@ -135,3 +135,34 @@ public static class SuggestionText
         return $"{prefix}: “{spoken}”" + (string.IsNullOrWhiteSpace(reason) ? "" : $" — {reason}");
     }
 }
+
+
+// Validate AI suggestions before putting them into the regular guarded split preview.
+public sealed record TopicSplit(string[] Cuts, string[] Labels)
+{
+    public static TopicSplit Read(JsonObject response, string revision, string clip, int count)
+    {
+        if (response["revision"]?.ToString() != revision || response["result"] is not JsonObject result ||
+            result["clip"]?.ToString() != clip || result["cuts"] is not JsonArray cuts ||
+            result["labels"] is not JsonArray labels || cuts.Count != count - 1 || labels.Count != count)
+            throw new CliException("Invalid or stale topic split preview.");
+        var boundaries = new List<string>();
+        double previous = 0;
+        foreach (var cut in cuts)
+        {
+            if (cut is not JsonValue value || !value.TryGetValue<double>(out double seconds) ||
+                !double.IsFinite(seconds) || seconds <= previous)
+                throw new CliException("Invalid topic split time.");
+            boundaries.Add(seconds.ToString("R", System.Globalization.CultureInfo.InvariantCulture));
+            previous = seconds;
+        }
+        var titles = new List<string>();
+        foreach (var label in labels)
+        {
+            if (label is not JsonValue value || !value.TryGetValue<string>(out var title) || title == null)
+                throw new CliException("Invalid topic label.");
+            titles.Add(title);
+        }
+        return new TopicSplit(boundaries.ToArray(), titles.ToArray());
+    }
+}

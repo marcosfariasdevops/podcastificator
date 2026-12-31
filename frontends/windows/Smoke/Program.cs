@@ -31,6 +31,14 @@ var correction = (JsonObject)JsonNode.Parse("""{"clip":"001","words":[1],"heard"
 Check(SuggestionText.Describe(transcript, correction, true) == "001 · Host: “episode” → “podcast”", "AI correction must show old and new text");
 proposal["words"] = new JsonArray(JsonValue.Create(2));
 Check(SuggestionText.Describe(transcript, proposal, false) == null, "Invalid proposal index accepted");
+var topic = (JsonObject)JsonNode.Parse("""{"revision":"rev","result":{"clip":"001","cuts":[5.25],"labels":["Opening","Discussion"]}}""")!;
+var topicPreview = TopicSplit.Read(topic, "rev", "001", 2);
+Check(topicPreview.Cuts.SequenceEqual(new[] { "5.25" }) && topicPreview.Labels[1] == "Discussion", "Topic boundaries or labels lost");
+try { TopicSplit.Read(topic, "stale", "001", 2); throw new Exception("Expected stale topic rejection"); }
+catch (CliException e) when (e.Code == "protocol") { }
+topic["result"]!["cuts"] = new JsonArray(JsonValue.Create(0));
+try { TopicSplit.Read(topic, "rev", "001", 2); throw new Exception("Expected invalid cut rejection"); }
+catch (CliException e) when (e.Code == "protocol") { }
 var doctor = await cli.RunAsync(["doctor"]);
 Check(doctor["ok"]!.GetValue<bool>(), "Missing runtime");
 var empty = await cli.RunAsync(["project", "list"]);

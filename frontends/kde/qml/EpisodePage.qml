@@ -22,6 +22,7 @@ Kirigami.ScrollablePage {
     property var score: null
     property var suggestions: null
     property var splitPlan: null
+    property var splitLabels: []
     property string splitClip: ""
     property string splitRevision: ""
     readonly property var clip: selection && activeClip ? selection.clips[activeClip] : null
@@ -102,6 +103,11 @@ Kirigami.ScrollablePage {
     }
 
     function previewSplit() {
+        splitLabels = []
+        if (splitMode.currentIndex === 2) {
+            topicConsent.open()
+            return
+        }
         const args = ["clip", "split", project.path, splitClip, "--no-fill",
                       "--revision", splitRevision, "--dry-run"]
         if (splitMode.currentIndex === 0)
@@ -117,6 +123,34 @@ Kirigami.ScrollablePage {
                 args.push("--at", time)
         }
         args.push("--selection", "-")
+        run("split-preview", args, selection)
+    }
+
+    function suggestTopics() {
+        run("split-topics", ["ai", "topics", project.path, splitClip,
+            "--revision", splitRevision, "--pieces", String(splitCount.value),
+            "--selection", "-"], selection)
+    }
+
+    function reviewTopics(data) {
+        const proposal = data.result
+        if (!selection || data.revision !== splitRevision || selection.revision !== splitRevision ||
+                !proposal || proposal.clip !== splitClip || !Array.isArray(proposal.cuts) ||
+                !Array.isArray(proposal.labels) || proposal.cuts.length !== splitCount.value - 1 ||
+                proposal.labels.length !== splitCount.value ||
+                proposal.labels.some(label => typeof label !== "string") ||
+                proposal.cuts.some((cut, i) => typeof cut !== "number" || !Number.isFinite(cut) ||
+                    cut <= (i === 0 ? 0 : proposal.cuts[i - 1]))) {
+            feedback = qsTr("Invalid or stale topic split preview.")
+            failed = true
+            return
+        }
+        splitLabels = proposal.labels.slice()
+        const args = ["clip", "split", project.path, splitClip, "--no-fill",
+                      "--revision", splitRevision, "--dry-run", "--selection", "-"]
+        for (const cut of proposal.cuts)
+            args.push("--at", String(cut))
+        // Run the regular guarded preview before offering destructive confirmation.
         run("split-preview", args, selection)
     }
 
@@ -179,7 +213,15 @@ Kirigami.ScrollablePage {
                 page.dirty = false
                 page.feedback = qsTr("Transcript saved.")
                 break
+            case "split-topics":
+                page.reviewTopics(result)
+                break
             case "split-preview":
+                if (page.splitLabels.length && page.splitLabels.length !== result.pieces.length) {
+                    page.feedback = qsTr("Topic labels do not match the split preview.")
+                    page.failed = true
+                    break
+                }
                 page.splitPlan = result
                 confirmSplit.open()
                 break
@@ -278,7 +320,7 @@ Kirigami.ScrollablePage {
             Controls.ComboBox {
                 id: splitMode
                 Accessible.name: qsTr("Split method")
-                model: [qsTr("By pauses"), qsTr("Manual times")]
+                model: [qsTr("By pauses"), qsTr("Manual times"), qsTr("By topic (AI)")]
             }
             Controls.SpinBox {
                 id: splitCount
@@ -286,7 +328,7 @@ Kirigami.ScrollablePage {
                 from: 2
                 to: 100
                 value: 2
-                visible: splitMode.currentIndex === 0
+                visible: splitMode.currentIndex !== 1
             }
             Controls.TextField {
                 id: splitTimes
@@ -299,6 +341,20 @@ Kirigami.ScrollablePage {
                 wrapMode: Text.Wrap
                 Layout.preferredWidth: Kirigami.Units.gridUnit * 16
             }
+        }
+    }
+    Controls.Dialog {
+        id: topicConsent
+        parent: Controls.Overlay.overlay
+        anchors.centerIn: parent
+        modal: true
+        title: qsTr("Suggest split topics with AI?")
+        standardButtons: Controls.Dialog.Ok | Controls.Dialog.Cancel
+        onAccepted: page.suggestTopics()
+        Controls.Label {
+            width: Kirigami.Units.gridUnit * 18
+            wrapMode: Text.Wrap
+            text: qsTr("The selected clip transcript, including corrections, may be sent to the configured cloud AI provider. Suggestions do not change audio or save edits. Continue?")
         }
     }
     Controls.Dialog {
@@ -321,8 +377,9 @@ Kirigami.ScrollablePage {
                 Layout.preferredHeight: Math.min(contentHeight, Kirigami.Units.gridUnit * 12)
                 Controls.Label {
                     textFormat: Text.PlainText
-                    text: page.splitPlan ? page.splitPlan.pieces.map(p =>
-                        qsTr("%1: %2–%3 s").arg(p.id).arg(p.start.toFixed(2)).arg(p.end.toFixed(2))).join("\n") : ""
+                    text: page.splitPlan ? page.splitPlan.pieces.map((p, i) =>
+                        qsTr("%1: %2–%3 s").arg(p.id).arg(p.start.toFixed(2)).arg(p.end.toFixed(2)) +
+                        (page.splitLabels[i] ? " — " + page.splitLabels[i] : "")).join("\n") : ""
                 }
             }
         }
@@ -414,6 +471,7 @@ Kirigami.ScrollablePage {
                             page.splitClip = page.activeClip
                             page.splitRevision = page.selection.revision
                             page.splitPlan = null
+                            page.splitLabels = []
                             splitDialog.open()
                         }
                     }

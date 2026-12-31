@@ -188,11 +188,11 @@ public sealed partial class MainWindow : Window
         var revision = Revision;
         var path = PathOfProject;
         StopPreview();
-        var mode = new ComboBox { Header = "Split method", ItemsSource = new[] { "By pauses", "Manual times" }, SelectedIndex = 0 };
+        var mode = new ComboBox { Header = "Split method", ItemsSource = new[] { "By pauses", "Manual times", "By topic (AI)" }, SelectedIndex = 0 };
         var count = new NumberBox { Header = "Number of pieces", Minimum = 2, Maximum = 100, Value = 2, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline };
         var times = new TextBox { Header = "Split times (seconds or m:ss, separated by spaces)", PlaceholderText = "1:23  105.5", Visibility = Visibility.Collapsed };
         mode.SelectionChanged += (_, _) => {
-            count.Visibility = mode.SelectedIndex == 0 ? Visibility.Visible : Visibility.Collapsed;
+            count.Visibility = mode.SelectedIndex != 1 ? Visibility.Visible : Visibility.Collapsed;
             times.Visibility = mode.SelectedIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
         };
         var pane = new StackPanel { Spacing = 8 };
@@ -202,11 +202,27 @@ public sealed partial class MainWindow : Window
         if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
         var args = new List<string> { "clip", "split", path, cid, "--no-fill", "--revision", revision };
         var previewArgs = new List<string>(args) { "--dry-run", "--selection", "-" };
-        if (mode.SelectedIndex == 0)
+        string[] labels = [];
+        if (mode.SelectedIndex != 1)
         {
             if (double.IsNaN(count.Value) || count.Value != Math.Truncate(count.Value) || count.Value < 2 || count.Value > 100)
                 throw new CliException("Enter a whole number of pieces from 2 to 100.");
-            previewArgs.AddRange(["--pieces", ((int)count.Value).ToString(System.Globalization.CultureInfo.InvariantCulture)]);
+            var number = ((int)count.Value).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            if (mode.SelectedIndex == 2)
+            {
+                var consent = new ContentDialog { XamlRoot = Root.XamlRoot, Title = "Suggest split topics with AI?",
+                    Content = new TextBlock { Text = "The selected clip transcript, including corrections, may be sent to the configured cloud AI provider. Suggestions do not change audio or save edits. Continue?", TextWrapping = TextWrapping.Wrap },
+                    PrimaryButtonText = "Continue", CloseButtonText = "Cancel" };
+                if (await consent.ShowAsync() != ContentDialogResult.Primary) return;
+                Report("Suggesting topic boundaries…");
+                var topicResponse = await cli.RunAsync(["ai", "topics", path, cid, "--revision", revision,
+                    "--pieces", number, "--selection", "-"], Edit);
+                var topics = TopicSplit.Read(topicResponse, revision, cid, (int)count.Value);
+                labels = topics.Labels;
+                foreach (var cut in topics.Cuts)
+                    previewArgs.AddRange(["--at", cut]);
+            }
+            else previewArgs.AddRange(["--pieces", number]);
         }
         else
         {
@@ -216,8 +232,11 @@ public sealed partial class MainWindow : Window
         }
         var preview = await cli.RunAsync(previewArgs, Edit);
         var pieces = ArrayOf(preview["pieces"]);
-        if (pieces.Count < 2) throw new CliException("Invalid split preview.");
-        var description = string.Join("\n", pieces.Select(p => $"{p!["id"]}: {p["start"]!.GetValue<double>():0.00}–{p["end"]!.GetValue<double>():0.00} s"));
+        if (pieces.Count < 2 || (labels.Length != 0 && labels.Length != pieces.Count))
+            throw new CliException("Invalid split preview.");
+        var description = string.Join("\n", pieces.Select((p, i) =>
+            $"{p!["id"]}: {p["start"]!.GetValue<double>():0.00}–{p["end"]!.GetValue<double>():0.00} s"
+            + (labels.Length > i && !string.IsNullOrWhiteSpace(labels[i]) ? " — " + labels[i] : "")));
         var warning = "The original audio is kept. Pieces are prepared again. Any pending edits to other clips are saved before splitting; clips with manual transcript edits cannot be split yet.";
         var confirm = new ContentDialog { XamlRoot = Root.XamlRoot, Title = "Review split",
             Content = new ScrollViewer { MaxHeight = 380, Content = new TextBlock { Text = warning + "\n\n" + description, TextWrapping = TextWrapping.Wrap } },
