@@ -294,11 +294,14 @@ class Editor:
             if selection is None:
                 updated, warnings, sources = clipops.apply_split(self.episode, sp, sel, transcriber=self.transcriber, log=log)
             else:
-                with clipops.stage_prepared_split(self.episode, sp, transcriber=self.transcriber, log=log) as staged:
-                    # Preparation can take minutes; do not publish stale decisions.
-                    self._current(_version(old))
+                with clipops.stage_prepared_split(self.episode, sp, transcriber=self.transcriber, log=log) as (staged, verify_source):
+                    def before_publish():
+                        # Preparation and clip discovery can take minutes; recheck at publication.
+                        verify_source()
+                        self._current(_version(old))
+
                     updated, warnings, sources = clipops.apply_split(self.episode, sp, sel, transcriber=self.transcriber,
-                                                                     log=log, staged=staged)
+                                                                     log=log, staged=staged, before_publish=before_publish)
             self._reload(sources)
             text = self.preview(updated)["text"]
             return {"version": self._write(old, text), "pieces": [p.clip_id for p in sp.pieces],

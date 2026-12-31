@@ -72,12 +72,15 @@ def stage_prepared_split(ep: Episode, sp: split.Split, *, transcriber=None, log=
             raise
         except Exception as e:
             raise i18n.Failed("err.split_stage_failed", detail=i18n.message(e)) from e
-        if file_sha(sp.source.src) != original:
-            raise i18n.Invalid("err.split_source_changed")
-        yield paths
+        def verify_source():
+            if not sp.source.src.is_file() or file_sha(sp.source.src) != original:
+                raise i18n.Invalid("err.split_source_changed")
+
+        verify_source()
+        yield paths, verify_source
 
 
-def apply_split(ep: Episode, sp: split.Split, sel: Selection, *, transcriber=None, log=print, staged=None):
+def apply_split(ep: Episode, sp: split.Split, sel: Selection, *, transcriber=None, log=print, staged=None, before_publish=None):
     """Prepare pieces and return the updated selection, warnings and refreshed audio sources.
 
     The caller owns the edit version check, lock and persistence of the new selection.
@@ -90,6 +93,8 @@ def apply_split(ep: Episode, sp: split.Split, sel: Selection, *, transcriber=Non
     ids = [p.clip_id for p in sp.pieces]
     order = place(order, clip_id, ids, sp.fills_gaps)
     said = {cid: v for cid, v in sel.text.items() if cid != clip_id}
+    if before_publish is not None:
+        before_publish()
     ep.split(sp, staged=staged)
     try:
         warnings = ep.prepare(log=log, transcriber=transcriber, text=said, retakes=False)

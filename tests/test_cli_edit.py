@@ -160,6 +160,68 @@ def test_native_split_rechecks_revision_after_stage(tmp_path, prepared_guest, mo
     assert sorted((ep / "raw").iterdir()) == raw
 
 
+
+
+def test_native_split_rechecks_revision_at_publication(tmp_path, prepared_guest, monkeypatch):
+    from podcastificator import clipops
+
+    monkeypatch.setattr("podcastificator.episode.make_transcriber", lambda *_: FakeTranscriber())
+    ep = prepared_guest(tmp_path)
+    state = invoke("edit", "show", ep)
+    before = (ep / "edit.md").read_bytes()
+    raw = sorted((ep / "raw").iterdir())
+    checked_order = clipops.checked_order
+
+    def concurrent_edit(*args):
+        order = checked_order(*args)
+        if list((ep / "raw").glob(".split-*")):
+            (ep / "edit.md").write_bytes(before + b"\n")
+        return order
+
+    monkeypatch.setattr(clipops, "checked_order", concurrent_edit)
+    error = invoke("clip", "split", ep, "002", "--at", "5", "--no-fill",
+                   "--revision", state["revision"], "--selection", "-", data=state, exit_code=1)
+    assert error["error"]["code"] == "err.conflict_edit"
+    assert (ep / "edit.md").read_bytes() == before + b"\n"
+    assert sorted((ep / "raw").iterdir()) == raw
+
+
+def test_native_split_detects_source_change_during_stage(tmp_path, prepared_guest, monkeypatch):
+    from podcastificator.prepared import PreparedClips
+
+    monkeypatch.setattr("podcastificator.episode.make_transcriber", lambda *_: FakeTranscriber())
+    ep = prepared_guest(tmp_path)
+    state = invoke("edit", "show", ep)
+    source = ep / "raw" / "002_Guest.wav"
+    raw = sorted((ep / "raw").iterdir())
+    original_get = PreparedClips.get
+
+    def change_source(self, clip, **kwargs):
+        result = original_get(self, clip, **kwargs)
+        if clip.id == "002.2":
+            with source.open("ab") as f:
+                f.write(b"changed")
+        return result
+
+    monkeypatch.setattr(PreparedClips, "get", change_source)
+    error = invoke("clip", "split", ep, "002", "--at", "5", "--no-fill",
+                   "--revision", state["revision"], "--selection", "-", data=state, exit_code=1)
+    assert error["error"]["code"] == "err.split_source_changed"
+    assert sorted((ep / "raw").iterdir()) == raw
+    assert source.read_bytes().endswith(b"changed")
+
+
+def test_native_split_reuses_staged_transcripts(tmp_path, prepared_guest, monkeypatch):
+    fake = FakeTranscriber()
+    monkeypatch.setattr("podcastificator.episode.make_transcriber", lambda *_: fake)
+    ep = prepared_guest(tmp_path)
+    state = invoke("edit", "show", ep)
+    result = invoke("clip", "split", ep, "002", "--at", "5", "--no-fill",
+                    "--revision", state["revision"], "--selection", "-", data=state)
+    assert result["pieces"] == ["002.1", "002.2"]
+    assert sorted(name for name, _ in fake.calls) == ["002.1_Guest.wav", "002.2_Guest.wav"]
+
+
 def test_legacy_edit_dispatch(tmp_path, prepared_guest, monkeypatch):
     from podcastificator import webui
     monkeypatch.setattr("podcastificator.episode.make_transcriber", lambda *_: FakeTranscriber())
