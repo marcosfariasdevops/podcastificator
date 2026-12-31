@@ -18,7 +18,7 @@ CI is the gate, so run only the tests you changed; the whole suite takes a while
 
 `kde.yml` builds and tests the Kirigami frontend in Fedora. It validates the installed desktop entry and runs the window against CLI fixtures with the default Qt style, the KDE style and Union, including the fallback for a missing Union plugin. A second job installs the KDE Flatpak and exercises import, transcript preparation, preview, render and the episode page inside its sandbox.
 
-`windows.yml` builds the bundled CLI and native WinUI app on Windows x64. It exercises the machine protocol, a real Whisper/FFmpeg episode, and MSIX install/upgrade with runner-only signing. The unsigned candidate is retained as a CI artifact. Interactive UI checks need a Windows desktop.
+`windows.yml` builds the bundled CLI and native WinUI app on Windows x64. It exercises the machine protocol, a real Whisper/FFmpeg episode, and MSIX install/upgrade with runner-only signing. The unsigned candidate is retained as a CI artifact. The installed window is activated and its project library checked via UI Automation. Full interactive UI testing needs a Windows desktop.
 
 ## Review tiers and auto-merge
 

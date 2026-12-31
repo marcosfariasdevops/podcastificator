@@ -18,7 +18,7 @@
    <TextBlock Text="Episodes" Style="{StaticResource SubtitleTextBlockStyle}"/>
    <ListView Grid.Row="1" x:Name="Projects" SelectionChanged="ProjectChanged">
     <ListView.ItemTemplate><DataTemplate><StackPanel Spacing="4" Padding="0,6">
-     <TextBlock Text="{Binding Title}" TextWrapping="Wrap" Style="{StaticResource BodyStrongTextBlockStyle}"/>
+     <TextBlock Text="{Binding Title}" AutomationProperties.Name="{Binding Title}" TextWrapping="Wrap" Style="{StaticResource BodyStrongTextBlockStyle}"/>
      <TextBlock Text="{Binding Detail}" TextWrapping="Wrap" Style="{StaticResource CaptionTextBlockStyle}"/>
     </StackPanel></DataTemplate></ListView.ItemTemplate>
    </ListView>

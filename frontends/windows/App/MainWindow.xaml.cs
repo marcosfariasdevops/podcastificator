@@ -28,6 +28,9 @@ public sealed partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        var media = new global::Windows.Media.Playback.MediaPlayer();
+        Player.SetMediaPlayer(media);
+        media.MediaFailed += (_, _) => DispatcherQueue.TryEnqueue(() => Report("Preview playback failed.", true));
         timer.Tick += (_, _) => FollowPlayback();
         timer.Start();
         AppWindow.Closing += (_, args) =>
@@ -38,7 +41,7 @@ public sealed partial class MainWindow : Window
                 Report(Busy.IsActive ? "Wait for the operation or cancel the job before closing." : "Save or undo unsaved cuts before closing.", true);
             }
         };
-        Closed += (_, _) => { timer.Stop(); job?.Cancel(); StopPreview(); };
+        Closed += (_, _) => { timer.Stop(); job?.Cancel(); StopPreview(); media.Dispose(); };
         _ = Execute(RefreshAsync);
     }
 
@@ -77,11 +80,21 @@ public sealed partial class MainWindow : Window
         var result = await cli.RunAsync(["project", "list"]);
         var rows = ArrayOf(result["projects"]).Select(p => new ProjectRow(p!["title"]!.ToString(),
             p["error"]?.ToString() ?? $"{p["date"]} · {p["stage"]}", p["path"]?.ToString())).ToList();
+        var selected = rows.FirstOrDefault(p => p.Path != null && p.Path == current?.Path);
+        if (current != null && selected == null && dirty)
+            throw new CliException("The episode is missing from the library. Save or undo pending cuts before refreshing.");
         refreshing = true;
         try
         {
             Projects.ItemsSource = rows;
-            Projects.SelectedItem = rows.FirstOrDefault(p => p.Path != null && p.Path == current?.Path);
+            Projects.SelectedItem = selected;
+            if (current != null && selected == null)
+            {
+                current = null; info = null; selection = null; StopPreview();
+                Clips.ItemsSource = null; Words.ItemsSource = null; Renders.ItemsSource = null;
+                EpisodeTitle.Text = ""; ClipStatus.Text = ""; Suggestions.Children.Clear();
+            }
+            else if (selected != null) current = selected;
         }
         finally { refreshing = false; }
         Report(rows.Count == 0 ? "No episodes yet. Create one to start." : $"{rows.Count} episodes");
@@ -104,7 +117,7 @@ public sealed partial class MainWindow : Window
     private async Task LoadEpisode()
     {
         EpisodeTitle.Text = current?.Title ?? "";
-        selection = null; Clips.ItemsSource = null; Words.ItemsSource = null; ClipStatus.Text = "";
+        selection = null; info = null; Renders.ItemsSource = null; Clips.ItemsSource = null; Words.ItemsSource = null; ClipStatus.Text = "";
         if (current?.Path == null) { Report(current?.Detail ?? "Select an episode.", true); return; }
         info = (JsonObject)(await cli.RunAsync(["project", "info", PathOfProject]))["project"]!;
         Renders.ItemsSource = ArrayOf(info["renders"]).Select(r => $"{r!["name"]} · score {r["score"] ?? JsonValue.Create("—")}").ToList();
@@ -233,7 +246,8 @@ public sealed partial class MainWindow : Window
         previewFile = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".wav");
         var result = await cli.RunAsync(["edit", "listen", PathOfProject, "-", "--out", previewFile], Edit);
         timeline = ArrayOf(result["words"]);
-        Player.Source = MediaSource.CreateFromUri(new Uri(previewFile));
+        var file = await global::Windows.Storage.StorageFile.GetFileFromPathAsync(previewFile);
+        Player.Source = MediaSource.CreateFromStorageFile(file);
         Player.MediaPlayer?.Play();
         Report("Playing edited preview.");
     });
@@ -267,8 +281,8 @@ public sealed partial class MainWindow : Window
     });
     private async void OpenExportsClicked(object sender, RoutedEventArgs e) => await Execute(async () =>
     {
-        var folder = await Windows.Storage.StorageFolder.GetFolderFromPathAsync(Path.Combine(PathOfProject, "out"));
-        await Windows.System.Launcher.LaunchFolderAsync(folder);
+        var folder = await global::Windows.Storage.StorageFolder.GetFolderFromPathAsync(Path.Combine(PathOfProject, "out"));
+        await global::Windows.System.Launcher.LaunchFolderAsync(folder);
     });
     private async void SuggestClicked(object sender, RoutedEventArgs e) => await Execute(async () =>
     {
@@ -308,6 +322,7 @@ public sealed partial class MainWindow : Window
     }
     private async void SettingsClicked(object sender, RoutedEventArgs e) => await Execute(async () =>
     {
+        if (dirty) throw new CliException("Save or undo transcript cuts before changing settings.");
         var pane = new StackPanel { Spacing = 10 };
         var key = new ComboBox { Header = "Setting", ItemsSource = new[] { "episodes", "language", "whisper_model", "ai_on", "ollama", "ai_after_prepare" }, SelectedIndex = 0 };
         var value = new TextBox { Header = "Value (JSON or text; null resets)" };

@@ -10,7 +10,7 @@ New-Item -ItemType Directory -Path $root | Out-Null
 try {
     Copy-Item "$App\*" $root -Recurse
     New-Item -ItemType Directory -Force -Path "$root\cli", "$root\Assets" | Out-Null
-    Copy-Item "$Cli\*" "$root\cli" -Recurse
+    Copy-Item "$Cli\*" "$root\cli" -Recurse -Force
     [xml]$manifest = Get-Content "$PSScriptRoot\AppxManifest.xml" -Raw
     $manifest.Package.Identity.Version = $Version
     $manifest.Save("$root\AppxManifest.xml")
@@ -22,7 +22,7 @@ try {
         $graphics.SmoothingMode = 'AntiAlias'
         $graphics.ScaleTransform(($asset.Size/512.0),($asset.Size/512.0))
         foreach ($rect in $svg.svg.rect) {
-            [float]$x = $rect.x; [float]$y = $rect.y; [float]$w = $rect.width; [float]$h = $rect.height; [float]$r = $rect.rx * 2
+            [float]$x = $rect.x; [float]$y = $rect.y; [float]$w = $rect.width; [float]$h = $rect.height; [float]$r = ([float]$rect.rx) * 2
             $shape = [System.Drawing.Drawing2D.GraphicsPath]::new()
             $shape.AddArc($x,$y,$r,$r,180,90)
             $shape.AddArc(($x+$w-$r),$y,$r,$r,270,90)

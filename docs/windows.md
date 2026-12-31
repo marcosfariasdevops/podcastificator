@@ -32,7 +32,7 @@ and click words to toggle cuts (marked with a scissors icon); move or drop clips
 or undo. Preview renders the current cuts without publishing an export and displays the
 word currently playing. Export saves pending cuts and produces a scored version. Check or
 restore a selected export; existing versions are retained. Prepare and render report progress
-and support cooperative cancellation. After a conflict or external change, discard pending
+and support cooperative cancellation. Model and AI commands use an indeterminate busy state; the CLI does not currently stream their progress or cancellation. After a conflict or external change, discard pending
 changes and reopen the episode before retrying.
 
 Settings exposes library, language, Whisper, model management, AI providers and diagnostics.
@@ -56,5 +56,4 @@ development, the unpackaged self-contained app above needs no MSIX signing.
 
 The Windows workflow builds the CLI and app, checks project discovery, malformed protocol
 responses, cancellation, Unicode, real Whisper preparation and FFmpeg import/render, checks
-an export, and tests installation and upgrade with existing projects. It does not automate
-the interactive WinUI controls; a Windows desktop manual smoke is still required.
+an export, and tests installation and upgrade with existing projects. It also launches the installed WinUI executable before and after an upgrade and verifies the project title through UI Automation. It does not automate every editing control; a Windows desktop manual smoke is still recommended.
