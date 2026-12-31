@@ -182,6 +182,56 @@ public sealed partial class MainWindow : Window
         if (i >= 0) dropped.RemoveAt(i); else dropped.Add(cid);
         Changed();
     }
+    private async void SplitClicked(object sender, RoutedEventArgs e) => await Execute(async () =>
+    {
+        var cid = Clip;
+        var revision = Revision;
+        var path = PathOfProject;
+        StopPreview();
+        var mode = new ComboBox { Header = "Split method", ItemsSource = new[] { "By pauses", "Manual times" }, SelectedIndex = 0 };
+        var count = new NumberBox { Header = "Number of pieces", Minimum = 2, Maximum = 100, Value = 2, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline };
+        var times = new TextBox { Header = "Split times (seconds or m:ss, separated by spaces)", PlaceholderText = "1:23  105.5", Visibility = Visibility.Collapsed };
+        mode.SelectionChanged += (_, _) => {
+            count.Visibility = mode.SelectedIndex == 0 ? Visibility.Visible : Visibility.Collapsed;
+            times.Visibility = mode.SelectedIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
+        };
+        var pane = new StackPanel { Spacing = 8 };
+        pane.Children.Add(mode); pane.Children.Add(count); pane.Children.Add(times);
+        var dialog = new ContentDialog { XamlRoot = Root.XamlRoot, Title = $"Split clip {cid}", Content = pane,
+            PrimaryButtonText = "Preview", CloseButtonText = "Cancel" };
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+        var args = new List<string> { "clip", "split", path, cid, "--no-fill", "--revision", revision };
+        var previewArgs = new List<string>(args) { "--dry-run" };
+        if (mode.SelectedIndex == 0)
+        {
+            if (double.IsNaN(count.Value) || count.Value != Math.Truncate(count.Value) || count.Value < 2 || count.Value > 100)
+                throw new CliException("Enter a whole number of pieces from 2 to 100.");
+            previewArgs.AddRange(["--pieces", ((int)count.Value).ToString(System.Globalization.CultureInfo.InvariantCulture)]);
+        }
+        else
+        {
+            var points = times.Text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+            if (points.Length == 0) throw new CliException("Enter at least one split time.");
+            foreach (var point in points) previewArgs.AddRange(["--at", point]);
+        }
+        var preview = await cli.RunAsync(previewArgs);
+        var pieces = ArrayOf(preview["pieces"]);
+        if (pieces.Count < 2) throw new CliException("Invalid split preview.");
+        var description = string.Join("\n", pieces.Select(p => $"{p!["id"]}: {p["start"]!.GetValue<double>():0.00}–{p["end"]!.GetValue<double>():0.00} s"));
+        var warning = "The original audio is kept. Pieces are prepared again. Edits to other clips and their order are saved; clips with manual transcript edits cannot be split yet.";
+        var confirm = new ContentDialog { XamlRoot = Root.XamlRoot, Title = "Review split",
+            Content = new ScrollViewer { MaxHeight = 380, Content = new TextBlock { Text = warning + "\n\n" + description, TextWrapping = TextWrapping.Wrap } },
+            PrimaryButtonText = "Split", CloseButtonText = "Cancel" };
+        if (await confirm.ShowAsync() != ContentDialogResult.Primary) return;
+        args.AddRange(["--selection", "-"]);
+        foreach (var piece in pieces.Skip(1))
+            args.AddRange(["--at", piece!["start"]!.GetValue<double>().ToString("R", System.Globalization.CultureInfo.InvariantCulture)]);
+        var result = await cli.RunAsync(args, Edit);
+        dirty = false;
+        await RefreshAsync(); await LoadEpisode();
+        Clips.SelectedItem = ArrayOf(result["pieces"]).FirstOrDefault()?.ToString();
+        Report("Clip split.");
+    });
     private async void CreateClicked(object sender, RoutedEventArgs e) => await Execute(async () =>
     {
         if (!await Discard()) return;

@@ -8,7 +8,7 @@ import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import (aiassist, aiprovider, audio, autoorder, clipops, contentorder, editdoc, i18n, jobs,
+from . import (aiassist, aiprovider, audio, autocut, autoorder, clipops, contentorder, editdoc, i18n, jobs,
                localai, settings, waveform)
 from .clips import clip_key
 from .config import EditSettings
@@ -265,15 +265,25 @@ class Editor:
                 "pieces": [{"id": p.clip_id, "name": sp.name(p), "start": p.start, "end": p.end} for p in sp.pieces]}
 
     def split(self, clip_id: str, version: str, pieces: int | None = None, at: list[float] | None = None,
-              fill: bool | None = None, log=print) -> dict:
+              fill: bool | None = None, log=print, *, selection: Selection | None = None) -> dict:
         """Split a clip (raw/ gets the pieces, the original moves to raw/original/), prepare the pieces, and write
         edit.md with the pieces in the clip's place: auto-cut suggestions for them, every other clip as it was.
         Raises Conflict if edit.md changed since `version` (the page must save first), PrepareFailed if the
         pieces were written but could not be prepared."""
         with self._busy:
             old = self._current(version)
-            sel = self._selection(old)
+            saved = self._selection(old)
+            sel = saved if selection is None else selection
             sp, _ = self._split_plan(clip_id, pieces, at, fill)
+            if selection is not None:
+                # A new transcription has different word indices. Until a reliable remapping exists,
+                # do not silently discard manual edits to the clip being divided (saved or pending).
+                default_cut = autocut.suggest(self.sources[clip_id].words, list(self.edit.autocut_phrases),
+                                               self.edit.edge_window)
+                if any(state.text.get(clip_id) or state.cut.get(clip_id, set()) != default_cut
+                       for state in (saved, sel)):
+                    raise ValueError("This clip has transcript edits that cannot yet be preserved when splitting. "
+                                     "Split an unedited clip instead.")
             updated, warnings, sources = clipops.apply_split(self.episode, sp, sel, transcriber=self.transcriber, log=log)
             self._reload(sources)
             text = self.preview(updated)["text"]

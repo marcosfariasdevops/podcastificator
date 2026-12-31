@@ -61,6 +61,35 @@ def test_split_and_validate_before_writing(tmp_path, prepared_guest, monkeypatch
     assert invoke(*args, "--revision", state["revision"])["pieces"] == ["002.1", "002.2"]
 
 
+def test_native_split_snapshot(tmp_path, prepared_guest, monkeypatch):
+    monkeypatch.setattr("podcastificator.episode.make_transcriber", lambda *_: FakeTranscriber())
+    ep = prepared_guest(tmp_path)
+    state = invoke("edit", "show", ep)
+    args = ["clip", "split", ep, "002", "--at", "5", "--no-fill"]
+    # A preview (including cancellation after preview) changes neither edit.md nor the recordings.
+    before = (ep / "edit.md").read_bytes()
+    raw = sorted((ep / "raw").iterdir())
+    assert len(invoke(*args, "--dry-run", "--revision", state["revision"])["pieces"]) == 2
+    assert (ep / "edit.md").read_bytes() == before
+    assert sorted((ep / "raw").iterdir()) == raw
+    assert invoke("clip", "split", ep, "002", "--at", "0", "--dry-run", "--revision", state["revision"], exit_code=1)["error"]["code"] == "invalid_input"
+    state["text"]["002"] = {"0": "Edited target"}
+    assert invoke(*args, "--revision", state["revision"], "--selection", "-", data=state, exit_code=1)["error"]["code"] == "invalid_input"
+    assert (ep / "edit.md").read_bytes() == before
+    assert sorted((ep / "raw").iterdir()) == raw
+    del state["text"]["002"]
+    state["text"]["001"] = {"0": "Preserved"}
+    state["order"] = list(reversed(state["order"]))
+    assert invoke(*args, "--revision", "stale", "--selection", "-", data=state, exit_code=1)["error"]["code"] == "err.conflict_edit"
+    assert (ep / "edit.md").read_bytes() == before
+    result = invoke(*args, "--revision", state["revision"], "--selection", "-", data=state)
+    assert result["pieces"] == ["002.1", "002.2"]
+    updated = invoke("edit", "show", ep)
+    assert updated["text"]["001"]["0"] == "Preserved"
+    index = state["order"].index("002")
+    assert updated["order"] == state["order"][:index] + result["pieces"] + state["order"][index + 1:]
+
+
 def test_legacy_edit_dispatch(tmp_path, prepared_guest, monkeypatch):
     from podcastificator import webui
     monkeypatch.setattr("podcastificator.episode.make_transcriber", lambda *_: FakeTranscriber())

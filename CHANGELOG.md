@@ -8,6 +8,8 @@ formats, commands and files.
 
 ### Added
 
+- Native KDE and WinUI clip split previews (pause-based or manual), with confirmation, revision checks and preservation of pending edits to other clips. Splitting a manually edited target is blocked rather than silently losing its edits.
+
 - Experimental Windows x64 WinUI 3 native frontend, with transcript cuts, preview, export, settings and AI through the CLI, plus an unsigned MSIX CI candidate. AI proposals show the quoted transcript, replacement or reason, and partial-failure notes before acceptance.
 
 - Browse episode projects with the KDE frontend built on Kirigami. KDE Union is supported when the style plugin is installed.

@@ -48,6 +48,7 @@ process bypasses cleanup.
 Use `project create TITLE -f FORMAT`, `project import EPISODE AUDIO...` and `project info EPISODE`
 to manage episodes. `clip list` shows IDs. `clip reorder` takes every ID and an edit revision.
 `clip split --dry-run` previews a split. Apply it with the current revision to preserve other clips' edits.
+Native clients can pass `--selection -` with an edit snapshot on stdin to save pending edits to other clips together with the split. The snapshot revision must match `--revision`. This mode refuses splits of clips containing manual cuts or corrections until a reliable remapping across retranscription is available. Use `--no-fill` to keep the existing clip order; apply the exact previewed boundaries with `--at` instead of recalculating pauses. Preview and cancel do not write edits.
 
 ```sh
 podcastificator edit show ./episodes/demo --json > selection.json

@@ -87,16 +87,26 @@ def reorder(episode: Path, ids: list[str], revision: Annotated[str, typer.Option
 @clip.command("split")
 def split_clip(episode: Path, clip_id: str, pieces: int | None = None,
                at: list[str] | None = None, fill: bool | None = None, dry_run: bool = False,
-               revision: str | None = None, as_json: Json = False):
+               revision: str | None = None, selection: Annotated[Path | None, typer.Option("--selection")] = None,
+               as_json: Json = False):
     """Preview or split a prepared clip, retaining edits to the other clips."""
     ed = _editor(episode)
     times = [split.seconds(t) for t in at] if at else None
+    pending = None
+    if selection is not None or revision is not None:
+        if not revision:
+            raise typer.BadParameter("Missing --revision. Use edit show first.")
+        ed._current(revision)
+    if selection is not None:
+        pending, snapshot_revision = _read(ed, selection)
+        if snapshot_revision != revision:
+            raise ValueError("Snapshot revision does not match --revision.")
     if dry_run:
         data = ed.split_preview(clip_id, pieces, times, fill)
     else:
         if not revision:
             raise typer.BadParameter("Missing --revision. Use edit show first.")
-        data = ed.split(clip_id, revision, pieces, times, fill, log=lambda _: None)
+        data = ed.split(clip_id, revision, pieces, times, fill, log=lambda _: None, selection=pending)
         data["revision"] = data.pop("version")
     emit(data, compact=as_json)
 
