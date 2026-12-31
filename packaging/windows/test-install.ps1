@@ -5,26 +5,47 @@ function Test-NativeWindow($package) {
     Add-Type -AssemblyName UIAutomationClient
     Add-Type -AssemblyName UIAutomationTypes
     $title = "Caf$([char]0xe9) $([char]0x2014) epis$([char]0xf3)dio"
-    $process = Start-Process -FilePath (Join-Path $env:LOCALAPPDATA "Microsoft\WindowsApps\podcastificator-native.exe") -PassThru
-    $deadline = (Get-Date).AddMinutes(2)
+    $started = Get-Date
+    $expectedPath = Join-Path $package.InstallLocation 'Podcastificator.exe'
+    $launcher = Start-Process -FilePath (Join-Path $env:LOCALAPPDATA "Microsoft\WindowsApps\podcastificator-native.exe") -PassThru
+    $deadline = $started.AddMinutes(2)
+    $process = $null
     try {
         do {
-            $process.Refresh()
-            if ($process.HasExited) { throw "Installed app exited prematurely" }
-            if ($process.MainWindowHandle -ne 0) {
-                $window = [System.Windows.Automation.AutomationElement]::FromHandle($process.MainWindowHandle)
-                $condition = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty, $title)
-                $row = $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
-                if ($row) { return }
+            # App execution aliases can return an activation process rather than the real WinUI process.
+            # Resolve the exact installed executable and require its actual UI Automation tree.
+            $process = Get-Process -Name Podcastificator -ErrorAction SilentlyContinue |
+                Where-Object { $_.Path -eq $expectedPath -and $_.StartTime -ge $started.AddSeconds(-1) } |
+                Select-Object -First 1
+            if ($process) {
+                $process.Refresh()
+                if (!$process.HasExited -and $process.MainWindowHandle -ne 0) {
+                    $window = [System.Windows.Automation.AutomationElement]::FromHandle($process.MainWindowHandle)
+                    $condition = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty, $title)
+                    $row = $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
+                    if ($row) { Write-Host "Installed WinUI library verified (PID $($process.Id))"; return }
+                }
             }
             Start-Sleep -Milliseconds 500
         } while ((Get-Date) -lt $deadline)
+        $launcher.Refresh()
+        if ($launcher.HasExited) { Write-Host "Alias launch PID $($launcher.Id) exited with code $($launcher.ExitCode)" }
+        foreach ($log in @('Application','Microsoft-Windows-AppModel-Runtime/Admin')) {
+            Get-WinEvent -FilterHashtable @{LogName=$log; StartTime=$started} -ErrorAction SilentlyContinue |
+                Where-Object { $_.Message -match 'Podcastificator' } |
+                Select-Object -First 10 TimeCreated,Id,ProviderName,Message | Format-List | Out-Host
+        }
         throw 'Installed WinUI app did not expose the project library'
     } finally {
-        if (!$process.HasExited) {
-            $process.CloseMainWindow() | Out-Null
-            if (!$process.WaitForExit(10000)) { $process.Kill(); $process.WaitForExit() }
-        }
+        # Clean up only the exact package executable launched by this test.
+        Get-Process -Name Podcastificator -ErrorAction SilentlyContinue |
+            Where-Object { $_.Path -eq $expectedPath -and $_.StartTime -ge $started.AddSeconds(-1) } |
+            ForEach-Object {
+                if (!$_.HasExited) {
+                    $_.CloseMainWindow() | Out-Null
+                    if (!$_.WaitForExit(10000)) { $_.Kill(); $_.WaitForExit() }
+                }
+            }
     }
 }
 
