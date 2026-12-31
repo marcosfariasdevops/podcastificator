@@ -201,7 +201,7 @@ public sealed partial class MainWindow : Window
             PrimaryButtonText = "Preview", CloseButtonText = "Cancel" };
         if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
         var args = new List<string> { "clip", "split", path, cid, "--no-fill", "--revision", revision };
-        var previewArgs = new List<string>(args) { "--dry-run" };
+        var previewArgs = new List<string>(args) { "--dry-run", "--selection", "-" };
         if (mode.SelectedIndex == 0)
         {
             if (double.IsNaN(count.Value) || count.Value != Math.Truncate(count.Value) || count.Value < 2 || count.Value > 100)
@@ -214,16 +214,17 @@ public sealed partial class MainWindow : Window
             if (points.Length == 0) throw new CliException("Enter at least one split time.");
             foreach (var point in points) previewArgs.AddRange(["--at", point]);
         }
-        var preview = await cli.RunAsync(previewArgs);
+        var preview = await cli.RunAsync(previewArgs, Edit);
         var pieces = ArrayOf(preview["pieces"]);
         if (pieces.Count < 2) throw new CliException("Invalid split preview.");
         var description = string.Join("\n", pieces.Select(p => $"{p!["id"]}: {p["start"]!.GetValue<double>():0.00}–{p["end"]!.GetValue<double>():0.00} s"));
-        var warning = "The original audio is kept. Pieces are prepared again. Edits to other clips and their order are saved; clips with manual transcript edits cannot be split yet.";
+        var warning = "The original audio is kept. Pieces are prepared again. Any pending edits to other clips are saved before splitting; clips with manual transcript edits cannot be split yet.";
         var confirm = new ContentDialog { XamlRoot = Root.XamlRoot, Title = "Review split",
             Content = new ScrollViewer { MaxHeight = 380, Content = new TextBlock { Text = warning + "\n\n" + description, TextWrapping = TextWrapping.Wrap } },
             PrimaryButtonText = "Split", CloseButtonText = "Cancel" };
         if (await confirm.ShowAsync() != ContentDialogResult.Primary) return;
-        args.AddRange(["--selection", "-"]);
+        if (dirty) await Save();
+        args = new List<string> { "clip", "split", path, cid, "--no-fill", "--revision", Revision, "--selection", "-" };
         foreach (var piece in pieces.Skip(1))
             args.AddRange(["--at", piece!["start"]!.GetValue<double>().ToString("R", System.Globalization.CultureInfo.InvariantCulture)]);
         var result = await cli.RunAsync(args, Edit);

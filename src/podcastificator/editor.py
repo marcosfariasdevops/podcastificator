@@ -264,6 +264,14 @@ class Editor:
         return {"clip": clip_id, "fill": sp.fills_gaps, "canFill": can_fill,
                 "pieces": [{"id": p.clip_id, "name": sp.name(p), "start": p.start, "end": p.end} for p in sp.pieces]}
 
+    def validate_split_selection(self, clip_id: str, saved: Selection, selection: Selection) -> None:
+        """Refuse edits that cannot be mapped across retranscription, before any mutation."""
+        default_cut = autocut.suggest(self.sources[clip_id].words, list(self.edit.autocut_phrases),
+                                      self.edit.edge_window)
+        if any(state.text.get(clip_id) or state.cut.get(clip_id, set()) != default_cut
+               for state in (saved, selection)):
+            raise i18n.Invalid("err.split_edited_clip")
+
     def split(self, clip_id: str, version: str, pieces: int | None = None, at: list[float] | None = None,
               fill: bool | None = None, log=print, *, selection: Selection | None = None) -> dict:
         """Split a clip (raw/ gets the pieces, the original moves to raw/original/), prepare the pieces, and write
@@ -276,14 +284,13 @@ class Editor:
             sel = saved if selection is None else selection
             sp, _ = self._split_plan(clip_id, pieces, at, fill)
             if selection is not None:
-                # A new transcription has different word indices. Until a reliable remapping exists,
-                # do not silently discard manual edits to the clip being divided (saved or pending).
-                default_cut = autocut.suggest(self.sources[clip_id].words, list(self.edit.autocut_phrases),
-                                               self.edit.edge_window)
-                if any(state.text.get(clip_id) or state.cut.get(clip_id, set()) != default_cut
-                       for state in (saved, sel)):
-                    raise ValueError("This clip has transcript edits that cannot yet be preserved when splitting. "
-                                     "Split an unedited clip instead.")
+                self.validate_split_selection(clip_id, saved, selection)
+                # Persist pending edits before the raw clip IDs change. If preparation fails,
+                # the old edit document still contains the user's changes to the other clips.
+                if selection != saved:
+                    pending = self.preview(selection)["text"]
+                    self._write(old, pending)
+                    old = pending
             updated, warnings, sources = clipops.apply_split(self.episode, sp, sel, transcriber=self.transcriber, log=log)
             self._reload(sources)
             text = self.preview(updated)["text"]

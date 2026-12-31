@@ -74,7 +74,8 @@ def test_native_split_snapshot(tmp_path, prepared_guest, monkeypatch):
     assert sorted((ep / "raw").iterdir()) == raw
     assert invoke("clip", "split", ep, "002", "--at", "0", "--dry-run", "--revision", state["revision"], exit_code=1)["error"]["code"] == "invalid_input"
     state["text"]["002"] = {"0": "Edited target"}
-    assert invoke(*args, "--revision", state["revision"], "--selection", "-", data=state, exit_code=1)["error"]["code"] == "invalid_input"
+    assert invoke(*args, "--dry-run", "--revision", state["revision"], "--selection", "-", data=state, exit_code=1)["error"]["code"] == "err.split_edited_clip"
+    assert invoke(*args, "--revision", state["revision"], "--selection", "-", data=state, exit_code=1)["error"]["code"] == "err.split_edited_clip"
     assert (ep / "edit.md").read_bytes() == before
     assert sorted((ep / "raw").iterdir()) == raw
     del state["text"]["002"]
@@ -88,6 +89,25 @@ def test_native_split_snapshot(tmp_path, prepared_guest, monkeypatch):
     assert updated["text"]["001"]["0"] == "Preserved"
     index = state["order"].index("002")
     assert updated["order"] == state["order"][:index] + result["pieces"] + state["order"][index + 1:]
+
+
+def test_native_split_saves_pending_edits_before_failed_prepare(tmp_path, prepared_guest, monkeypatch):
+    from podcastificator.episode import Episode
+
+    monkeypatch.setattr("podcastificator.episode.make_transcriber", lambda *_: FakeTranscriber())
+    ep = prepared_guest(tmp_path)
+    state = invoke("edit", "show", ep)
+    state["text"]["001"] = {"0": "Preserved"}
+
+    def fail(*args, **kwargs):
+        raise RuntimeError("simulated prepare failure")
+
+    monkeypatch.setattr(Episode, "prepare", fail)
+    error = invoke("clip", "split", ep, "002", "--at", "5", "--no-fill",
+                   "--revision", state["revision"], "--selection", "-", data=state, exit_code=1)
+    assert error["error"]["code"] == "err.split_prepare_failed"
+    assert "Preserved" in (ep / "edit.md").read_text()
+    assert any((ep / "raw" / "original").iterdir())
 
 
 def test_legacy_edit_dispatch(tmp_path, prepared_guest, monkeypatch):

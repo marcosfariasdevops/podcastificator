@@ -493,6 +493,7 @@
   "err.serve_not_started": "ollama serve não iniciou",
   "err.settings_obj": "settings: um objeto JSON com as chaves a mudar",
   "err.speaker_unknown": "locutor desconhecido em {names}: renomeie cada um para NNN_Host / NNN_Guest (ou adicione uma entrada de speaker_rules ao formato) e prepare de novo",
+  "err.split_edited_clip": "Este clipe tem edições manuais de transcrição que ainda não podem ser preservadas ao dividir. Escolha um clipe sem edições.",
   "err.split_prepare_failed": "as partes estão em raw/, mas o preparo falhou: {detail}. Execute `podcastificator prepare` e reinicie `podcastificator edit`",
   "err.stale_clip.audio": "clipe {label}: o áudio está desatualizado em relação às suas entradas; execute `prepare` primeiro",
   "err.stale_clip.transcript": "clipe {label}: a transcrição está desatualizada em relação às suas entradas; execute `prepare` primeiro",

@@ -103,6 +103,8 @@ def split_clip(episode: Path, clip_id: str, pieces: int | None = None,
             raise ValueError("Snapshot revision does not match --revision.")
     if dry_run:
         data = ed.split_preview(clip_id, pieces, times, fill)
+        if pending is not None:
+            ed.validate_split_selection(clip_id, ed._selection(ed._current(revision)), pending)
     else:
         if not revision:
             raise typer.BadParameter("Missing --revision. Use edit show first.")

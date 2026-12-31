@@ -116,12 +116,17 @@ Kirigami.ScrollablePage {
             for (const time of times)
                 args.push("--at", time)
         }
-        run("split-preview", args)
+        args.push("--selection", "-")
+        run("split-preview", args, selection)
     }
 
     function applySplit() {
         if (!splitPlan || !selection || selection.revision !== splitRevision)
             return
+        if (dirty) {
+            run("split-save", ["edit", "apply", project.path, "-"], selection)
+            return
+        }
         const args = ["clip", "split", project.path, splitClip, "--no-fill",
                       "--revision", splitRevision, "--selection", "-"]
         for (let i = 1; i < splitPlan.pieces.length; ++i)
@@ -177,6 +182,12 @@ Kirigami.ScrollablePage {
             case "split-preview":
                 page.splitPlan = result
                 confirmSplit.open()
+                break
+            case "split-save":
+                page.selection = Object.assign({}, page.selection, { revision: result.revision })
+                page.splitRevision = result.revision
+                page.dirty = false
+                page.applySplit()
                 break
             case "split-apply":
                 page.splitPlan = null
@@ -303,7 +314,7 @@ Kirigami.ScrollablePage {
             Controls.Label {
                 Layout.preferredWidth: Kirigami.Units.gridUnit * 18
                 wrapMode: Text.Wrap
-                text: qsTr("The original audio is kept. Pieces are prepared again. Edits to other clips and their order are saved; clips with manual transcript edits cannot be split yet.")
+                text: qsTr("The original audio is kept. Pieces are prepared again. Any pending edits to other clips are saved before splitting; clips with manual transcript edits cannot be split yet.")
             }
             Controls.ScrollView {
                 Layout.fillWidth: true
