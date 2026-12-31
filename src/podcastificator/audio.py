@@ -10,10 +10,12 @@ from importlib.util import find_spec
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
+from tempfile import TemporaryFile
 
 import numpy as np
 
 from .config import OutputSettings
+from . import jobs
 
 if (sys.argv[1:2] != ["doctor"] and not (shutil.which("ffmpeg") and shutil.which("ffprobe"))
         and find_spec("static_ffmpeg") is not None):
@@ -87,6 +89,32 @@ def enhance(src: Path, dst: Path, chain: list[str], sr: int = SR) -> None:
 def load(path: Path, sr: int = SR) -> np.ndarray:
     raw = run(["-i", str(path), "-ac", "1", "-ar", str(sr), "-f", "f32le", "-"]).stdout
     return np.frombuffer(raw, np.float32).copy()
+
+
+def mono_blocks(path: Path, sr: int, frames: int):
+    """Yield bounded blocks of mono float samples, checking cancel between reads.
+    Close the generator early to stop and reap FFmpeg. No shell or temporary audio files.
+    """
+    if sr <= 0 or frames <= 0:
+        raise ValueError("Invalid audio block size.")
+    jobs.checkpoint()
+    args = ["ffmpeg", "-hide_banner", "-nostdin", "-v", "error", "-i", str(path),
+            "-ac", "1", "-ar", str(sr), "-f", "f32le", "-"]
+    with TemporaryFile() as errors:
+        process = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=errors)
+        try:
+            while block := process.stdout.read(frames * 4):
+                jobs.checkpoint()
+                if len(block) % 4:
+                    raise RuntimeError("Incomplete decoded audio sample.")
+                yield np.frombuffer(block, dtype="<f4")
+            if process.wait():
+                raise RuntimeError("FFmpeg could not decode audio.")
+        finally:
+            if process.poll() is None:
+                process.kill()
+            process.wait()
+            process.stdout.close()
 
 
 def decode(path: Path) -> tuple[np.ndarray, int]:
