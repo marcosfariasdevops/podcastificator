@@ -2,19 +2,68 @@
  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
  Title="Podcastificator">
- <Grid Padding="24" RowSpacing="16">
+ <Grid x:Name="Root" Padding="20" RowSpacing="12" ColumnSpacing="18">
   <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-  <TextBlock Text="Podcastificator" Style="{StaticResource TitleTextBlockStyle}"/>
-  <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="8">
+  <Grid.ColumnDefinitions><ColumnDefinition Width="260"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+  <TextBlock Grid.ColumnSpan="2" Text="Podcastificator" Style="{StaticResource TitleTextBlockStyle}"/>
+  <StackPanel Grid.Row="1" Grid.ColumnSpan="2" Orientation="Horizontal" Spacing="12">
    <Button Content="Refresh" Click="RefreshClicked"/>
+   <Button Content="New episode" Click="CreateClicked"/>
+   <Button Content="Settings" Click="SettingsClicked"/>
    <ProgressRing x:Name="Busy" Width="24" Height="24" IsActive="False"/>
-   <TextBlock x:Name="Status" VerticalAlignment="Center" TextWrapping="Wrap"/>
+   <Button x:Name="Cancel" Content="Cancel job" IsEnabled="False" Click="CancelClicked"/>
   </StackPanel>
-  <ListView Grid.Row="2" x:Name="Projects">
-   <ListView.ItemTemplate><DataTemplate><StackPanel Spacing="4" Padding="0,6">
-    <TextBlock Text="{Binding Title}" Style="{StaticResource BodyStrongTextBlockStyle}"/>
-    <TextBlock Text="{Binding Detail}" Style="{StaticResource CaptionTextBlockStyle}"/>
-   </StackPanel></DataTemplate></ListView.ItemTemplate>
-  </ListView>
+  <Grid Grid.Row="2" RowSpacing="8">
+   <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+   <TextBlock Text="Episodes" Style="{StaticResource SubtitleTextBlockStyle}"/>
+   <ListView Grid.Row="1" x:Name="Projects" SelectionChanged="ProjectChanged">
+    <ListView.ItemTemplate><DataTemplate><StackPanel Spacing="4" Padding="0,6">
+     <TextBlock Text="{Binding Title}" TextWrapping="Wrap" Style="{StaticResource BodyStrongTextBlockStyle}"/>
+     <TextBlock Text="{Binding Detail}" TextWrapping="Wrap" Style="{StaticResource CaptionTextBlockStyle}"/>
+    </StackPanel></DataTemplate></ListView.ItemTemplate>
+   </ListView>
+  </Grid>
+  <ScrollViewer Grid.Row="2" Grid.Column="1">
+   <StackPanel Spacing="10">
+    <InfoBar x:Name="Feedback" IsOpen="True" IsClosable="False" Message="Select or create an episode."/>
+    <TextBlock x:Name="EpisodeTitle" Style="{StaticResource SubtitleTextBlockStyle}"/>
+    <StackPanel Orientation="Horizontal" Spacing="8">
+     <Button Content="Import recordings" Click="ImportClicked"/>
+     <Button Content="Prepare" Click="PrepareClicked"/>
+     <Button Content="Export" Click="ExportClicked"/>
+    </StackPanel>
+    <TextBlock Text="Transcript" Style="{StaticResource BodyStrongTextBlockStyle}"/>
+    <StackPanel Orientation="Horizontal" Spacing="6">
+     <ComboBox x:Name="Clips" Width="220" PlaceholderText="Select clip" SelectionChanged="ClipChanged"/>
+     <Button Content="↑" Click="UpClicked" AutomationProperties.Name="Move clip earlier"/>
+     <Button Content="↓" Click="DownClicked" AutomationProperties.Name="Move clip later"/>
+     <Button Content="Drop / keep" Click="DropClicked"/>
+    </StackPanel>
+    <TextBlock x:Name="ClipStatus" TextWrapping="Wrap"/>
+    <GridView x:Name="Words" SelectionMode="None" IsItemClickEnabled="True" ItemClick="WordClicked" MaxHeight="330">
+     <GridView.ItemsPanel><ItemsPanelTemplate><ItemsWrapGrid Orientation="Horizontal"/></ItemsPanelTemplate></GridView.ItemsPanel>
+    </GridView>
+    <StackPanel Orientation="Horizontal" Spacing="8">
+     <Button Content="Save cuts" Click="SaveClicked"/>
+     <Button Content="Undo" Click="UndoClicked"/>
+     <Button Content="Play preview" Click="PreviewClicked"/>
+    </StackPanel>
+    <MediaPlayerElement x:Name="Player" AreTransportControlsEnabled="True" Height="90" AutoPlay="True"/>
+    <TextBlock x:Name="PlayingWord" TextWrapping="Wrap"/>
+    <TextBlock Text="Export history" Style="{StaticResource BodyStrongTextBlockStyle}"/>
+    <ComboBox x:Name="Renders" Width="300" PlaceholderText="Select a render"/>
+    <StackPanel Orientation="Horizontal" Spacing="8">
+     <Button Content="Quality check" Click="CheckClicked"/>
+     <Button Content="Restore cuts" Click="RestoreClicked"/>
+     <Button Content="Open exports folder" Click="OpenExportsClicked"/>
+    </StackPanel>
+    <TextBlock Text="AI suggestions" Style="{StaticResource BodyStrongTextBlockStyle}"/>
+    <StackPanel Orientation="Horizontal" Spacing="8">
+     <ComboBox x:Name="Features" SelectedIndex="0"><x:String>retakes</x:String><x:String>fillers</x:String><x:String>corrections</x:String><x:String>fit-cuts</x:String><x:String>names</x:String><x:String>summary</x:String></ComboBox>
+     <Button Content="Suggest" Click="SuggestClicked"/>
+    </StackPanel>
+    <StackPanel x:Name="Suggestions" Spacing="6"/>
+   </StackPanel>
+  </ScrollViewer>
  </Grid>
 </Window>
