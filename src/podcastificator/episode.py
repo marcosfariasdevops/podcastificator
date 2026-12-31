@@ -29,7 +29,7 @@ from .config import CODECS, Format, load_format, safe_join
 from .editdoc import mmss
 from .cutlist import CutList, Source, fit, plan
 from .prepared import PreparedClips, StaleClip
-from .split import Split, apply as apply_split
+from .split import Split, apply as apply_split, publish as publish_split
 from .transcribe import Transcriber, make_transcriber
 
 
@@ -119,9 +119,9 @@ class Episode:
     def clips(self) -> tuple[list[Clip], list[str]]:
         return discover(self.raw, self.fmt)
 
-    def split(self, sp: Split) -> list[Path]:
+    def split(self, sp: Split, *, staged: list[Path] | None = None) -> list[Path]:
         """Write the pieces of sp into raw/ (see split.apply) and record them in auto_order when there is one."""
-        written = apply_split(sp, self.raw)
+        written = apply_split(sp, self.raw) if staged is None else publish_split(sp, self.raw, staged)
         auto = self.auto_order
         if auto:
             old = auto.by_id().get(sp.source.id)

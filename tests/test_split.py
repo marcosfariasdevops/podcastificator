@@ -9,7 +9,7 @@ from podcastificator import audio, cli
 from podcastificator.clips import Clip
 from podcastificator.config import BUNDLED_FORMATS
 from podcastificator.episode import Episode
-from podcastificator.split import cut_points, gaps, pauses, plan, sub_ids
+from podcastificator.split import cut_points, gaps, pauses, plan, publish, sub_ids
 
 BDC = str(BUNDLED_FORMATS / "bom-dia-cuite.yaml")
 SR = 16000
@@ -54,6 +54,34 @@ def episode_with_guest(tmp_path):
 
 def raw_names(ep):
     return sorted(f.name for f in (ep / "raw").iterdir() if f.is_file())
+
+
+def test_split_publish_rolls_back_partial_move(tmp_path, monkeypatch):
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    source = raw / "002_Guest.wav"
+    source.write_bytes(b"original")
+    clip = Clip("002", "Guest", source)
+    sp = plan(clip, [clip], 10.0, [], pieces=None, at=[5.0], fill=False)
+    stage = raw / ".split-test"
+    stage.mkdir()
+    staged = [stage / sp.name(piece) for piece in sp.pieces]
+    for i, path in enumerate(staged):
+        path.write_bytes(bytes([i]))
+    rename = Path.rename
+
+    def fail_second(self, target):
+        if self == staged[1]:
+            raise OSError("simulated move failure")
+        return rename(self, target)
+
+    monkeypatch.setattr(Path, "rename", fail_second)
+    with pytest.raises(OSError, match="simulated move failure"):
+        publish(sp, raw, staged)
+    assert source.read_bytes() == b"original"
+    assert not (raw / "original" / source.name).exists()
+    assert [p.read_bytes() for p in staged] == [b"\x00", b"\x01"]
+    assert not any((raw / p.name).exists() for p in staged)
 
 
 def test_gaps_reuse_the_source_number_and_overflow_past_the_highest():

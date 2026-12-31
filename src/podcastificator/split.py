@@ -7,6 +7,7 @@ A split never deletes audio: the source moves to raw/original/.
 from __future__ import annotations
 
 import tempfile
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -125,26 +126,56 @@ def pauses(path: Path) -> list[tuple[float, float]]:
     return check.silences(x, sr, 10 * np.log10(max(floor, 1e-10)) + 10, MIN_PAUSE)
 
 
-def apply(split: Split, raw_dir: Path) -> list[Path]:
-    """Write the pieces into raw_dir and move the source to raw_dir/original/. Nothing is written if a target or
-    the original's new place is taken. A piece may reuse the source's own name: the source moves first."""
-    src = split.source.src
-    targets = [raw_dir / split.name(p) for p in split.pieces]
+def _destinations(sp: Split, raw_dir: Path) -> tuple[list[Path], Path]:
+    src = sp.source.src
+    targets = [raw_dir / sp.name(p) for p in sp.pieces]
     kept = raw_dir / "original" / src.name
-    taken = [t.name for t in targets if t != src and t.exists()]
-    if kept.exists():
+    taken = [t.name for t in targets if t != src and (t.exists() or t.is_symlink())]
+    if kept.exists() or kept.is_symlink():
         taken.append(f"original/{src.name}")
     if taken:
         raise FileExistsError("already in raw/, nothing written: " + ", ".join(taken))
-    with tempfile.TemporaryDirectory(dir=raw_dir) as tmp:
+    return targets, kept
+
+
+@contextmanager
+def staged_pieces(sp: Split, raw_dir: Path):
+    """Create pieces in an isolated temporary directory; keep the original and all raw IDs unchanged."""
+    targets, _ = _destinations(sp, raw_dir)
+    with tempfile.TemporaryDirectory(dir=raw_dir, prefix=".split-") as tmp:
         staged = []
-        for p, t in zip(split.pieces, targets):
+        for p, t in zip(sp.pieces, targets):
             out = Path(tmp) / t.name
-            audio.run(["-i", str(src), "-ss", f"{p.start:.3f}", "-to", f"{p.end:.3f}", "-map", "0:a",
+            audio.run(["-i", str(sp.source.src), "-ss", f"{p.start:.3f}", "-to", f"{p.end:.3f}", "-map", "0:a",
                        "-map_metadata", "0", "-c", "copy", str(out)])
             staged.append(out)
-        kept.parent.mkdir(exist_ok=True)
-        src.rename(kept)
-        for out, t in zip(staged, targets):
-            out.rename(t)
+        yield staged
+
+
+def publish(sp: Split, raw_dir: Path, staged: list[Path]) -> list[Path]:
+    """Publish precisely the prebuilt files. Recheck destinations and roll back a partial move."""
+    targets, kept = _destinations(sp, raw_dir)
+    if len(staged) != len(targets) or any(p.name != t.name or not p.is_file() or p.is_symlink()
+                                          for p, t in zip(staged, targets)):
+        raise ValueError("Invalid staged split pieces.")
+    src = sp.source.src
+    kept.parent.mkdir(exist_ok=True)
+    src.rename(kept)
+    moved = []
+    try:
+        for out, target in zip(staged, targets):
+            out.rename(target)
+            moved.append((out, target))
+    except BaseException:
+        for out, target in reversed(moved):
+            target.rename(out)
+        kept.rename(src)
+        raise
     return targets
+
+
+def apply(sp: Split, raw_dir: Path) -> list[Path]:
+    """Write the pieces into raw_dir and move the source to raw_dir/original/. Nothing is written if a target or
+    the original's new place is taken. A piece may reuse the source's own name: the source moves first."""
+    with staged_pieces(sp, raw_dir) as staged:
+        return publish(sp, raw_dir, staged)

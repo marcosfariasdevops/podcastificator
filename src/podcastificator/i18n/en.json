@@ -494,6 +494,8 @@
   "err.settings_obj": "settings: a JSON object of keys to change",
   "err.speaker_unknown": "speaker unknown for {names}: rename each to NNN_Host / NNN_Guest (or add a speaker_rules entry to the format), then prepare again",
   "err.split_edited_clip": "This clip has manual transcript edits that cannot yet be preserved when splitting. Choose an unedited clip.",
+  "err.split_stage_failed": "could not prepare the proposed pieces; the original recording is unchanged: {detail}",
+  "err.split_source_changed": "the source recording changed during split preparation; reload and retry",
   "err.split_prepare_failed": "the pieces are in raw/, but preparing them failed: {detail}. Run `podcastificator prepare`, then restart `podcastificator edit`",
   "err.stale_clip.audio": "clip {label}: audio is out of date with its inputs; run `prepare` first",
   "err.stale_clip.transcript": "clip {label}: transcript is out of date with its inputs; run `prepare` first",

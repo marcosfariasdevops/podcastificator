@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
-from . import audio, autocut, i18n, split
-from .clips import clip_key
+from contextlib import contextmanager
+
+from . import audio, autocut, i18n, jobs, split
+from .clips import Clip, clip_key, file_sha
 from .editdoc import Selection
 from .episode import Episode
 
@@ -54,7 +56,31 @@ def plan_split(ep: Episode, clip_id: str, pieces: int | None = None, at: list[fl
     return sp, can_fill
 
 
-def apply_split(ep: Episode, sp: split.Split, sel: Selection, *, transcriber=None, log=print):
+@contextmanager
+def stage_prepared_split(ep: Episode, sp: split.Split, *, transcriber=None, log=print):
+    """Prepare new pieces before changing raw IDs; content-addressed caches can be reused after publishing."""
+    if ep.raw.is_symlink() or sp.source.src.is_symlink() or (ep.raw / "original").is_symlink():
+        raise i18n.Invalid("err.no_clip", clip_id=sp.source.id)
+    original = file_sha(sp.source.src)
+    with split.staged_pieces(sp, ep.raw) as paths:
+        try:
+            store = ep.prepared(transcriber)
+            for piece, path in zip(sp.pieces, paths):
+                jobs.checkpoint()
+                store.get(Clip(piece.clip_id, sp.source.speaker, path), build=True, log=log)
+        except jobs.Cancelled:
+            raise
+        except Exception as e:
+            raise i18n.Failed("err.split_stage_failed", detail=i18n.message(e)) from e
+        def verify_source():
+            if not sp.source.src.is_file() or file_sha(sp.source.src) != original:
+                raise i18n.Invalid("err.split_source_changed")
+
+        verify_source()
+        yield paths, verify_source
+
+
+def apply_split(ep: Episode, sp: split.Split, sel: Selection, *, transcriber=None, log=print, staged=None, before_publish=None):
     """Prepare pieces and return the updated selection, warnings and refreshed audio sources.
 
     The caller owns the edit version check, lock and persistence of the new selection.
@@ -67,7 +93,9 @@ def apply_split(ep: Episode, sp: split.Split, sel: Selection, *, transcriber=Non
     ids = [p.clip_id for p in sp.pieces]
     order = place(order, clip_id, ids, sp.fills_gaps)
     said = {cid: v for cid, v in sel.text.items() if cid != clip_id}
-    ep.split(sp)
+    if before_publish is not None:
+        before_publish()
+    ep.split(sp, staged=staged)
     try:
         warnings = ep.prepare(log=log, transcriber=transcriber, text=said, retakes=False)
         sources = ep.sources(transcriber)
