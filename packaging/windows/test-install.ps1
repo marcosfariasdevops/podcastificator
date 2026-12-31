@@ -7,6 +7,8 @@ function Test-NativeWindow($package) {
     $title = "Caf$([char]0xe9) $([char]0x2014) epis$([char]0xf3)dio"
     $started = Get-Date
     $expectedPath = Join-Path $package.InstallLocation 'Podcastificator.exe'
+    $trace = Join-Path $env:RUNNER_TEMP ("podcastificator-startup-" + [guid]::NewGuid() + ".log")
+    $env:PODCASTIFICATOR_STARTUP_LOG = $trace
     $launcher = Start-Process -FilePath (Join-Path $env:LOCALAPPDATA "Microsoft\WindowsApps\podcastificator-native.exe") -PassThru
     $deadline = $started.AddMinutes(2)
     $process = $null
@@ -37,6 +39,8 @@ function Test-NativeWindow($package) {
         }
         throw 'Installed WinUI app did not expose the project library'
     } finally {
+        if (Test-Path $trace) { Write-Host 'WinUI startup trace:'; Get-Content $trace | Out-Host; Remove-Item $trace }
+        Remove-Item Env:PODCASTIFICATOR_STARTUP_LOG -ErrorAction SilentlyContinue
         # Clean up only the exact package executable launched by this test.
         Get-Process -Name Podcastificator -ErrorAction SilentlyContinue |
             Where-Object { $_.Path -eq $expectedPath -and $_.StartTime -ge $started.AddSeconds(-1) } |

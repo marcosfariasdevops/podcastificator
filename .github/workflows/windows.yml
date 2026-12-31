@@ -24,7 +24,7 @@ jobs:
           persist-credentials: false
       - name: Build self-contained native app
         shell: powershell
-        run: packaging/windows/build-native.ps1 -Output native
+        run: packaging/windows/build-native.ps1 -Output native -ForMsix
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - run: uv sync --locked --no-dev --no-editable
       - run: uv run --no-sync python scripts/check_cli_cancel.py

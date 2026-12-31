@@ -14,6 +14,21 @@ try {
     [xml]$manifest = Get-Content "$PSScriptRoot\AppxManifest.xml" -Raw
     $manifest.Package.Identity.Version = $Version
     $manifest.Save("$root\AppxManifest.xml")
+    # Reject a loose/unpackaged PRI or a mismatched map before signing or installing.
+    $pri = Join-Path $root 'resources.pri'
+    if (!(Test-Path $pri)) { throw 'Missing packaged resources.pri; build with build-native.ps1 -ForMsix' }
+    $makepri = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\makepri.exe" | Sort-Object FullName -Descending | Select-Object -First 1
+    if (!$makepri) { throw 'Windows SDK MakePri not found' }
+    $dump = Join-Path ([System.IO.Path]::GetTempPath()) ("podcastificator-pri-" + [guid]::NewGuid() + ".xml")
+    try {
+        & $makepri.FullName dump /if $pri /of $dump /o
+        if ($LASTEXITCODE) { throw 'Package PRI dump failed' }
+        [xml]$index = Get-Content $dump -Raw
+        $identity = [string]$manifest.Package.Identity.Name
+        $maps = $index.SelectNodes("//*[local-name()='ResourceMap']") | ForEach-Object { $_.GetAttribute('name') }
+        if ($identity -notin $maps) { throw "PRI resource map does not match package identity $identity (maps: $($maps -join ', '))" }
+        Write-Host "Verified package resource map: $identity"
+    } finally { Remove-Item $dump -ErrorAction SilentlyContinue }
     Add-Type -AssemblyName System.Drawing
     [xml]$svg = Get-Content "$PSScriptRoot\..\..\src\podcastificator\app\icon.svg" -Raw
     foreach ($asset in @(@{Name='StoreLogo';Size=50},@{Name='Square150x150Logo';Size=150},@{Name='Square44x44Logo';Size=44})) {

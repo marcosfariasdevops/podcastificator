@@ -27,9 +27,12 @@ public sealed partial class MainWindow : Window
 
     public MainWindow()
     {
+        App.StartupTrace("MainWindow.InitializeComponent: begin");
         InitializeComponent();
+        App.StartupTrace("MainWindow.InitializeComponent: complete; creating media player");
         var media = new global::Windows.Media.Playback.MediaPlayer();
         Player.SetMediaPlayer(media);
+        App.StartupTrace("MainWindow: media player created");
         media.MediaFailed += (_, _) => DispatcherQueue.TryEnqueue(() => Report("Preview playback failed.", true));
         timer.Tick += (_, _) => FollowPlayback();
         timer.Start();

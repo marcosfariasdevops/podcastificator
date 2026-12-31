@@ -44,8 +44,11 @@ does not rewrite an existing show format. TinyASR remains Linux-only.
 ## MSIX preview
 
 ```powershell
-packaging/windows/package.ps1 -App native -Cli dist/podcastificator-cli -Output "$PWD/Podcastificator-Windows-x64.msix" -Version 0.8.0.0
+packaging/windows/build-native.ps1 -Output native-msix -ForMsix
+packaging/windows/package.ps1 -App native-msix -Cli dist/podcastificator-cli -Output "$PWD/Podcastificator-Windows-x64.msix" -Version 0.8.0.0
 ```
+
+The MSIX build uses a package-identity resource index (`resources.pri`), distinct from the loose app's `Podcastificator.pri`. The package script verifies the index name before packing. Do not reuse the unpackaged build directory for MSIX.
 
 The preview CI artifact is **unsigned** and must be signed with a trusted code-signing
 certificate matching the manifest publisher before installation. The installation smoke test
