@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 
 from . import audio, check
-from .clips import Clip
+from .clips import Clip, file_sha
 
 MIN_SOUND = 2.0   # s: a cut needs this much non-pause audio on each side (a lead-in pause is not a cut point)
 MIN_PAUSE = 0.4   # s: the shortest silence that can separate two pieces
@@ -172,6 +172,39 @@ def publish(sp: Split, raw_dir: Path, staged: list[Path]) -> list[Path]:
         kept.rename(src)
         raise
     return targets
+
+
+def atomic_bytes(path: Path, data: bytes) -> None:
+    """Replace a file only after the complete new contents have been written beside it."""
+    if path.is_symlink():
+        raise ValueError("Refusing to replace a symlink.")
+    with tempfile.TemporaryDirectory(dir=path.parent, prefix=".split-write-") as temp:
+        staged = Path(temp) / path.name
+        staged.write_bytes(data)
+        if path.exists():
+            staged.chmod(path.stat().st_mode & 0o777)
+        staged.replace(path)
+
+
+def rollback_published(sp: Split, raw_dir: Path, staged: list[Path],
+                       expected: list[str], original: str) -> None:
+    """Restore original IDs only if the published files still have the bytes we moved."""
+    targets = [raw_dir / sp.name(p) for p in sp.pieces]
+    kept = raw_dir / "original" / sp.source.src.name
+    src = sp.source.src
+    if len(targets) != len(staged) or len(targets) != len(expected):
+        raise ValueError("Invalid recovery manifest.")
+    if raw_dir.is_symlink() or kept.parent.is_symlink() or kept.is_symlink() or not kept.is_file():
+        raise ValueError("Original recording is not safe to restore.")
+    if file_sha(kept) != original or any(p.exists() or p.is_symlink() for p in staged):
+        raise ValueError("Split files changed before recovery.")
+    if src not in targets and (src.exists() or src.is_symlink()):
+        raise FileExistsError(src)
+    if any(t.is_symlink() or not t.is_file() or file_sha(t) != digest for t, digest in zip(targets, expected)):
+        raise ValueError("Published split files changed before recovery.")
+    for target, path in zip(targets, staged):
+        target.rename(path)
+    kept.rename(src)
 
 
 def apply(sp: Split, raw_dir: Path) -> list[Path]:

@@ -47,6 +47,6 @@ dialog and the desktop file chooser portal where available. A custom library fol
 accessible to the sandbox. Union depends on the runtime's QML imports, with the same style fallback
 as the native install.
 
-Use Split clip in the transcript controls to preview pause-based, manual, or AI topic boundaries. AI topics require explicit consent before sending the selected transcript to the configured provider; review the labels and exact boundaries before confirming. Clips with manual edits are not yet splittable. Use the CLI or web editor for manually correcting individual words,
+Use Split clip in the transcript controls to preview pause-based, manual, or AI topic boundaries. AI topics require explicit consent before sending the selected transcript to the configured provider; review the labels and exact boundaries before confirming. Manual edits on the selected clip are carried over only when the new transcription matches unambiguously. Use the CLI or web editor for manually correcting individual words,
 editing show formats and prompts, and viewing waveforms. The native
 experience covers word cuts, playback, preparation and export. Save drafts before leaving a page.

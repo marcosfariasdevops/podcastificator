@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import (aiassist, aiprovider, audio, autocut, autoorder, clipops, contentorder, editdoc, i18n, jobs,
-               localai, settings, waveform)
+               localai, settings, waveform, split_remap, split as split_files)
 from .clips import clip_key
 from .config import EditSettings
 from .cutlist import Source, plan, word_times
@@ -264,47 +264,98 @@ class Editor:
         return {"clip": clip_id, "fill": sp.fills_gaps, "canFill": can_fill,
                 "pieces": [{"id": p.clip_id, "name": sp.name(p), "start": p.start, "end": p.end} for p in sp.pieces]}
 
-    def validate_split_selection(self, clip_id: str, saved: Selection, selection: Selection) -> None:
-        """Refuse edits that cannot be mapped across retranscription, before any mutation."""
-        default_cut = autocut.suggest(self.sources[clip_id].words, list(self.edit.autocut_phrases),
-                                      self.edit.edge_window)
-        if any(state.text.get(clip_id) or state.cut.get(clip_id, set()) != default_cut
-               for state in (saved, selection)):
-            raise i18n.Invalid("err.split_edited_clip")
+    def _split_default(self, clip_id: str) -> set[int]:
+        return autocut.suggest(self.sources[clip_id].words, list(self.edit.autocut_phrases),
+                               self.edit.edge_window)
+
+    def validate_split_selection(self, clip_id: str, selection: Selection,
+                                 boundaries: list[tuple[float, float]]) -> None:
+        """Geometric preflight. Full word matching needs the staged transcriptions."""
+        if clip_id in selection.dropped:
+            if selection.cut.get(clip_id) or selection.text.get(clip_id):
+                raise i18n.Invalid("err.split_edit_unmapped")
+            return
+        required = (selection.cut.get(clip_id, set()) ^ self._split_default(clip_id)) | set(selection.text.get(clip_id, {}))
+        try:
+            split_remap.validate_boundaries(self.sources[clip_id].words, required, boundaries)
+        except split_remap.UnmappedEdit as e:
+            raise i18n.Invalid("err.split_edit_unmapped") from e
+
+    def _write_split(self, old: str, text: str) -> str:
+        """Commit the new edit atomically; keep the previous backup if publication fails."""
+        self._current(_version(old))
+        backup = self.edit_md.with_name("edit.md.bak")
+        if backup.is_symlink() or self.edit_md.is_symlink():
+            raise i18n.Invalid("err.split_source_changed")
+        previous = backup.read_bytes() if backup.exists() else None
+        old_bytes = old.encode()
+        split_files.atomic_bytes(backup, old_bytes)
+        try:
+            self._current(_version(old))
+            split_files.atomic_bytes(self.edit_md, text.encode())
+        except BaseException:
+            if backup.is_file() and not backup.is_symlink() and backup.read_bytes() == old_bytes:
+                if previous is None:
+                    backup.unlink()
+                else:
+                    split_files.atomic_bytes(backup, previous)
+            raise
+        return _version(text)
 
     def split(self, clip_id: str, version: str, pieces: int | None = None, at: list[float] | None = None,
               fill: bool | None = None, log=print, *, selection: Selection | None = None) -> dict:
-        """Split a clip (raw/ gets the pieces, the original moves to raw/original/), prepare the pieces, and write
-        edit.md with the pieces in the clip's place: auto-cut suggestions for them, every other clip as it was.
-        Raises Conflict if edit.md changed since `version` (the page must save first), PrepareFailed if the
-        pieces were written but could not be prepared."""
+        """Split prepared audio. Snapshot clients stage, map and recover before final edit publication."""
         with self._busy:
             old = self._current(version)
             saved = self._selection(old)
             sel = saved if selection is None else selection
             sp, _ = self._split_plan(clip_id, pieces, at, fill)
-            if selection is not None:
-                self.validate_split_selection(clip_id, saved, selection)
-                # Persist pending edits before the raw clip IDs change. If preparation fails,
-                # the old edit document still contains the user's changes to the other clips.
-                if selection != saved:
-                    pending = self.preview(selection)["text"]
-                    self._write(old, pending)
-                    old = pending
             if selection is None:
                 updated, warnings, sources = clipops.apply_split(self.episode, sp, sel, transcriber=self.transcriber, log=log)
+                self._reload(sources)
+                revision = self._write(old, self.preview(updated)["text"])
             else:
-                with clipops.stage_prepared_split(self.episode, sp, transcriber=self.transcriber, log=log) as (staged, verify_source):
+                if not self.edit_md.is_file() or self.edit_md.is_symlink():
+                    raise i18n.Invalid("err.split_source_changed")
+                self.validate_split_selection(clip_id, selection, [(p.start, p.end) for p in sp.pieces])
+                with clipops.stage_prepared_split(self.episode, sp, transcriber=self.transcriber, log=log) as (staged, verify_source, words):
+                    defaults = {cid: autocut.suggest(ws, list(self.edit.autocut_phrases), self.edit.edge_window)
+                                for cid, ws in words.items()}
+                    try:
+                        mapped = split_remap.remap_edits(
+                            self.sources[clip_id].words,
+                            [split_remap.PieceTranscript(p.clip_id, p.start, p.end, words[p.clip_id]) for p in sp.pieces],
+                            sel.cut.get(clip_id, set()), set() if clip_id in sel.dropped else self._split_default(clip_id),
+                            sel.text.get(clip_id, {}), defaults)
+                    except split_remap.UnmappedEdit as e:
+                        raise i18n.Invalid("err.split_edit_unmapped") from e
+                    expected = {cid: editdoc.fingerprint(src.words) for cid, src in self.sources.items() if cid != clip_id}
+                    expected.update({cid: editdoc.fingerprint(ws) for cid, ws in words.items()})
+                    remapped = (*mapped, expected)
+                    # Pending edits become durable only after a successful mapping, before changing raw IDs.
+                    verify_source()
+                    self._current(_version(old))
+                    if selection != saved:
+                        pending = self.preview(selection)["text"]
+                        self._write_split(old, pending)
+                        old = pending
+
                     def before_publish():
-                        # Preparation and clip discovery can take minutes; recheck at publication.
                         verify_source()
                         self._current(_version(old))
 
-                    updated, warnings, sources = clipops.apply_split(self.episode, sp, sel, transcriber=self.transcriber,
-                                                                     log=log, staged=staged, before_publish=before_publish)
-            self._reload(sources)
-            text = self.preview(updated)["text"]
-            return {"version": self._write(old, text), "pieces": [p.clip_id for p in sp.pieces],
+                    cached = (self.speakers, self.sources, self.auto, self.intro, self.outro, self.outdated)
+                    try:
+                        with clipops.recoverable_publication(self.episode, sp, staged) as on_published:
+                            updated, warnings, sources = clipops.apply_split(
+                                self.episode, sp, sel, transcriber=self.transcriber, log=log, staged=staged,
+                                before_publish=before_publish, on_published=on_published, remapped=remapped)
+                            self._reload(sources)
+                            revision = self._write_split(old, self.preview(updated)["text"])
+                    except BaseException:
+                        self.speakers, self.sources, self.auto, self.intro, self.outro, self.outdated = cached
+                        raise
+            return {"version": revision, "pieces": [p.clip_id for p in sp.pieces],
                     "warnings": [w for w in warnings if not _edit_exists(w)]}
 
     def _start(self, kind: str, work, version: str | None = None) -> dict:

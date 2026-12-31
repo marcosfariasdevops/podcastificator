@@ -237,7 +237,7 @@ public sealed partial class MainWindow : Window
         var description = string.Join("\n", pieces.Select((p, i) =>
             $"{p!["id"]}: {p["start"]!.GetValue<double>():0.00}–{p["end"]!.GetValue<double>():0.00} s"
             + (labels.Length > i && !string.IsNullOrWhiteSpace(labels[i]) ? " — " + labels[i] : "")));
-        var warning = "The original audio is kept. Pieces are prepared again. Any pending edits to other clips are saved before splitting; clips with manual transcript edits cannot be split yet.";
+        var warning = "The original audio is kept. Pieces are prepared again. Pending edits are saved before splitting. Manual edits are preserved only when the new words match unambiguously; otherwise the split stops.";
         var confirm = new ContentDialog { XamlRoot = Root.XamlRoot, Title = "Review split",
             Content = new ScrollViewer { MaxHeight = 380, Content = new TextBlock { Text = warning + "\n\n" + description, TextWrapping = TextWrapping.Wrap } },
             PrimaryButtonText = "Split", CloseButtonText = "Cancel" };
