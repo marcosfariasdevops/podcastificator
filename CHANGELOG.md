@@ -8,6 +8,8 @@ formats, commands and files.
 
 ### Added
 
+- Create or edit show-format YAML and per-feature AI instructions in native KDE/WinUI settings, with built-in defaults, model choice and revision-aware CLI validation. Existing configuration formats are unchanged.
+
 - Native KDE and WinUI word selection, manual text correction and restoration independent of cuts, clip word search and keyboard actions.
 
 - Bilingual project website under `site/`, with release and documentation links and GitHub Pages deployment from `dev` once enabled.

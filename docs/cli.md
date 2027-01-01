@@ -74,7 +74,7 @@ and save. Measure longer episodes before committing to a persistent session.
   Select `--backend tinyasr` and a language code for TinyASR, or `--backend ollama` for an Ollama model.
   Whisper and TinyASR support `model install --offline` to verify existing files.
   TinyASR removes the shared language pack and keeps the voice detector.
-- `ai provider` reports the active provider and whether credentials are configured. Select one with
+- `ai provider` reports the active provider, its effective model and whether credentials are configured. Select one with
   `ai provider NAME --model MODEL`. Set API keys through the provider's environment variable.
   Selecting a cloud provider allows AI suggestion commands to send transcript text to that provider.
 - `ai suggest EPISODE FEATURE` supports `retakes`, `fillers`, `corrections`, `fit-cuts`, `names`
@@ -82,6 +82,27 @@ and save. Measure longer episodes before committing to a persistent session.
 - `ai topics EPISODE CLIP --revision REV [--pieces N] --json` suggests topic boundaries without writing. Pass `--selection -` with the current edit snapshot to include pending corrections. The response includes the revision, suggested cuts in seconds, topic labels, and a validated no-fill split preview. A stale revision fails before or after inference. This explicit AI command may send the selected clip text to the configured cloud provider; confirmation is required in native clients before invoking it. Applying the split remains a separate revision-checked operation.
 - `config get KEY` reports the effective setting. `config set KEY VALUE` accepts a plain string or
   a JSON value. Use `null` to reset a setting. Environment overrides remain effective.
+
+### Show formats and AI instructions
+
+- `formats --json` lists format IDs. `format show ID --json` returns the original UTF-8 YAML and a revision;
+  `format template --json` returns starter YAML based on the app-wide language/model defaults.
+- `format save ID - --json` reads a JSON object on stdin, `{"yaml":"...", "revision":null}` for a new
+  format or with the revision from `format show` to replace an existing one. You can also pass a JSON
+  file instead of `-`. Validation precedes publication, stale revisions are rejected, and a successful
+  save returns the exact YAML and updated revision. The editor keeps custom vocabulary, audio chains,
+  transcription options and any show-specific instructions under `ai.prompts`; comments are not rewritten.
+- `ai instruction FEATURE --json` reports the effective instruction, built-in default, custom status and revision.
+  `ai save-instruction FEATURE - --json` accepts `{"instruction":"...", "revision":"..."}` on stdin.
+  Use null for instruction to restore the default; one feature changes at a time. Features: `order`,
+  `retakes`, `fitcuts`, `eptext`, `names`, `review`, `topics`, `fillers`.
+  Show-specific `ai.prompts` overrides app-wide instructions as before.
+  Neither operation contacts the AI provider or exposes its credential fields.
+
+The KDE and WinUI Settings editors use these commands; their new configuration controls are available
+in English and Brazilian Portuguese. The show format remains YAML (including advanced fields), and
+per-episode transcription overrides and further collapsing of transcription settings remain separate
+work in #159/#162.
 
 ### Local playback previews
 
