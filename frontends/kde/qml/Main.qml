@@ -48,6 +48,19 @@ Kirigami.ApplicationWindow {
         const suggestion = {clip: episode.activeClip, words: [1], text: ["everyone"]}
         episode.suggestions = {corrections: [suggestion], proposals: []}
         episode.acceptSuggestion(suggestion, true)
+        // Overlapping AI proposals can be accepted twice. A no-op must not erase redo.
+        episode.toggleWord(0)
+        if (!episode.undoPending() || !episode.redoStack.length)
+            return false
+        const undoCount = episode.undoStack.length
+        const redoCount = episode.redoStack.length
+        const dirtyBefore = episode.dirty
+        const noOp = {clip: episode.activeClip, words: [1], text: ["everyone"]}
+        episode.suggestions = {corrections: [noOp], proposals: []}
+        episode.acceptSuggestion(noOp, true)
+        if (episode.undoStack.length !== undoCount || episode.redoStack.length !== redoCount ||
+                episode.dirty !== dirtyBefore)
+            return false
         if (episode.wordText(1) !== "everyone" || !episode.undoPending() || episode.wordText(1) === "everyone")
             return false
         if (!episode.redoPending() || episode.wordText(1) !== "everyone" || !episode.undoPending())

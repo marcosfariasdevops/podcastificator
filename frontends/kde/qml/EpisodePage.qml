@@ -131,11 +131,13 @@ Kirigami.ScrollablePage {
     }
 
     function changed(data) {
+        if (!selection || sameEdit(editState(selection), editState(data)))
+            return
         remember()
         player.stop()
         timeline = []
         selection = data
-        dirty = true
+        dirty = !savedEdit || !sameEdit(editState(selection), savedEdit)
     }
 
     function wordText(index) {
