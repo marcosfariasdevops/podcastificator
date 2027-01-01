@@ -39,6 +39,8 @@ Kirigami.ApplicationWindow {
             return false
         episode.clearCorrection(0)
         return episode.selectedText === original && JSON.stringify(episode.selection.cut) === cuts
+            && episode.clock(65) === "1:05"
+            && episode.findingText({kind: "hard_cut", start: 65}).indexOf("1:05") >= 0
     }
 
     function openFirstEpisode() {

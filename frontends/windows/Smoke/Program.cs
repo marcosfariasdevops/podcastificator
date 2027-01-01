@@ -90,6 +90,9 @@ if (args.Length > 1)
     await cli.RunAsync(["edit", "undo", episode, "--revision", applied["revision"]!.ToString()]);
     var rendered = await cli.RunAsync(["render", episode], progress: progress.Add);
     Check(File.Exists(rendered["path"]!.ToString()), "Missing rendered audio");
+    var inspected = await cli.RunAsync(["project", "inspect-render", episode, Path.GetFileName(rendered["path"]!.ToString()), "--max-points", "64"]);
+    Check(inspected["kind"]!.ToString() == "render" && inspected["scoreStatus"]!.ToString() == "current", "Render inspection missing a current score");
+    Check(((JsonArray)inspected["waveform"]!["min"]!).Count > 0, "Render inspection returned no waveform");
     var score = await cli.RunAsync(["check", episode]);
     Check(score["score"]!["overall"]!.GetValue<int>() >= 0, "Missing score");
 }

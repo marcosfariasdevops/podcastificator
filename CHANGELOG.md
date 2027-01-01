@@ -8,6 +8,8 @@ formats, commands and files.
 
 ### Added
 
+- Native KDE and WinUI inspection of a published export: waveform, playback of that export, and jumps to timed quality findings when the stored score is current.
+
 - Inspect a published export from the CLI with `project inspect-render`: bounded waveform peaks, cache freshness, and timed quality findings when the stored score still matches the file.
 
 - Native KDE and WinUI word selection, manual text correction and restoration independent of cuts, clip word search and keyboard actions.
