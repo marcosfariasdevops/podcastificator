@@ -870,5 +870,10 @@
   "whisper.speed.large-v3": "muito lento na CPU, o mais preciso",
   "whisper.speed.medium": "lento, cuidadoso",
   "whisper.speed.small": "moderado, bom para fala clara",
-  "whisper.speed.tiny": "o mais rápido, fraco com nomes e sotaques"
+  "whisper.speed.tiny": "o mais rápido, fraco com nomes e sotaques",
+  "err.format_id": "Use um identificador com letras, números, sublinhados ou hífens.",
+  "err.format_size": "O YAML do formato excede 1 MiB.",
+  "err.format_yaml": "YAML inválido. Verifique os campos, a indentação, os valores e caminhos de arquivos.",
+  "err.format_conflict": "O formato mudou desde a leitura. Leia o YAML atual antes de salvar.",
+  "err.instruction_conflict": "A instrução mudou desde a leitura. Leia-a novamente antes de salvar."
 }

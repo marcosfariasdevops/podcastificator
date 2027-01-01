@@ -79,7 +79,7 @@ class Root(TyperGroup):
             argv.insert(1, "open")  # preserve edit EPISODE [--port ...]
         args_before_separator = argv[:argv.index("--")] if "--" in argv else argv
         events = "--events" in args_before_separator
-        setup = argv[:1] in (["ai"], ["model"], ["config"], ["doctor"])
+        setup = argv[:1] in (["ai"], ["model"], ["config"], ["format"], ["doctor"])
         if not (events or "--json" in args_before_separator or setup) or "--help" in args_before_separator:
             return super().main(args=argv, **kwargs)
         standalone = kwargs.pop("standalone_mode", True)
