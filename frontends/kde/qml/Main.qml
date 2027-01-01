@@ -43,7 +43,23 @@ Kirigami.ApplicationWindow {
                 JSON.stringify(episode.selection.cut) !== cuts)
             return false
         episode.clearCorrection(0)
-        return episode.selectedText === original && JSON.stringify(episode.selection.cut) === cuts
+        if (episode.selectedText !== original || JSON.stringify(episode.selection.cut) !== cuts)
+            return false
+        const suggestion = {clip: episode.activeClip, words: [1], text: ["everyone"]}
+        episode.suggestions = {corrections: [suggestion], proposals: []}
+        episode.acceptSuggestion(suggestion, true)
+        if (episode.wordText(1) !== "everyone" || !episode.undoPending() || episode.wordText(1) === "everyone")
+            return false
+        if (!episode.redoPending() || episode.wordText(1) !== "everyone" || !episode.undoPending())
+            return false
+        const kept = episode.selection
+        episode.selection = null
+        episode.resetHistory()
+        if (episode.undoStack.length || episode.redoStack.length || episode.undoPending() || episode.redoPending())
+            return false
+        episode.selection = kept
+        episode.resetHistory()
+        return episode.undoStack.length === 0
     }
 
     function openFirstEpisode() {

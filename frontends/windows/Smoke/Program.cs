@@ -47,6 +47,19 @@ var marked = (JsonObject)JsonNode.Parse("""
     """)!;
 Check(TranscriptWord.Correct(marked, "001", 0, "olá"), "Original markup incorrectly blocks correction");
 Check(TranscriptWord.Clear(marked, "001", 0) && TranscriptWord.Display(marked, "001", 0) == "<olá>", "Original markup could not be restored");
+var history = new EditHistory();
+var beforeSuggestion = (JsonObject)JsonNode.Parse("""{"revision":"r1","cut":{},"text":{},"dropped":[],"order":["001"]}""")!;
+history.Remember(EditHistory.Snapshot(beforeSuggestion));
+beforeSuggestion["text"] = new JsonObject { ["001"] = new JsonObject { ["0"] = "corrected" } };
+var undone = history.Undo(EditHistory.Snapshot(beforeSuggestion));
+Check(undone != null && undone["text"]!.ToJsonString() == "{}", "Suggestion undo did not restore the previous text");
+var redone = history.Redo(undone!);
+Check(redone != null && redone["text"]!["001"]!["0"]!.ToString() == "corrected", "Suggestion redo lost the accepted correction");
+history.Clear();
+Check(history.UndoCount == 0 && history.RedoCount == 0 && history.Undo(EditHistory.Snapshot(beforeSuggestion)) == null,
+    "Cleared history still undid a lifecycle change");
+history.Remember(EditHistory.Snapshot(beforeSuggestion));
+Check(history.UndoCount == 1, "Failed-split history was not retained");
 var topic = (JsonObject)JsonNode.Parse("""{"revision":"rev","result":{"clip":"001","cuts":[5.25],"labels":["Opening","Discussion"]}}""")!;
 var topicPreview = TopicSplit.Read(topic, "rev", "001", 2);
 Check(topicPreview.Cuts.SequenceEqual(new[] { "5.25" }) && topicPreview.Labels[1] == "Discussion", "Topic boundaries or labels lost");

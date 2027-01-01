@@ -87,6 +87,12 @@ Kirigami.ScrollablePage {
         return JSON.stringify(a) === JSON.stringify(b)
     }
 
+    function resetHistory() {
+        undoStack = []
+        redoStack = []
+        savedEdit = selection ? editState(selection) : null
+    }
+
     function remember() {
         if (!selection)
             return
@@ -102,6 +108,8 @@ Kirigami.ScrollablePage {
     }
 
     function undoPending() {
+        if (runner.busy || !selection)
+            return false
         if (undoStack.length) {
             redoStack = redoStack.concat([editState(selection)])
             const previous = undoStack[undoStack.length - 1]
@@ -113,7 +121,7 @@ Kirigami.ScrollablePage {
     }
 
     function redoPending() {
-        if (!redoStack.length)
+        if (runner.busy || !selection || !redoStack.length)
             return false
         undoStack = undoStack.concat([editState(selection)])
         const next = redoStack[redoStack.length - 1]
@@ -256,10 +264,12 @@ Kirigami.ScrollablePage {
             changed(Object.assign({}, selection, { cut: cut }))
         }
         activeClip = item.clip
-        const remaining = Object.assign({}, suggestions)
-        const key = correction ? "corrections" : "proposals"
-        remaining[key] = remaining[key].filter(entry => entry !== item)
-        suggestions = remaining
+        if (suggestions) {
+            const remaining = Object.assign({}, suggestions)
+            const key = correction ? "corrections" : "proposals"
+            remaining[key] = (remaining[key] || []).filter(entry => entry !== item)
+            suggestions = remaining
+        }
     }
 
     function previewSplit() {
@@ -359,7 +369,7 @@ Kirigami.ScrollablePage {
     }
     Shortcut {
         sequences: [StandardKey.Redo, "Ctrl+Y"]
-        enabled: page.visible && page.redoStack.length > 0 && !runner.busy && !correctionDialog.visible && !splitDialog.visible && !confirmSplit.visible && !topicConsent.visible && !wordSearch.activeFocus
+        enabled: page.visible && !!page.selection && page.redoStack.length > 0 && !runner.busy && !correctionDialog.visible && !splitDialog.visible && !confirmSplit.visible && !topicConsent.visible && !wordSearch.activeFocus
         onActivated: page.redoPending()
     }
 
@@ -391,16 +401,12 @@ Kirigami.ScrollablePage {
                 page.selection = result
                 page.selectedWord = -1
                 page.activeClip = result.order.includes(page.activeClip) ? page.activeClip : (result.order[0] || "")
-                page.savedEdit = page.editState(result)
-                page.undoStack = []
-                page.redoStack = []
+                page.resetHistory()
                 page.dirty = false
                 break
             case "save":
                 page.selection = Object.assign({}, page.selection, { revision: result.revision })
-                page.savedEdit = page.editState(page.selection)
-                page.undoStack = []
-                page.redoStack = []
+                page.resetHistory()
                 page.dirty = false
                 page.feedback = qsTr("Transcript saved.")
                 break
@@ -419,6 +425,7 @@ Kirigami.ScrollablePage {
             case "split-save":
                 page.selection = Object.assign({}, page.selection, { revision: result.revision })
                 page.splitRevision = result.revision
+                page.resetHistory()
                 page.dirty = false
                 page.applySplit()
                 break
@@ -426,6 +433,7 @@ Kirigami.ScrollablePage {
                 page.splitPlan = null
                 page.dirty = false
                 page.selection = null
+                page.resetHistory()
                 page.activeClip = result.pieces[0]
                 page.libraryChanged()
                 page.reload()
@@ -439,6 +447,7 @@ Kirigami.ScrollablePage {
                 player.stop()
                 page.timeline = []
                 page.selection = null
+                page.resetHistory()
                 page.suggestions = null
                 page.libraryChanged()
                 page.reload()

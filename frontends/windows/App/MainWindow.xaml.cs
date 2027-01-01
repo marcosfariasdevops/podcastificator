@@ -25,8 +25,7 @@ public sealed partial class MainWindow : Window
     private CancellationTokenSource? job;
     private string? previewFile;
     private JsonArray? timeline;
-    private readonly List<JsonObject> undoStack = [];
-    private readonly List<JsonObject> redoStack = [];
+    private readonly EditHistory history = new();
     private JsonObject? savedEdit;
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(200) };
 
@@ -99,7 +98,7 @@ public sealed partial class MainWindow : Window
             Projects.SelectedItem = selected;
             if (current != null && selected == null)
             {
-                current = null; info = null; selection = null; StopPreview();
+                current = null; info = null; selection = null; history.Clear(); StopPreview();
                 Clips.ItemsSource = null; Words.ItemsSource = null; Renders.ItemsSource = null;
                 EpisodeTitle.Text = ""; ClipStatus.Text = ""; Suggestions.Children.Clear();
             }
@@ -119,14 +118,14 @@ public sealed partial class MainWindow : Window
                 Projects.SelectedItem = current;
                 return;
             }
-            current = row; selection = null; dirty = false; Suggestions.Children.Clear(); StopPreview();
+            current = row; selection = null; dirty = false; history.Clear(); Suggestions.Children.Clear(); StopPreview();
             await LoadEpisode();
         });
     }
     private async Task LoadEpisode()
     {
         EpisodeTitle.Text = current?.Title ?? "";
-        selection = null; info = null; Renders.ItemsSource = null; Clips.ItemsSource = null; Words.ItemsSource = null; ClipStatus.Text = "";
+        selection = null; info = null; history.Clear(); Renders.ItemsSource = null; Clips.ItemsSource = null; Words.ItemsSource = null; ClipStatus.Text = "";
         if (current?.Path == null) { Report(current?.Detail ?? "Select an episode.", true); return; }
         info = (JsonObject)(await cli.RunAsync(["project", "info", PathOfProject]))["project"]!;
         Renders.ItemsSource = ArrayOf(info["renders"]).Select(r => $"{r!["name"]} · score {r["score"] ?? JsonValue.Create("—")}").ToList();
@@ -138,7 +137,7 @@ public sealed partial class MainWindow : Window
     {
         StopPreview(); Suggestions.Children.Clear();
         selection = await cli.RunAsync(["edit", "show", PathOfProject]);
-        savedEdit = EditState(); undoStack.Clear(); redoStack.Clear();
+        savedEdit = EditState(); history.Clear();
         dirty = false;
         RefreshClips();
     }
@@ -185,7 +184,7 @@ public sealed partial class MainWindow : Window
         CutWord.IsEnabled = CorrectWord.IsEnabled = RestoreWord.IsEnabled = allowed;
         WordSearch.IsEnabled = FindWord.IsEnabled = hasClip;
         SaveEdits.IsEnabled = !Busy.IsActive && selection != null && dirty;
-        if (RedoEdits != null) RedoEdits.IsEnabled = !Busy.IsActive && redoStack.Count > 0;
+        if (RedoEdits != null) RedoEdits.IsEnabled = !Busy.IsActive && selection != null && history.RedoCount > 0;
         SelectedWordDetails.Text = "";
         if (allowed && Words.SelectedItem is WordRow word)
         {
@@ -197,19 +196,11 @@ public sealed partial class MainWindow : Window
     }
     private void ClipChanged(object sender, SelectionChangedEventArgs e) => RefreshWords();
     private void WordSelectionChanged(object sender, SelectionChangedEventArgs e) => UpdateWordActions();
-    private JsonObject EditState() => new()
-    {
-        ["cut"] = Edit["cut"]?.DeepClone(),
-        ["text"] = Edit["text"]?.DeepClone(),
-        ["dropped"] = Edit["dropped"]?.DeepClone(),
-        ["order"] = Edit["order"]?.DeepClone(),
-        ["revision"] = Edit["revision"]?.DeepClone()
-    };
+    private JsonObject EditState() => EditHistory.Snapshot(Edit);
     private void Remember()
     {
         if (selection == null) return;
-        undoStack.Add(EditState());
-        redoStack.Clear();
+        history.Remember(EditState());
     }
     private void ApplyEdit(JsonObject state)
     {
@@ -220,16 +211,16 @@ public sealed partial class MainWindow : Window
     }
     private bool UndoPending()
     {
-        if (undoStack.Count == 0) return false;
-        redoStack.Add(EditState());
-        var previous = undoStack[^1]; undoStack.RemoveAt(undoStack.Count - 1);
+        if (Busy.IsActive || selection == null) return false;
+        var previous = history.Undo(EditState());
+        if (previous == null) return false;
         ApplyEdit(previous); return true;
     }
     private bool RedoPending()
     {
-        if (redoStack.Count == 0) return false;
-        undoStack.Add(EditState());
-        var next = redoStack[^1]; redoStack.RemoveAt(redoStack.Count - 1);
+        if (Busy.IsActive || selection == null) return false;
+        var next = history.Redo(EditState());
+        if (next == null) return false;
         ApplyEdit(next); return true;
     }
     private void Changed() { dirty = true; StopPreview(); RefreshWords(); }
@@ -263,7 +254,7 @@ public sealed partial class MainWindow : Window
         {
             Remember();
             if (TranscriptWord.Correct(Edit, cid, word.Index, box.Text)) Changed();
-            else { undoStack.RemoveAt(undoStack.Count - 1); }
+            else history.ForgetLast();
         }
     }
     private async void CorrectWordClicked(object sender, RoutedEventArgs e) => await Execute(EditSelectedWord);
@@ -272,7 +263,7 @@ public sealed partial class MainWindow : Window
         if (Busy.IsActive || selection == null || Words.SelectedItem is not WordRow word) return;
         Remember();
         if (TranscriptWord.Clear(Edit, Clip, word.Index)) Changed();
-        else undoStack.RemoveAt(undoStack.Count - 1);
+        else history.ForgetLast();
     }
     private void FindNextWord()
     {
@@ -454,19 +445,19 @@ public sealed partial class MainWindow : Window
     private async Task Save()
     {
         var result = await cli.RunAsync(["edit", "apply", PathOfProject, "-"], Edit);
-        Edit["revision"] = result["revision"]!.DeepClone(); savedEdit = EditState(); undoStack.Clear(); redoStack.Clear(); dirty = false; RefreshWords(); Report("Transcript saved.");
+        Edit["revision"] = result["revision"]!.DeepClone(); savedEdit = EditState(); history.Clear(); dirty = false; RefreshWords(); Report("Transcript saved.");
     }
     private async void SaveClicked(object sender, RoutedEventArgs e) => await Execute(Save);
     private async void UndoClicked(object sender, RoutedEventArgs e) => await Execute(Undo);
     private void RedoClicked(object sender, RoutedEventArgs e) { if (RedoPending()) Report("Pending change restored."); }
     private void UndoAcceleratorInvoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs e)
     {
-        if (WordSearch.FocusState != FocusState.Unfocused) return;
+        if (Busy.IsActive || selection == null || WordSearch.FocusState != FocusState.Unfocused) return;
         e.Handled = true; _ = Execute(Undo);
     }
     private void RedoAcceleratorInvoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs e)
     {
-        if (WordSearch.FocusState != FocusState.Unfocused) return;
+        if (Busy.IsActive || selection == null || WordSearch.FocusState != FocusState.Unfocused) return;
         e.Handled = true; if (RedoPending()) Report("Pending change restored.");
     }
     private async Task Undo()
@@ -552,6 +543,7 @@ public sealed partial class MainWindow : Window
                         if (Busy.IsActive || selection == null) return;
                         string cid = item["clip"]!.ToString();
                         if (Edit["clips"]?[cid] == null) return;
+                        Remember();
                         var indices = ArrayOf(item["words"]);
                         if (key == "corrections") {
                             var text = (JsonObject)Edit["text"]!;
@@ -563,7 +555,6 @@ public sealed partial class MainWindow : Window
                             if (cut[cid] is not JsonArray words) { words = new JsonArray(); cut[cid] = words; }
                             foreach (var index in indices) if (!words.Any(w => JsonNode.DeepEquals(w, index))) words.Add(index!.DeepClone());
                         }
-                        Remember();
                         Clips.SelectedItem = cid; Changed(); button.IsEnabled = false;
                     };
                     card.Children.Add(button);
