@@ -430,7 +430,7 @@ public sealed partial class MainWindow : Window
     private async void PreviewClicked(object sender, RoutedEventArgs e) => await Execute(async () =>
     {
         StopPreview();
-        previewFile = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".wav");
+        previewFile = System.IO.Path.Combine(System.IO.Path.GetTempPath(), Guid.NewGuid() + ".wav");
         var result = await cli.RunAsync(["edit", "listen", PathOfProject, "-", "--out", previewFile], Edit);
         timeline = ArrayOf(result["words"]);
         var file = await global::Windows.Storage.StorageFile.GetFileFromPathAsync(previewFile);
@@ -564,7 +564,7 @@ public sealed partial class MainWindow : Window
     private void WaveformSized(object sender, SizeChangedEventArgs e) => DrawWaveform();
     private async void CheckClicked(object sender, RoutedEventArgs e) => await Execute(async () =>
     {
-        var result = await cli.RunAsync(["check", PathOfProject, "--out", Path.Combine(PathOfProject, "out", RenderName)]);
+        var result = await cli.RunAsync(["check", PathOfProject, "--out", System.IO.Path.Combine(PathOfProject, "out", RenderName)]);
         Report($"Score: {result["score"]?["overall"]}\n" + string.Join("\n", ArrayOf(result["warnings"]).Select(w => w?.ToString())));
     });
     private async void RestoreClicked(object sender, RoutedEventArgs e) => await Execute(async () =>
@@ -575,7 +575,7 @@ public sealed partial class MainWindow : Window
     });
     private async void OpenExportsClicked(object sender, RoutedEventArgs e) => await Execute(async () =>
     {
-        var folder = await global::Windows.Storage.StorageFolder.GetFolderFromPathAsync(Path.Combine(PathOfProject, "out"));
+        var folder = await global::Windows.Storage.StorageFolder.GetFolderFromPathAsync(System.IO.Path.Combine(PathOfProject, "out"));
         await global::Windows.System.Launcher.LaunchFolderAsync(folder);
     });
     private async void SuggestClicked(object sender, RoutedEventArgs e) => await Execute(async () =>
