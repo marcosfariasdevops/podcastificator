@@ -24,7 +24,7 @@
   <div class="wrap hero-content">
     <div>
       <h1>Edit a podcast by editing its transcript.</h1>
-      <p class="lead">Import the recordings, transcribe them on your computer, cut the words you don't need and export the episode.</p>
+      <p class="lead">A local desktop podcast editor for Linux and Windows. Import recordings, transcribe on your computer, edit by text and export a finished episode.</p>
       <div class="actions"><a class="button primary" href="#download">Download</a><a class="button secondary" href="https://github.com/marcosfariasdevops/podcastificator/tree/main/docs">Read the docs</a></div>
       <p class="note">Free software · GPL-3.0-or-later · No account required</p>
     </div>
@@ -46,7 +46,7 @@
   <div class="section-intro"><h2>From recordings to an episode</h2><p>Work with the files you already have, including separately recorded questions and answers.</p></div>
   <ol class="steps">
     <li><h3>Import and prepare</h3><p>Order clips, clean up audio with the show's filters, then transcribe locally with Whisper.</p></li>
-    <li><h3>Edit the text</h3><p>Strike words, reorder or drop a clip and preview the cuts before exporting.</p></li>
+    <li><h3>Edit the text</h3><p>Select words to cut, restore or correct, reorder clips and listen to the edited preview before exporting.</p></li>
     <li><h3>Export and check</h3><p>Render a loudness-mastered audio file and check silence, speech cutoffs, clipping and other problems.</p></li>
   </ol>
 </section>
@@ -56,18 +56,18 @@
     <div class="feature-stack">
       <article><h3>One format per show</h3><p>Set speakers, audio filters, maximum duration, loudness, intro and outro in a reusable YAML format.</p></article>
       <article><h3>Keep earlier exports</h3><p>Each render has its own version and cut list. Compare scores or restore a previous edit.</p></article>
-      <article><h3>Use the editor or the CLI</h3><p>Open the editing page, or prepare, edit and render a project from the command line.</p></article>
+      <article><h3>Native desktop workspace</h3><p>Manage projects, prepare recordings, edit transcripts and export from KDE/Kirigami or Windows WinUI 3. The shared command line also works independently.</p></article>
     </div>
   </div>
 </section>
 <section id="download" class="wrap section downloads">
-  <div class="section-intro"><h2>Download Podcastificator</h2><p>Releases and installation instructions are on GitHub. The project is still before 1.0.</p></div>
+  <div class="section-intro"><h2>Download Podcastificator</h2><p>Choose a native desktop preview or a supported fallback. Podcastificator is still before 1.0.</p></div>
   <div class="platforms">
-    <article><h3>Linux</h3><p>Flatpak package with the GTK window and the command line. The first preparation downloads the transcription model; processing runs on the CPU.</p><a class="inline-link" href="https://github.com/marcosfariasdevops/podcastificator/releases/latest">Get the latest release &rarr;</a><a class="sub-link" href="https://github.com/marcosfariasdevops/podcastificator/blob/main/docs/flatpak.md">Flatpak guide</a></article>
-    <article><h3>Windows <span class="status">Preview</span></h3><p>x64 preview ZIP. Extract the whole archive, then open Podcastificator.exe; the editor opens in your default browser. These builds have no publisher signature.</p><a class="inline-link" href="https://github.com/marcosfariasdevops/podcastificator/releases/latest">See release files &rarr;</a><a class="sub-link" href="https://github.com/marcosfariasdevops/podcastificator#install">Installation notes</a></article>
-    <article><h3>macOS <span class="status">Preview</span></h3><p>Apple Silicon preview ZIP. Extract the whole archive, then open Podcastificator.app; the editor opens in your default browser. The package may lack notarization or a publisher signature.</p><a class="inline-link" href="https://github.com/marcosfariasdevops/podcastificator/releases/latest">See release files &rarr;</a><a class="sub-link" href="https://github.com/marcosfariasdevops/podcastificator#install">Installation notes</a></article>
+    <article><h3>Linux · KDE <span class="status">Native preview</span></h3><p>Kirigami desktop editor for x86-64, with the CLI and audio processing bundled in <code>podcastificator-kde.flatpak</code>. Uses the KDE runtime.</p><a class="inline-link" href="https://github.com/marcosfariasdevops/podcastificator/releases/latest">See release files &rarr;</a><a class="sub-link" href="https://github.com/marcosfariasdevops/podcastificator/blob/main/docs/kde.md">KDE installation guide</a></article>
+    <article><h3>Windows <span class="status">Native preview</span></h3><p>WinUI 3 desktop editor for x64, no browser server required. Extract the entire <code>Podcastificator-Windows-native-x64.zip</code> and open Podcastificator.exe. Unsigned preview.</p><a class="inline-link" href="https://github.com/marcosfariasdevops/podcastificator/releases/latest">See release files &rarr;</a><a class="sub-link" href="https://github.com/marcosfariasdevops/podcastificator/blob/main/docs/windows.md">Windows installation guide</a></article>
+    <article><h3>macOS <span class="status">Browser preview</span></h3><p>Apple Silicon ZIP. Extract the archive and open Podcastificator.app to launch the local browser editor. Publisher signing and notarization are not provided.</p><a class="inline-link" href="https://github.com/marcosfariasdevops/podcastificator/releases/latest">See release files &rarr;</a><a class="sub-link" href="https://github.com/marcosfariasdevops/podcastificator#install">Installation notes</a></article>
   </div>
-  <p class="release-note">Native KDE and Windows interfaces are coming soon and are being developed on <a href="https://github.com/marcosfariasdevops/podcastificator/tree/dev">dev</a>. The published Windows and macOS builds open the local editor in the browser. Check the release notes for what is available in each published build.</p>
+  <p class="release-note">Prefer the previous UI? The GTK Flatpak for Linux (<code>podcastificator.flatpak</code>) and Windows browser ZIP (<code>Podcastificator-Windows-x64.zip</code>) are still available. See the <a href="https://github.com/marcosfariasdevops/podcastificator/releases/latest">release notes</a> for native preview limitations. Advanced show formats and prompts can still be edited via the CLI or browser editor where not available natively. No production-signed MSIX is provided.</p>
 </section>
 </main>
 <footer class="footer"><div class="wrap footer-inner">

@@ -57,6 +57,12 @@ class SiteTest(unittest.TestCase):
                 self.assertIn("#main", page.links)
                 self.assertIn("https://github.com/marcosfariasdevops/podcastificator/releases/latest", page.links)
                 self.assertIn("pt-br/" if lang == "en" else "../", page.links)
+                html = path.read_text(encoding="utf-8")
+                for asset in ("podcastificator-kde.flatpak", "Podcastificator-Windows-native-x64.zip",
+                              "podcastificator.flatpak", "Podcastificator-Windows-x64.zip"):
+                    self.assertIn(asset, html)
+                self.assertNotIn("coming soon", html)
+                self.assertNotIn("chegam em breve", html)
                 for link in page.links:
                     url = urlsplit(link)
                     if url.scheme:

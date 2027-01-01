@@ -24,7 +24,7 @@
   <div class="wrap hero-content">
     <div>
       <h1>Edite seu podcast pelo texto da transcrição.</h1>
-      <p class="lead">Importe as gravações, transcreva no seu computador, corte as palavras que não precisa e exporte o episódio.</p>
+      <p class="lead">Editor de podcasts para desktop, com processamento local no Linux e Windows. Importe gravações, transcreva no computador, edite pelo texto e exporte o episódio.</p>
       <div class="actions"><a class="button primary" href="#download">Baixar</a><a class="button secondary" href="https://github.com/marcosfariasdevops/podcastificator/tree/main/docs">Documentação</a></div>
       <p class="note">Software livre · GPL-3.0-or-later · Sem conta</p>
     </div>
@@ -46,7 +46,7 @@
   <div class="section-intro"><h2>Das gravações ao episódio</h2><p>Trabalhe com os arquivos que já tem, inclusive perguntas e respostas gravadas separadamente.</p></div>
   <ol class="steps">
     <li><h3>Importe e prepare</h3><p>Organize os clipes, trate o áudio com os filtros do programa e transcreva localmente com Whisper.</p></li>
-    <li><h3>Edite o texto</h3><p>Risque palavras, reordene ou exclua um clipe e ouça os cortes antes de exportar.</p></li>
+    <li><h3>Edite o texto</h3><p>Selecione palavras para cortar, restaurar ou corrigir, reorganize clipes e ouça a prévia editada antes de exportar.</p></li>
     <li><h3>Exporte e confira</h3><p>Gere o áudio com o volume masterizado e verifique silêncio, cortes na fala, clipping e outros problemas.</p></li>
   </ol>
 </section>
@@ -56,18 +56,18 @@
     <div class="feature-stack">
       <article><h3>Um formato para cada programa</h3><p>Defina falantes, filtros, duração máxima, volume, abertura e encerramento em um formato YAML reutilizável.</p></article>
       <article><h3>Guarde as versões anteriores</h3><p>Cada exportação tem uma versão e uma lista de cortes. Compare notas ou restaure uma edição anterior.</p></article>
-      <article><h3>Editor ou linha de comando</h3><p>Abra a página de edição ou prepare, edite e exporte um projeto pelo terminal.</p></article>
+      <article><h3>Ambiente de trabalho nativo</h3><p>Gerencie projetos, prepare gravações, edite transcrições e exporte no KDE/Kirigami ou no Windows WinUI 3. A linha de comando compartilhada também funciona de forma independente.</p></article>
     </div>
   </div>
 </section>
 <section id="download" class="wrap section downloads">
-  <div class="section-intro"><h2>Baixe o Podcastificator</h2><p>Os lançamentos e instruções de instalação estão no GitHub. O projeto ainda não chegou à versão 1.0.</p></div>
+  <div class="section-intro"><h2>Baixe o Podcastificator</h2><p>Escolha uma prévia desktop nativa ou uma alternativa disponível. O Podcastificator ainda não chegou à versão 1.0.</p></div>
   <div class="platforms">
-    <article><h3>Linux</h3><p>Pacote Flatpak com a janela GTK e a linha de comando. O primeiro preparo baixa o modelo de transcrição; o processamento roda na CPU.</p><a class="inline-link" href="https://github.com/marcosfariasdevops/podcastificator/releases/latest">Baixar a versão mais recente &rarr;</a><a class="sub-link" href="https://github.com/marcosfariasdevops/podcastificator/blob/main/docs/flatpak.md">Guia do Flatpak</a></article>
-    <article><h3>Windows <span class="status">Prévia</span></h3><p>ZIP de prévia x64. Extraia o arquivo inteiro e abra Podcastificator.exe; o editor abre no navegador padrão. Esses pacotes não têm assinatura de distribuidor.</p><a class="inline-link" href="https://github.com/marcosfariasdevops/podcastificator/releases/latest">Ver arquivos do lançamento &rarr;</a><a class="sub-link" href="https://github.com/marcosfariasdevops/podcastificator/blob/main/README.pt-BR.md">Instruções de instalação</a></article>
-    <article><h3>macOS <span class="status">Prévia</span></h3><p>ZIP de prévia para Apple Silicon. Extraia o arquivo inteiro e abra Podcastificator.app; o editor abre no navegador padrão. O pacote pode não ter assinatura ou notarização.</p><a class="inline-link" href="https://github.com/marcosfariasdevops/podcastificator/releases/latest">Ver arquivos do lançamento &rarr;</a><a class="sub-link" href="https://github.com/marcosfariasdevops/podcastificator/blob/main/README.pt-BR.md">Instruções de instalação</a></article>
+    <article><h3>Linux · KDE <span class="status">Prévia nativa</span></h3><p>Editor desktop Kirigami para x86-64, com CLI e processamento de áudio incluídos no <code>podcastificator-kde.flatpak</code>. Usa o runtime KDE.</p><a class="inline-link" href="https://github.com/marcosfariasdevops/podcastificator/releases/latest">Ver arquivos da versão &rarr;</a><a class="sub-link" href="https://github.com/marcosfariasdevops/podcastificator/blob/main/docs/kde.md">Guia de instalação KDE</a></article>
+    <article><h3>Windows <span class="status">Prévia nativa</span></h3><p>Editor desktop WinUI 3 para x64, sem servidor no navegador. Extraia todo o <code>Podcastificator-Windows-native-x64.zip</code> e abra Podcastificator.exe. Prévia sem assinatura.</p><a class="inline-link" href="https://github.com/marcosfariasdevops/podcastificator/releases/latest">Ver arquivos da versão &rarr;</a><a class="sub-link" href="https://github.com/marcosfariasdevops/podcastificator/blob/main/docs/windows.md">Guia de instalação Windows</a></article>
+    <article><h3>macOS <span class="status">Prévia web local</span></h3><p>ZIP para Apple Silicon. Extraia o arquivo e abra Podcastificator.app para iniciar o editor local no navegador. Sem assinatura de distribuidor ou notarização.</p><a class="inline-link" href="https://github.com/marcosfariasdevops/podcastificator/releases/latest">Ver arquivos da versão &rarr;</a><a class="sub-link" href="https://github.com/marcosfariasdevops/podcastificator/blob/main/README.pt-BR.md">Instruções de instalação</a></article>
   </div>
-  <p class="release-note">As interfaces nativas do KDE e do Windows chegam em breve e estão em desenvolvimento na <a href="https://github.com/marcosfariasdevops/podcastificator/tree/dev">dev</a>. Os pacotes publicados de Windows e macOS abrem o editor local no navegador. Consulte as notas da versão para saber o que já está disponível nos pacotes publicados.</p>
+  <p class="release-note">Prefere a interface anterior? O Flatpak GTK para Linux (<code>podcastificator.flatpak</code>) e o ZIP do editor no navegador para Windows (<code>Podcastificator-Windows-x64.zip</code>) continuam disponíveis. Consulte as <a href="https://github.com/marcosfariasdevops/podcastificator/releases/latest">notas da versão</a> para as limitações das prévias nativas. Formatos e instruções de IA avançados podem ser editados pela CLI ou pelo editor web quando não estiverem disponíveis nativamente. Não há MSIX com assinatura de produção.</p>
 </section>
 </main>
 <footer class="footer"><div class="wrap footer-inner">
