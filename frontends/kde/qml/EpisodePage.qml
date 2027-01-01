@@ -26,6 +26,9 @@ Kirigami.ScrollablePage {
     property bool dirty: false
     property var timeline: []
     property var score: null
+    property var inspection: null
+    property string inspectingName: ""
+    property real pendingSeek: -1
     property var suggestions: null
     property var splitPlan: null
     property var splitLabels: []
@@ -212,6 +215,65 @@ Kirigami.ScrollablePage {
         suggestions = remaining
     }
 
+    function clock(seconds) {
+        const total = Math.max(0, Math.floor(seconds || 0))
+        const minutes = Math.floor(total / 60)
+        const rest = total % 60
+        return minutes + ":" + (rest < 10 ? "0" : "") + rest
+    }
+
+    function findingText(finding) {
+        if (!finding)
+            return ""
+        if (finding.kind === "dead_air")
+            return qsTr("Dead air %1–%2").arg(clock(finding.start)).arg(clock(finding.end))
+        if (finding.kind === "hard_cut")
+            return qsTr("Hard cut at %1").arg(clock(finding.start))
+        if (finding.kind === "filler")
+            return qsTr("Filler “%1” at %2").arg(finding.text).arg(clock(finding.start))
+        return qsTr("Finding at %1").arg(clock(finding.start))
+    }
+
+    function clearInspection() {
+        inspection = null
+        inspectingName = ""
+        pendingSeek = -1
+        exportPlayer.stop()
+        exportPlayer.source = ""
+    }
+
+    function inspectExport(name) {
+        player.stop()
+        clearInspection()
+        inspectingName = name
+        run("inspect", ["project", "inspect-render", project.path, name, "--max-points", "512"], null, true)
+    }
+
+    function playExport() {
+        if (!inspection || !inspection.url)
+            return
+        player.stop()
+        exportPlayer.source = inspection.url
+        exportPlayer.play()
+        applyPendingSeek()
+    }
+
+    function applyPendingSeek() {
+        if (pendingSeek < 0 || !inspection)
+            return
+        if (!exportPlayer.seekable)
+            return
+        exportPlayer.position = Math.max(0, Math.min(inspection.waveform.duration, pendingSeek)) * 1000
+        pendingSeek = -1
+    }
+
+    function seekExport(seconds) {
+        if (!inspection)
+            return
+        pendingSeek = seconds
+        playExport()
+    }
+
     function previewSplit() {
         splitLabels = []
         if (splitMode.currentIndex === 2) {
@@ -313,6 +375,8 @@ Kirigami.ScrollablePage {
                 return
             page.action = ""
             if (error) {
+                if (action === "inspect")
+                    page.clearInspection()
                 page.feedback = error
                 page.failed = true
                 return
@@ -380,11 +444,25 @@ Kirigami.ScrollablePage {
                 page.reload()
                 break
             case "listen":
+                page.pendingSeek = -1
+                exportPlayer.stop()
                 page.timeline = result.words
                 player.source = result.url
                 player.play()
                 break
+            case "inspect":
+                if (result.name !== page.inspectingName)
+                    break
+                page.inspection = result
+                page.feedback = result.scoreStatus === "current"
+                    ? qsTr("Inspecting published export %1.").arg(result.name)
+                    : qsTr("Published export %1 has a %2 quality score. Check it before jumping to findings.")
+                        .arg(result.name).arg(result.scoreStatus)
+                page.failed = false
+                waveCanvas.requestPaint()
+                break
             case "check":
+                page.clearInspection()
                 page.score = result.score
                 page.feedback = result.warnings.join("\n") || qsTr("Quality check complete.")
                 break
@@ -404,6 +482,18 @@ Kirigami.ScrollablePage {
                 page.activeClip = word[2]
         }
         onErrorOccurred: function(error, errorString) {
+            page.feedback = errorString
+            page.failed = true
+        }
+    }
+
+    MediaPlayer {
+        id: exportPlayer
+        audioOutput: AudioOutput {}
+        onPositionChanged: waveCanvas.requestPaint()
+        onSeekableChanged: page.applyPendingSeek()
+        onErrorOccurred: function(error, errorString) {
+            page.pendingSeek = -1
             page.feedback = errorString
             page.failed = true
         }
@@ -821,11 +911,21 @@ Kirigami.ScrollablePage {
                             elide: Text.ElideRight
                         }
                         Controls.Button {
+                            objectName: "inspectExport"
+                            text: qsTr("Inspect")
+                            enabled: !runner.busy
+                            Accessible.name: qsTr("Inspect published export %1").arg(exportRow.modelData.name)
+                            onClicked: page.inspectExport(exportRow.modelData.name)
+                        }
+                        Controls.Button {
                             objectName: "checkExport"
                             text: qsTr("Check")
                             enabled: !runner.busy
-                            onClicked: page.run("check", ["check", page.project.path, "--out",
-                                page.project.path + "/out/" + exportRow.modelData.name])
+                            onClicked: {
+                                page.clearInspection()
+                                page.run("check", ["check", page.project.path, "--out",
+                                    page.project.path + "/out/" + exportRow.modelData.name])
+                            }
                         }
                         Controls.Button {
                             text: qsTr("Restore cuts")
@@ -840,6 +940,102 @@ Kirigami.ScrollablePage {
                     visible: page.score !== null
                     text: page.score ? qsTr("Quality score %1/100").arg(page.score.overall) : ""
                     wrapMode: Text.Wrap
+                }
+                Controls.Label {
+                    Layout.fillWidth: true
+                    visible: page.inspection !== null
+                    text: page.inspection
+                        ? qsTr("Published export %1 · %2 · score %3")
+                            .arg(page.inspection.name)
+                            .arg(page.clock(page.inspection.waveform.duration))
+                            .arg(page.inspection.scoreStatus)
+                        : ""
+                    wrapMode: Text.Wrap
+                    textFormat: Text.PlainText
+                }
+                Canvas {
+                    id: waveCanvas
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 72
+                    visible: page.inspection !== null
+                    Accessible.name: qsTr("Export waveform")
+                    Accessible.description: qsTr("Click to play the published export from that time.")
+                    onPaint: {
+                        const ctx = getContext("2d")
+                        ctx.reset()
+                        if (!page.inspection)
+                            return
+                        const wave = page.inspection.waveform
+                        const n = wave.max.length
+                        if (!n || wave.duration <= 0)
+                            return
+                        const mid = height / 2
+                        ctx.fillStyle = "#d0d0d0"
+                        for (const gap of wave.silences)
+                            ctx.fillRect(gap[0] / wave.duration * width, 0,
+                                         Math.max(2, (gap[1] - gap[0]) / wave.duration * width), height)
+                        ctx.fillStyle = Kirigami.Theme.textColor
+                        for (let px = 0; px < width; ++px) {
+                            const a = Math.floor(px / width * n)
+                            const b = Math.max(a + 1, Math.floor((px + 1) / width * n))
+                            let lo = 0
+                            let hi = 0
+                            for (let k = a; k < b && k < n; ++k) {
+                                if (wave.min[k] < lo) lo = wave.min[k]
+                                if (wave.max[k] > hi) hi = wave.max[k]
+                            }
+                            const top = mid - Math.min(1, hi) * mid
+                            const bot = mid - Math.max(-1, lo) * mid
+                            ctx.fillRect(px, top, 1, Math.max(1, bot - top))
+                        }
+                        if (exportPlayer.playbackState !== MediaPlayer.StoppedState) {
+                            ctx.fillStyle = Kirigami.Theme.highlightColor
+                            ctx.fillRect(exportPlayer.position / 1000 / wave.duration * width, 0, 2, height)
+                        }
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        enabled: !runner.busy && page.inspection !== null
+                        onClicked: mouse => page.seekExport(mouse.x / width * page.inspection.waveform.duration)
+                    }
+                    onWidthChanged: requestPaint()
+                    onVisibleChanged: if (visible) requestPaint()
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    visible: page.inspection !== null
+                    Controls.Button {
+                        text: exportPlayer.playbackState === MediaPlayer.PlayingState
+                            ? qsTr("Pause export") : qsTr("Play export")
+                        enabled: !runner.busy && page.inspection !== null
+                        onClicked: {
+                            if (exportPlayer.playbackState === MediaPlayer.PlayingState)
+                                exportPlayer.pause()
+                            else
+                                page.playExport()
+                        }
+                    }
+                    Controls.Slider {
+                        Layout.fillWidth: true
+                        visible: page.inspection !== null
+                        from: 0
+                        to: page.inspection ? Math.max(1, page.inspection.waveform.duration * 1000) : 1
+                        value: exportPlayer.position
+                        enabled: exportPlayer.seekable
+                        Accessible.name: qsTr("Export position")
+                        onMoved: exportPlayer.position = value
+                    }
+                }
+                Repeater {
+                    model: page.inspection && page.inspection.scoreStatus === "current" ? page.inspection.findings : []
+                    Controls.Button {
+                        Layout.fillWidth: true
+                        required property var modelData
+                        text: page.findingText(modelData)
+                        Accessible.name: page.findingText(modelData)
+                        enabled: !runner.busy
+                        onClicked: page.seekExport(modelData.start)
+                    }
                 }
             }
         }

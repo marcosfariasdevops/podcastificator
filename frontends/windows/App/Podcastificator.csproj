@@ -18,5 +18,6 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.7.260114001" />
     <Compile Include="../CliClient.cs" Link="CliClient.cs" />
+    <Compile Include="../Inspection.cs" Link="Inspection.cs" />
   </ItemGroup>
 </Project>
