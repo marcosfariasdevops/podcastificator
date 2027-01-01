@@ -8,6 +8,8 @@ formats, commands and files.
 
 ### Added
 
+- Inspect a published export from the CLI with `project inspect-render`: bounded waveform peaks, cache freshness, and timed quality findings when the stored score still matches the file.
+
 - WinUI uses an adaptive library/editor layout and a native overflow command bar so actions remain reachable in compact windows.
 
 - Native KDE and WinUI word selection, manual text correction and restoration independent of cuts, clip word search and keyboard actions.

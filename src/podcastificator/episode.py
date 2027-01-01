@@ -22,7 +22,7 @@ from pathlib import Path
 
 import yaml
 
-from . import jobs
+from . import jobs, waveform
 from . import aiassist, aiprovider, audio, autocut, autoorder, check, contentorder, editdoc, fix, i18n, localai, render, settings
 from .clips import Clip, clip_key, discover, duplicates
 from .config import CODECS, Format, load_format, safe_join
@@ -389,9 +389,12 @@ class Episode:
         """`notes` plus what checking the render `out` finds, and its score. Both are kept beside the render, so the
         renders list can show them later, with whether it was auto-fixed, how far clips could be sped up and to what target, so a
         later check plays the same cut."""
+        stamp = waveform.source_stamp(out)
         more, sc = check.episode(out, cut, ready, self.fmt.output.loudness, self.fmt.check, self.fmt.max_duration)
         notes = notes + more
-        sc = {**sc, "notes": notes, "fixed": fixed, "max_speedup": speedup, "target": target}
+        if waveform.source_stamp(out) != stamp:
+            raise i18n.Invalid("err.render_changed")
+        sc = {**sc, "notes": notes, "fixed": fixed, "max_speedup": speedup, "target": target, "render_source": stamp}
         jobs.checkpoint(final=True)
         score_file(out).write_text(json.dumps(sc, ensure_ascii=False, indent=1))
         return notes, sc

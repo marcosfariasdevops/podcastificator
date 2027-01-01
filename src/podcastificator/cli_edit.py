@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from math import isfinite
 import sys
 from tempfile import TemporaryDirectory
 from pathlib import Path
@@ -10,11 +11,11 @@ from typing import Annotated
 
 import typer
 
-from . import audio, i18n, projects, render, settings, split
+from . import audio, i18n, projects, protocol, render, settings, split, waveform
 from .cutlist import word_times
 from .clips import AUDIO_EXT
 from .editor import Editor
-from .episode import Episode
+from .episode import Episode, read_score, renders, score_file
 from .protocol import emit
 
 Json = Annotated[bool, typer.Option("--json", help="Print one compact JSON document.")]
@@ -39,6 +40,67 @@ def info(episode: Path, as_json: Json = False):
     if "error" in row:
         raise ValueError(row["error"])
     emit({"project": row}, compact=as_json)
+
+
+def _valid_findings(findings, duration):
+    def time(value):
+        return type(value) in (float, int) and 0 <= value <= duration + .25 and isfinite(value)
+
+    if not isinstance(findings, list):
+        return False
+    for finding in findings:
+        if not isinstance(finding, dict) or not time(finding.get("start")):
+            return False
+        kind = finding.get("kind")
+        if kind == "dead_air":
+            if not time(finding.get("end")) or finding["end"] < finding["start"]:
+                return False
+        elif kind == "filler":
+            if not isinstance(finding.get("text"), str):
+                return False
+        elif kind != "hard_cut":
+            return False
+    return True
+
+
+@project.command("inspect-render")
+def inspect_render(episode: Path, name: str, max_points: Annotated[int, typer.Option("--max-points", min=64, max=4096)] = 1024,
+                   events: bool = False, cancel_file: Path | None = None, as_json: Json = False):
+    """Read the waveform and timed findings of a published episode export (not a preview)."""
+    if events and as_json or cancel_file is not None and not events:
+        raise typer.BadParameter("Use either --json or --events; --cancel-file requires --events.")
+
+    def work(log):
+        ep = Episode.open(episode)
+        path = next((f for f in renders(ep.out) if f.name == name), None)
+        if path is None or path.is_symlink() or ep.out.is_symlink():
+            raise i18n.Missing("err.not_render", name=name)
+        stamp = waveform.source_stamp(path)
+        log(i18n.Note("log.inspect_render", name=name))
+        try:
+            data = waveform.reduced(waveform.peaks(path), max_points)
+        except i18n.Coded:
+            raise
+        except (RuntimeError, OSError, ValueError) as e:
+            raise i18n.Invalid("err.cannot_read", name=name, detail=i18n.t("err.audio_decode")) from e
+        score = None if score_file(path).is_symlink() else read_score(path)
+        overall = score.get("overall") if score is not None else None
+        current = (score is not None and type(overall) in (int, float) and 0 <= overall <= 100
+                   and score.get("render_source") == stamp
+                   and _valid_findings(score.get("findings"), data["duration"]))
+        localized = None
+        if current:
+            try:
+                localized = i18n.localize(score)
+            except (TypeError, ValueError, KeyError, AttributeError):
+                current = False
+        if waveform.source_stamp(path) != stamp or data["source"] != stamp:
+            raise i18n.Invalid("err.render_changed")
+        return {"name": name, "kind": "render", "url": path.resolve().as_uri(),
+                "waveform": data, "scoreStatus": "current" if current else ("stale" if score else "missing"),
+                "score": localized if current else None, "findings": score["findings"] if current else []}
+
+    return protocol.run("inspect-render", work, events, cancel_file)
 
 
 @project.command("import")
