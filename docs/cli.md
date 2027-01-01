@@ -43,6 +43,14 @@ Wait for the exit code. Active subprocesses finish and a clip rebuild completes 
 Once final output publication begins, the operation finishes normally. Forcefully terminating a Windows
 process bypasses cleanup.
 
+## Render inspection
+
+`project inspect-render EPISODE RENDER_NAME --max-points 1024 --json` reads an existing export by its exact name from the episode's render history. No prepared transcripts or audio analysis inside a GUI is needed. Use `--events` with `--cancel-file` for cancellable decoding.
+
+The reply contains `name`, `kind: "render"`, a file URI in `url`, and `waveform` with `step` and `duration` in seconds, equally sized `min` and `max` arrays, and `silences` as pairs of seconds. The point limit (64–4096) bounds the number of pairs; coarser blocks retain their extrema. The last block may be partial. A cache is rebuilt if the source size or modification time changes or if cache data are malformed.
+
+`scoreStatus` is `current`, `stale`, or `missing`. Only a current score includes `score` and timed `findings` (each with `kind` and `start`; dead air also has `end`, filler also has `text`). Otherwise the score is null and findings are empty: recheck the render before offering jumps to findings. Older scores without a source stamp are stale. All finding times are render time, not source-clip time.
+
 ## Projects and transcript edits
 
 Use `project create TITLE -f FORMAT`, `project import EPISODE AUDIO...` and `project info EPISODE`
