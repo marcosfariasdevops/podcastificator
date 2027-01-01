@@ -4,6 +4,7 @@
 #include <QDir>
 #include <QQuickStyle>
 #include <QTimer>
+#include <QVariant>
 
 static bool has_module(const QQmlApplicationEngine& engine, const QString& module)
 {
@@ -56,6 +57,12 @@ void verify_library(const QQmlApplicationEngine& engine)
                 return;
             }
             if (!root->property("episodeLoaded").toBool()) {
+                return;
+            }
+            QVariant passed;
+            if (!QMetaObject::invokeMethod(root, "verifyFirstEpisodeEdit", Q_RETURN_ARG(QVariant, passed)) || !passed.toBool()) {
+                qWarning() << "Native word correction smoke failed";
+                QCoreApplication::exit(1);
                 return;
             }
         }

@@ -3,6 +3,7 @@
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
  Title="Podcastificator">
  <Grid x:Name="Root" Padding="20" RowSpacing="12" ColumnSpacing="18">
+  <Grid.KeyboardAccelerators><KeyboardAccelerator Key="F" Modifiers="Control" Invoked="FindAcceleratorInvoked"/></Grid.KeyboardAccelerators>
   <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
   <Grid.ColumnDefinitions><ColumnDefinition Width="260"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
   <TextBlock Grid.ColumnSpan="2" Text="Podcastificator" Style="{StaticResource TitleTextBlockStyle}"/>
@@ -41,11 +42,22 @@
      <Button Content="Split clip" Click="SplitClicked"/>
     </StackPanel>
     <TextBlock x:Name="ClipStatus" TextWrapping="Wrap"/>
-    <GridView x:Name="Words" SelectionMode="None" IsItemClickEnabled="True" ItemClick="WordClicked" MaxHeight="330">
+    <GridView x:Name="Words" SelectionMode="Single" SelectionChanged="WordSelectionChanged" KeyDown="WordsKeyDown" MaxHeight="330" AutomationProperties.Name="Transcript words">
      <GridView.ItemsPanel><ItemsPanelTemplate><ItemsWrapGrid Orientation="Horizontal"/></ItemsPanelTemplate></GridView.ItemsPanel>
+     <GridView.ItemTemplate><DataTemplate><TextBlock Text="{Binding Label}" AutomationProperties.Name="{Binding Description}" TextWrapping="Wrap"/></DataTemplate></GridView.ItemTemplate>
     </GridView>
+    <TextBlock x:Name="SelectedWordDetails" TextWrapping="Wrap"/>
+    <StackPanel Orientation="Horizontal" Spacing="6">
+     <Button x:Name="CutWord" Content="Cut word" IsEnabled="False" Click="CutWordClicked" ToolTipService.ToolTip="Delete"/>
+     <Button x:Name="CorrectWord" Content="Correct word" IsEnabled="False" Click="CorrectWordClicked" ToolTipService.ToolTip="F2"/>
+     <Button x:Name="RestoreWord" Content="Original text" IsEnabled="False" Click="RestoreWordClicked"/>
+    </StackPanel>
+    <StackPanel Orientation="Horizontal" Spacing="6">
+     <TextBox x:Name="WordSearch" Width="220" PlaceholderText="Find in clip" AutomationProperties.Name="Find in clip" IsEnabled="False" KeyDown="WordSearchKeyDown"/>
+     <Button x:Name="FindWord" Content="Find next" IsEnabled="False" Click="FindWordClicked" ToolTipService.ToolTip="F3"/>
+    </StackPanel>
     <StackPanel Orientation="Horizontal" Spacing="8">
-     <Button Content="Save cuts" Click="SaveClicked"/>
+     <Button x:Name="SaveEdits" Content="Save edits" IsEnabled="False" Click="SaveClicked"><Button.KeyboardAccelerators><KeyboardAccelerator Key="S" Modifiers="Control"/></Button.KeyboardAccelerators></Button>
      <Button Content="Undo" Click="UndoClicked"/>
      <Button Content="Play preview" Click="PreviewClicked"/>
     </StackPanel>

@@ -166,3 +166,54 @@ public sealed record TopicSplit(string[] Cuts, string[] Labels)
         return new TopicSplit(boundaries.ToArray(), titles.ToArray());
     }
 }
+
+    
+public static class TranscriptWord
+{
+    public static string Original(JsonObject snapshot, string clip, int index)
+    {
+        if (snapshot["clips"]?[clip]?["words"] is not JsonArray words ||
+            index < 0 || index >= words.Count || words[index]?["t"] is not JsonValue token ||
+            !token.TryGetValue<string>(out var text))
+            throw new CliException("Select a word from the current transcript.");
+        return text.Trim();
+    }
+
+    public static string Display(JsonObject snapshot, string clip, int index) =>
+        snapshot["text"]?[clip]?[index.ToString()]?.ToString() ?? Original(snapshot, clip, index);
+
+    public static bool CanCorrect(string original) => System.Text.RegularExpressions.Regex.IsMatch(original, @"[\p{L}\p{N}_]");
+
+    // Returns null for invalid text; the CLI remains the authoritative validator.
+    public static string? Normalize(string text)
+    {
+        string normalized = System.Text.RegularExpressions.Regex.Replace(text.Trim(), @"\s+", " ");
+        if (normalized.IndexOfAny(['~', '{', '}', '<', '>']) >= 0 ||
+            !CanCorrect(normalized))
+            return null;
+        return normalized;
+    }
+
+    public static bool Correct(JsonObject snapshot, string clip, int index, string value)
+    {
+        var original = Original(snapshot, clip, index);
+        string? replacement = Normalize(value);
+        if (replacement == null || !CanCorrect(original))
+            throw new CliException("Enter words without transcript markup (~ { } < >).");
+        if (replacement == Display(snapshot, clip, index)) return false;
+        if (snapshot["text"] is not JsonObject corrections) throw new CliException("Invalid transcript selection.");
+        if (corrections[clip] is not JsonObject words) { words = new JsonObject(); corrections[clip] = words; }
+        if (replacement == original) return Clear(snapshot, clip, index);
+        words[index.ToString()] = replacement;
+        return true;
+    }
+
+    public static bool Clear(JsonObject snapshot, string clip, int index)
+    {
+        _ = Original(snapshot, clip, index);
+        if (snapshot["text"] is not JsonObject corrections || corrections[clip] is not JsonObject words || !words.Remove(index.ToString()))
+            return false;
+        if (words.Count == 0) corrections.Remove(clip);
+        return true;
+    }
+}

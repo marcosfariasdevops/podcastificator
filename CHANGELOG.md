@@ -8,6 +8,8 @@ formats, commands and files.
 
 ### Added
 
+- Native KDE and WinUI word selection, manual text correction and restoration independent of cuts, clip word search and keyboard actions.
+
 - Bilingual project website under `site/`, with release and documentation links and GitHub Pages deployment from `dev` once enabled.
 
 - Native split operations pre-prepare the proposed pieces and recheck the edit revision before publishing new raw files, leaving the original untouched when piece transcription fails.

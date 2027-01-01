@@ -31,6 +31,22 @@ var correction = (JsonObject)JsonNode.Parse("""{"clip":"001","words":[1],"heard"
 Check(SuggestionText.Describe(transcript, correction, true) == "001 · Host: “episode” → “podcast”", "AI correction must show old and new text");
 proposal["words"] = new JsonArray(JsonValue.Create(2));
 Check(SuggestionText.Describe(transcript, proposal, false) == null, "Invalid proposal index accepted");
+var wordsSnapshot = (JsonObject)JsonNode.Parse("""
+    {"clips":{"001":{"words":[{"t":"olá","s":0.1,"e":0.4}]}},"text":{},"cut":{"001":[0]}}
+    """)!;
+var immutableClips = wordsSnapshot["clips"]!.ToJsonString();
+var immutableCuts = wordsSnapshot["cut"]!.ToJsonString();
+Check(TranscriptWord.Correct(wordsSnapshot, "001", 0, "  bom  dia "), "Manual correction did not change");
+Check(TranscriptWord.Display(wordsSnapshot, "001", 0) == "bom dia", "Correction whitespace not normalized");
+Check(wordsSnapshot["clips"]!.ToJsonString() == immutableClips && wordsSnapshot["cut"]!.ToJsonString() == immutableCuts,
+    "Correction changed timestamps or cut state");
+Check(TranscriptWord.Normalize("~bad") == null && TranscriptWord.Normalize("   ") == null, "Invalid correction accepted");
+Check(TranscriptWord.Correct(wordsSnapshot, "001", 0, "olá") && wordsSnapshot["text"]!["001"] == null, "Original not restored");
+var marked = (JsonObject)JsonNode.Parse("""
+    {"clips":{"001":{"words":[{"t":"<olá>"}]}},"text":{},"cut":{"001":[0]}}
+    """)!;
+Check(TranscriptWord.Correct(marked, "001", 0, "olá"), "Original markup incorrectly blocks correction");
+Check(TranscriptWord.Clear(marked, "001", 0) && TranscriptWord.Display(marked, "001", 0) == "<olá>", "Original markup could not be restored");
 var topic = (JsonObject)JsonNode.Parse("""{"revision":"rev","result":{"clip":"001","cuts":[5.25],"labels":["Opening","Discussion"]}}""")!;
 var topicPreview = TopicSplit.Read(topic, "rev", "001", 2);
 Check(topicPreview.Cuts.SequenceEqual(new[] { "5.25" }) && topicPreview.Labels[1] == "Discussion", "Topic boundaries or labels lost");

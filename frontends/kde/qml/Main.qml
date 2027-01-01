@@ -22,6 +22,25 @@ Kirigami.ApplicationWindow {
     readonly property bool episodeLoaded: pageStack.currentItem instanceof EpisodePage
         && pageStack.currentItem.selection !== null
 
+    // Exercised only by the installed Flatpak's --smoke test with a prepared two-word fixture.
+    function verifyFirstEpisodeEdit() {
+        const episode = pageStack.currentItem
+        if (!episodeLoaded || !episode.clip || episode.clip.words.length < 2 ||
+                episode.validCorrection("...") || !episode.validCorrection("Café"))
+            return false
+        const before = JSON.stringify(episode.selection.clips)
+        episode.chooseWord(0, false)
+        const original = episode.selectedOriginal
+        episode.toggleWord(0)
+        const cuts = JSON.stringify(episode.selection.cut)
+        episode.correctWord(0, "corrected")
+        if (episode.selectedText !== "corrected" || JSON.stringify(episode.selection.clips) !== before ||
+                JSON.stringify(episode.selection.cut) !== cuts)
+            return false
+        episode.clearCorrection(0)
+        return episode.selectedText === original && JSON.stringify(episode.selection.cut) === cuts
+    }
+
     function openFirstEpisode() {
         if (projects.length > 0)
             pageStack.push(detailsPage, { project: projects[0], runner: runner })
