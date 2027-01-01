@@ -4,16 +4,17 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import re
 import sys
-import tempfile
+import stat
 from pathlib import Path
 
 import typer
 import yaml
 
-from . import config, i18n, prompts, settings
+from . import config, i18n, projects, prompts, settings, whispermodels
 from .cli_edit import Json
 from .protocol import emit
 
@@ -26,8 +27,10 @@ def _revision(text: str) -> str:
 
 
 def _path(format_id: str) -> Path:
-    # Never accept a caller-provided path, and do not follow links at write time.
-    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", format_id) or len(format_id) > 128:
+    # Match the existing project-format identifier grammar and reject device names
+    # even on Unix so these files remain usable on Windows.
+    devices = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(1, 10)), *(f"lpt{i}" for i in range(1, 10))}
+    if not projects.NAME.fullmatch(format_id) or format_id.split(".")[0].lower() in devices:
         raise i18n.Invalid("err.format_id")
     path = config.formats_dir() / (format_id + ".yaml")
     if path.is_symlink():
@@ -36,11 +39,18 @@ def _path(format_id: str) -> Path:
 
 
 def _text(path: Path) -> str:
-    with path.open("rb") as stream:
+    if path.is_symlink():
+        raise i18n.Invalid("err.format_id")
+    # O_NOFOLLOW stops a last-moment symlink on POSIX; O_NONBLOCK avoids hanging
+    # on a named pipe until fstat confirms we opened a regular file.
+    fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0))
+    with os.fdopen(fd, "rb") as stream:
+        if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+            raise i18n.Invalid("err.format_id")
         raw = stream.read(MAX_FORMAT_BYTES + 1)
     if len(raw) > MAX_FORMAT_BYTES:
         raise i18n.Invalid("err.format_size")
-    return raw.decode("utf-8")
+    return config.decode_yaml(raw)
 
 
 def _payload(source: Path) -> dict:
@@ -76,18 +86,65 @@ def show(format_id: str, as_json: Json = False):
     emit(_record(format_id, _text(_path(format_id))), compact=as_json)
 
 
-def _validate(path: Path, text: str):
+def _number(value, *, positive=False):
+    if type(value) not in (int, float) or not math.isfinite(value) or (positive and value <= 0):
+        raise ValueError("Expected a finite number.")
+    return value
+
+
+def _validate(path: Path, text: str, previous: str | None):
     try:
         data = yaml.safe_load(text)
         if not isinstance(data, dict):
             raise ValueError("Expected a mapping.")
         d = config._merge(config.DEFAULTS, data, "")
         fmt = config._build(path, d)
-        if not isinstance(fmt.name, str) or not fmt.name.strip() or not isinstance(fmt.language, str) or not fmt.language.strip():
-            raise ValueError("Name and language must be text.")
-        if not isinstance(fmt.vocabulary, str) or not isinstance(fmt.transcription.model, str) or not fmt.transcription.model.strip():
-            raise ValueError("Vocabulary and model must be text.")
-    except (ValueError, TypeError, AttributeError, KeyError, OverflowError, yaml.YAMLError):
+        if d["name"] is not None and (not isinstance(d["name"], str) or not d["name"].strip()):
+            raise ValueError("Name must be text.")
+        if not isinstance(fmt.language, str) or not fmt.language.strip():
+            raise ValueError("Language must be text.")
+        if d["vocabulary"] is not None and not isinstance(d["vocabulary"], str):
+            raise ValueError("Vocabulary must be text.")
+        if fmt.max_duration is not None:
+            _number(fmt.max_duration, positive=True)
+        model, compute = fmt.transcription.model, fmt.transcription.compute_type
+        if not isinstance(model, str) or not model.strip():
+            raise ValueError("Model must be text.")
+        if model != "tinyasr":
+            # New Whisper formats use the app's known models. Do not reject a
+            # pre-existing custom model unless the user changes it.
+            old_model = None
+            if previous is not None:
+                try:
+                    old_model = config._merge(config.DEFAULTS, yaml.safe_load(previous), "")["transcription"]["model"]
+                except (ValueError, TypeError, AttributeError, KeyError, yaml.YAMLError):
+                    pass
+            if model != old_model or model in whispermodels.MODELS:
+                settings.CHECKS["whisper_model"](model)
+            if settings.CHECKS["language"](fmt.language) != fmt.language:
+                raise ValueError("Use a supported language code.")
+        if not isinstance(compute, str) or compute not in {
+            "auto", "default", "int8", "int8_float32", "int8_float16", "int8_bfloat16",
+            "int16", "float32", "float16", "bfloat16",
+        }:
+            raise ValueError("Invalid compute type.")
+        for value in d["edit"].values():
+            # Other edit fields (regex lists and flags) are checked by _build().
+            if type(value) in (int, float):
+                _number(value)
+        for key in ("gap", "max_pause", "pad", "edge_window", "max_speedup"):
+            _number(d["edit"][key])
+        for key in ("silence_db", "silence_min", "loudness_tolerance", "clip_spread", "lra_max", "snr_min"):
+            _number(d["check"][key])
+        for key in ("sample_rate", "channels"):
+            if type(d["output"][key]) is not int or not 0 < d["output"][key]:
+                raise ValueError("Expected a positive integer.")
+        if not -70 <= _number(d["output"]["loudness"]) <= -5:
+            raise ValueError("Invalid loudness target.")
+        bitrate = d["output"]["bitrate"]
+        if type(bitrate) not in (int, float, str) or not re.fullmatch(r"[0-9]+(?:\.[0-9]+)?[kKmM]?", str(bitrate)) or float(str(bitrate).rstrip("kKmM")) <= 0:
+            raise ValueError("Invalid bitrate.")
+    except (ValueError, TypeError, AttributeError, KeyError, OverflowError, RecursionError, yaml.YAMLError):
         # Do not echo the arbitrary YAML, which may contain private names or accidental credentials.
         raise i18n.Invalid("err.format_yaml") from None
 
@@ -101,40 +158,29 @@ def save(format_id: str, source: Path, as_json: Json = False):
         raise ValueError("Expected YAML and revision.")
     if len(text.encode("utf-8")) > MAX_FORMAT_BYTES:
         raise i18n.Invalid("err.format_size")
-    path = _path(format_id)
-    _validate(path, text)
-    if revision is None and path.exists():
-        raise FileExistsError(path)
-    if revision is not None and (not path.exists() or revision != _revision(_text(path))):
-        raise i18n.Invalid("err.format_conflict")
-    # Write the entire validated document before making it visible. Exclusive create
-    # never replaces an existing format; editing checks the revision again before replace.
-    with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".format-", delete=False) as stream:
-        tmp = Path(stream.name)
-        try:
-            stream.write(text.encode("utf-8"))
-        except BaseException:
-            stream.close()
-            tmp.unlink(missing_ok=True)
-            raise
-    try:
-        if revision is None:
-            os.link(tmp, path)
-        else:
-            if path.is_symlink() or not path.exists() or revision != _revision(_text(path)):
-                raise i18n.Invalid("err.format_conflict")
-            os.replace(tmp, path)
-    finally:
-        tmp.unlink(missing_ok=True)
+    # The directory lock coordinates both native CLI writers and web format creates.
+    # Read, compare, validate and publish while it is held. External editors that
+    # do not use this lock are detected if their change occurs before publication.
+    with config.formats_write_lock():
+        path = _path(format_id)
+        if revision is None and path.exists():
+            raise FileExistsError(path)
+        previous = _text(path) if path.exists() else None
+        if revision is not None and (previous is None or revision != _revision(previous)):
+            raise i18n.Invalid("err.format_conflict")
+        _validate(path, text, previous)
+        if path.is_symlink() or (previous is not None and (not path.exists() or _revision(_text(path)) != revision)):
+            raise i18n.Invalid("err.format_conflict")
+        config.publish_format(path, text, replace=previous is not None)
     emit(_record(format_id, text), compact=as_json)
 
 
-def instruction_record(feature: str):
+def instruction_record(feature: str, snapshot: dict | None = None):
     if feature not in prompts.DEFAULTS:
         raise i18n.Invalid("err.ai_prompts_unknown", feature=feature, choices=", ".join(prompts.DEFAULTS), max=prompts.MAX_LENGTH)
-    custom = settings.load()["ai_prompts"]
+    custom = (settings.load() if snapshot is None else snapshot)["ai_prompts"]
     value = custom.get(feature) if isinstance(custom, dict) else None
-    effective = settings.ai_prompt(feature)
+    effective = value if prompts.problem(feature, value) is None else prompts.DEFAULTS[feature]
     return {"feature": feature, "instruction": effective, "default": prompts.DEFAULTS[feature],
             "custom": value is not None and prompts.problem(feature, value) is None,
             "revision": _revision(json.dumps(value, sort_keys=True, ensure_ascii=False))}
@@ -147,16 +193,20 @@ def instruction(feature: str, as_json: Json = False):
 
 def save_instruction(feature: str, source: Path, as_json: Json = False):
     """Update just one AI instruction from {instruction, revision}; null restores the built-in default."""
-    record = instruction_record(feature)
     data = _payload(source)
-    if data.get("revision") != record["revision"]:
-        raise i18n.Invalid("err.instruction_conflict")
     if "instruction" not in data:
         raise ValueError("Expected instruction.")
-    custom = settings.load()["ai_prompts"]
-    if custom is not None and not isinstance(custom, dict):
-        raise i18n.Invalid("err.ai_prompts_obj")
-    changed = dict(custom or {})
-    changed[feature] = data["instruction"]
-    settings.save({"ai_prompts": changed})
-    emit(instruction_record(feature), compact=as_json)
+
+    def mutate(snapshot):
+        record = instruction_record(feature, snapshot)
+        if data.get("revision") != record["revision"]:
+            raise i18n.Invalid("err.instruction_conflict")
+        custom = snapshot["ai_prompts"]
+        if custom is not None and not isinstance(custom, dict):
+            raise i18n.Invalid("err.ai_prompts_obj")
+        changed = dict(custom or {})
+        changed[feature] = data["instruction"]
+        return {"ai_prompts": changed}
+
+    saved = settings.update(mutate)
+    emit(instruction_record(feature, saved), compact=as_json)

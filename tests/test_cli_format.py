@@ -63,3 +63,212 @@ def test_instruction_read_change_reset_preserve_other_settings():
     assert reset["instruction"] == prompts.DEFAULTS["names"] and not reset["custom"]
     assert settings.load()["ai_prompts"] == {"order": "Existing order instruction."}
     assert settings.get("language") == "en"
+
+
+def test_legacy_dotted_id_and_link_rejection(tmp_path):
+    raw = "name: Old show\n"
+    path = config.formats_dir() / "old.show.yaml"
+    path.write_text(raw, encoding="utf-8")
+    loaded = invoke("format", "show", "old.show")
+    assert loaded["yaml"] == raw
+    invoke("format", "save", "old.show", "-", data={"yaml": raw + "# edit\n", "revision": loaded["revision"]})
+    assert path.read_text(encoding="utf-8") == raw + "# edit\n"
+    for invalid in ("CON", "nul.file", "a" * 101, "../unsafe"):
+        invoke("format", "save", invalid, "-", data={"yaml": raw, "revision": None}, exit_code=1)
+    outside = tmp_path / "outside.yaml"
+    outside.write_text(raw, encoding="utf-8")
+    linked = config.formats_dir() / "linked.yaml"
+    linked.symlink_to(outside)
+    invoke("format", "show", "linked", exit_code=1)
+    invoke("format", "save", "linked", "-", data={"yaml": "name: Other", "revision": None}, exit_code=1)
+    assert outside.read_text(encoding="utf-8") == raw
+
+
+def test_invalid_format_values_preserve_existing_bytes():
+    raw = "name: Unicode Ciência\n"
+    saved = invoke("format", "save", "safe", "-", data={"yaml": raw, "revision": None})
+    path = config.formats_dir() / "safe.yaml"
+    for invalid in (
+        "max_duration: nope", "max_duration: -.inf", "max_duration: 0",
+        "transcription: {compute_type: [int8]}", "transcription: {compute_type: bogus}",
+        "transcription: {model: nonexistent-not-a-model}", "language: nonsense",
+        "output: {sample_rate: -1}", "output: {channels: 0}", "output: {loudness: .nan}",
+        "output: {bitrate: bogus}", "edit: {gap: .nan}", "edit: {pad: true}",
+        "check: {silence_min: .inf}",
+    ):
+        result = invoke("format", "save", "safe", "-", data={"yaml": raw + invalid + "\n", "revision": saved["revision"]}, exit_code=1)
+        assert result["error"]["code"] == "err.format_yaml", invalid
+        assert path.read_bytes() == raw.encode()
+    assert config.load_format("safe").name == "Unicode Ciência"
+
+
+def test_existing_custom_model_can_be_kept():
+    raw = "name: Custom\ntranscription: {model: custom/model}\n"
+    path = config.formats_dir() / "custom.yaml"
+    path.write_text(raw, encoding="utf-8")
+    loaded = invoke("format", "show", "custom")
+    invoke("format", "save", "custom", "-", data={"yaml": raw + "vocabulary: new\n", "revision": loaded["revision"]})
+    assert config.load_format("custom").transcription.model == "custom/model"
+
+
+# The first process pauses at publication while holding the writer lock. The
+# second announces its lock attempt; only after that does the test release the
+# first. This is not relying on the scheduler to hit a small race window.
+def _racing_writers(owner, write_name, run_first, run_second):
+    import multiprocessing
+    from contextlib import contextmanager
+
+    import pytest
+
+    if "fork" not in multiprocessing.get_all_start_methods():
+        pytest.skip("process isolation test uses fork")
+    ctx = multiprocessing.get_context("fork")
+    publishing, attempted, release = ctx.Event(), ctx.Event(), ctx.Event()
+    output = ctx.Queue()
+
+    def first():
+        write = getattr(owner, write_name)
+
+        def delayed(*args, **kwargs):
+            publishing.set()
+            assert release.wait(10)
+            return write(*args, **kwargs)
+
+        setattr(owner, write_name, delayed)
+        output.put(("first", run_first()))
+
+    def second():
+        lock = owner.locked
+
+        @contextmanager
+        def observed(path):
+            attempted.set()
+            with lock(path):
+                yield
+
+        owner.locked = observed
+        output.put(("second", run_second()))
+
+    p1, p2 = ctx.Process(target=first), ctx.Process(target=second)
+    p1.start()
+    try:
+        assert publishing.wait(10)
+        p2.start()
+        assert attempted.wait(10)
+        release.set()
+        p1.join(10)
+        p2.join(10)
+        assert p1.exitcode == p2.exitcode == 0
+        return dict(output.get(timeout=5) for _ in range(2))
+    finally:
+        release.set()
+        for process in (p1, p2):
+            if process.pid is not None and process.is_alive():
+                process.terminate()
+                process.join()
+
+
+def test_concurrent_format_save_is_revision_checked_under_lock():
+    raw = "name: Concurrent\n"
+    saved = invoke("format", "save", "race", "-", data={"yaml": raw, "revision": None})
+    rev = saved["revision"]
+
+    def first():
+        return invoke("format", "save", "race", "-", data={"yaml": raw + "# first\n", "revision": rev})
+
+    def second():
+        return invoke("format", "save", "race", "-", data={"yaml": raw + "# second\n", "revision": rev}, exit_code=1)
+
+    result = _racing_writers(config, "publish_format", first, second)
+    assert result["second"]["error"]["code"] == "err.format_conflict"
+    assert invoke("format", "show", "race")["yaml"] == raw + "# first\n"
+
+
+def test_concurrent_same_instruction_rejects_stale_revision():
+    rev = invoke("ai", "instruction", "names")["revision"]
+
+    def first():
+        return invoke("ai", "save-instruction", "names", "-", data={"instruction": "First.", "revision": rev})
+
+    def second():
+        return invoke("ai", "save-instruction", "names", "-", data={"instruction": "Second.", "revision": rev}, exit_code=1)
+
+    result = _racing_writers(settings, "_write", first, second)
+    assert result["second"]["error"]["code"] == "err.instruction_conflict"
+    assert settings.ai_prompt("names") == "First."
+
+
+def test_concurrent_different_instruction_saves_preserve_both():
+    names = invoke("ai", "instruction", "names")["revision"]
+    topics = invoke("ai", "instruction", "topics")["revision"]
+    settings.save({"language": "en"})
+
+    def first():
+        return invoke("ai", "save-instruction", "names", "-", data={"instruction": "First.", "revision": names})
+
+    def second():
+        return invoke("ai", "save-instruction", "topics", "-", data={"instruction": "Second.", "revision": topics})
+
+    _racing_writers(settings, "_write", first, second)
+    assert settings.load()["ai_prompts"] == {"names": "First.", "topics": "Second."}
+    assert settings.get("language") == "en"
+
+
+def test_concurrent_general_setting_save_preserves_prompt():
+    rev = invoke("ai", "instruction", "names")["revision"]
+
+    def first():
+        return invoke("ai", "save-instruction", "names", "-", data={"instruction": "First.", "revision": rev})
+
+    def second():
+        return settings.save({"language": "en"})
+
+    _racing_writers(settings, "_write", first, second)
+    assert settings.ai_prompt("names") == "First."
+    assert settings.get("language") == "en"
+
+
+def test_web_and_native_creates_share_format_lock(tmp_path):
+    from podcastificator.webui import Workspace
+
+    raw = "name: Mixed\n"
+
+    def first():
+        return invoke("format", "save", "mixed", "-", data={"yaml": raw, "revision": None})
+
+    def second():
+        try:
+            Workspace(tmp_path / "episodes").create_format({"name": "Mixed"})
+        except ValueError:
+            return "already exists"
+        return "overwrote"
+
+    result = _racing_writers(config, "publish_format", first, second)
+    assert result["second"] == "already exists"
+    assert invoke("format", "show", "mixed")["yaml"] == raw
+
+
+def test_legacy_local_encoding_is_readable_then_saves_utf8(monkeypatch):
+    import locale
+
+    monkeypatch.setattr(locale, "getpreferredencoding", lambda _: "cp1252")
+    raw = "name: Ciência\n"
+    path = config.formats_dir() / "legacy.yaml"
+    path.write_bytes(raw.encode("cp1252"))
+    assert config.load_format("legacy").name == "Ciência"
+    current = invoke("format", "show", "legacy")
+    assert current["yaml"] == raw
+    invoke("format", "save", "legacy", "-", data={"yaml": raw, "revision": current["revision"]})
+    assert path.read_bytes() == raw.encode("utf-8")
+    assert config.load_format("legacy").name == "Ciência"
+
+
+def test_provider_model_choices_are_independent():
+    from podcastificator import aiprovider
+
+    assert invoke("ai", "provider", "openai", "--model", "open-model")["model"] == "open-model"
+    switched = invoke("ai", "provider", "anthropic")
+    assert switched["model"] == aiprovider.DEFAULT_MODEL["anthropic"]
+    assert invoke("ai", "provider", "openai")["model"] == "open-model"
+    invoke("ai", "provider", "anthropic", "--model", "invalid model", exit_code=2)
+    assert invoke("ai", "provider")["provider"] == "openai"

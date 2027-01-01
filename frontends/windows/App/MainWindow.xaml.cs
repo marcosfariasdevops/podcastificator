@@ -530,6 +530,7 @@ public sealed partial class MainWindow : Window
         var model = new TextBox { Header = "Model name" };
         var provider = new ComboBox { Header = "AI provider", ItemsSource = new[] { "ollama", "anthropic", "openai", "opencode" }, SelectedIndex = 0 };
         var providerModel = new TextBox { Header = "Provider model (optional)" };
+        provider.SelectionChanged += (_, _) => providerModel.Text = "";
         bool running = false;
         var buttons = new List<Button>();
         void Add(string text, Func<Task<JsonObject>> action)

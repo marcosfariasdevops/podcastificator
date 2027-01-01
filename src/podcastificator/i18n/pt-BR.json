@@ -871,7 +871,7 @@
   "whisper.speed.medium": "lento, cuidadoso",
   "whisper.speed.small": "moderado, bom para fala clara",
   "whisper.speed.tiny": "o mais rápido, fraco com nomes e sotaques",
-  "err.format_id": "Use um identificador com letras, números, sublinhados ou hífens.",
+  "err.format_id": "Use um identificador de até 100 caracteres com letras, números, pontos, sublinhados ou hífens.",
   "err.format_size": "O YAML do formato excede 1 MiB.",
   "err.format_yaml": "YAML inválido. Verifique os campos, a indentação, os valores e caminhos de arquivos.",
   "err.format_conflict": "O formato mudou desde a leitura. Leia o YAML atual antes de salvar.",

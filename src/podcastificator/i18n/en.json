@@ -871,7 +871,7 @@
   "whisper.speed.medium": "slow, careful",
   "whisper.speed.small": "moderate, good for clear speech",
   "whisper.speed.tiny": "fastest, rough on names and accents",
-  "err.format_id": "Use a show-format ID made of letters, numbers, underscores or hyphens.",
+  "err.format_id": "Use a show-format ID made of up to 100 letters, numbers, dots, underscores or hyphens.",
   "err.format_size": "Show-format YAML exceeds 1 MiB.",
   "err.format_yaml": "Invalid show-format YAML. Check field names, indentation, values and file paths.",
   "err.format_conflict": "The format changed since it was read. Read the latest YAML before saving.",

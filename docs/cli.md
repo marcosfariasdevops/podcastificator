@@ -90,11 +90,16 @@ and save. Measure longer episodes before committing to a persistent session.
 - `format save ID - --json` reads a JSON object on stdin, `{"yaml":"...", "revision":null}` for a new
   format or with the revision from `format show` to replace an existing one. You can also pass a JSON
   file instead of `-`. Validation precedes publication, stale revisions are rejected, and a successful
-  save returns the exact YAML and updated revision. The editor keeps custom vocabulary, audio chains,
+  save returns the YAML and updated revision. Native and web clients share a writer lock; external text editors
+  do not participate in that lock. New files are UTF-8; older locale-encoded YAML is decoded when readable.
+  The editor keeps custom vocabulary, audio chains,
   transcription options and any show-specific instructions under `ai.prompts`; comments are not rewritten.
+  New Whisper model choices use the app catalogue. An existing custom Whisper model can be retained
+  unchanged; the selected runtime must support its compute type.
 - `ai instruction FEATURE --json` reports the effective instruction, built-in default, custom status and revision.
   `ai save-instruction FEATURE - --json` accepts `{"instruction":"...", "revision":"..."}` on stdin.
-  Use null for instruction to restore the default; one feature changes at a time. Features: `order`,
+  Use null for instruction to restore the default; one feature changes at a time, with a shared settings
+  transaction lock preventing other app settings writes from losing this update. Features: `order`,
   `retakes`, `fitcuts`, `eptext`, `names`, `review`, `topics`, `fillers`.
   Show-specific `ai.prompts` overrides app-wide instructions as before.
   Neither operation contacts the AI provider or exposes its credential fields.

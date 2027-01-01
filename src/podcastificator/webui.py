@@ -155,35 +155,32 @@ class Workspace:
         stem, base = projects.slug(label), str(body.get("base") or "")
         if not stem:
             raise i18n.Invalid("err.project_name_required")
-        dst = config.formats_dir() / f"{stem}.yaml"
-        if dst.exists() or label in (load_format(f).name for f in config.formats_dir().glob("*.yaml")):
-            raise i18n.Invalid("err.project_exists", value=repr(label))
-        d = yaml.safe_load(projects.format_file(base).read_text()) if base else {}
-        d["name"] = label
-        model = str(body.get("transcription.model", (d.get("transcription") or {}).get("model"))).strip()
-        if model == "tinyasr":
-            tinymodels.require_available()
-        for key, typ in FORMAT_FIELDS.items():
-            if key not in body:
-                continue
-            v = str(body[key]).strip()
-            if not v and key not in ("vocabulary", "max_duration"):
-                raise i18n.Invalid("err.field_empty", setting=key)
-            if key == "transcription.model" and v != "tinyasr":   # faster-whisper would load a folder or a hub repository by name
-                v = settings.CHECKS["whisper_model"](v)
-            elif key == "language" and model != "tinyasr":
-                v = settings.CHECKS["language"](v)
-            v = None if key == "max_duration" and not v else typ(v)   # a bad number raises ValueError
-            v = int(v) if isinstance(v, float) and v.is_integer() else v
-            *sect, k = key.split(".")
-            (d.setdefault(sect[0], {}) if sect else d)[k] = v
-        dst.write_text(yaml.safe_dump(d, allow_unicode=True, sort_keys=False))
-        try:
-            fmt = load_format(dst)
-        except Exception:
-            dst.unlink()
-            raise
-        return {"name": stem, "label": fmt.name, "settings": _prefill(fmt, config.defaults())}
+        with config.formats_write_lock():
+            dst = config.formats_dir() / f"{stem}.yaml"
+            if dst.exists() or label in (load_format(f).name for f in config.formats_dir().glob("*.yaml")):
+                raise i18n.Invalid("err.project_exists", value=repr(label))
+            d = yaml.safe_load(config.decode_yaml(projects.format_file(base).read_bytes())) if base else {}
+            d["name"] = label
+            model = str(body.get("transcription.model", (d.get("transcription") or {}).get("model"))).strip()
+            if model == "tinyasr":
+                tinymodels.require_available()
+            for key, typ in FORMAT_FIELDS.items():
+                if key not in body:
+                    continue
+                v = str(body[key]).strip()
+                if not v and key not in ("vocabulary", "max_duration"):
+                    raise i18n.Invalid("err.field_empty", setting=key)
+                if key == "transcription.model" and v != "tinyasr":   # faster-whisper would load a folder or a hub repository by name
+                    v = settings.CHECKS["whisper_model"](v)
+                elif key == "language" and model != "tinyasr":
+                    v = settings.CHECKS["language"](v)
+                v = None if key == "max_duration" and not v else typ(v)   # a bad number raises ValueError
+                v = int(v) if isinstance(v, float) and v.is_integer() else v
+                *sect, k = key.split(".")
+                (d.setdefault(sect[0], {}) if sect else d)[k] = v
+            fmt = config._build(dst.resolve(), config._merge(config.DEFAULTS, d, ""))
+            config.publish_format(dst, yaml.safe_dump(d, allow_unicode=True, sort_keys=False), replace=False)
+            return {"name": stem, "label": fmt.name, "settings": _prefill(fmt, config.defaults())}
 
     def upload(self, name: str, filename: str, body, length: int) -> dict:
         """Keep one uploaded file in the project's .upload/ until add_uploads places the batch."""

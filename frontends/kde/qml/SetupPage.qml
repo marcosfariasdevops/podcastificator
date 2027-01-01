@@ -91,8 +91,8 @@ Kirigami.ScrollablePage {
                 page.response = action === "instruction-save" ? page.tr("Instruction saved.", "Instrução salva.") : ""
                 break
             case "provider":
-                aiModel.text = data.model || ""
                 provider.currentIndex = Math.max(0, provider.model.indexOf(data.provider))
+                aiModel.text = data.model || ""
                 page.response = qsTr("Active AI provider: %1").arg(data.provider)
                 break
             case "doctor":
@@ -302,6 +302,7 @@ Kirigami.ScrollablePage {
                         id: provider
                         Accessible.name: qsTr("AI provider")
                         model: ["ollama", "anthropic", "openai", "opencode"]
+                        onActivated: aiModel.clear()
                     }
                     Controls.Button {
                         text: qsTr("Read provider")

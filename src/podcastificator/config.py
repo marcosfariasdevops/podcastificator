@@ -10,12 +10,14 @@ import copy
 import os
 import re
 import shutil
+import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import yaml
 
 from . import prompts
+from .config_lock import locked
 
 DEFAULTS: dict = {
     "name": None,  # falls back to the file name
@@ -113,8 +115,47 @@ FORMATS_DIR = Path(os.environ.get("PODCASTIFICATOR_FORMATS")
 def formats_dir() -> Path:
     """FORMATS_DIR, created with a copy of the bundled formats when it does not exist yet."""
     if not FORMATS_DIR.exists():
-        shutil.copytree(BUNDLED_FORMATS, FORMATS_DIR)
+        # Two first-run CLIs must not race while seeding the directory.
+        with locked(FORMATS_DIR.parent / ("." + FORMATS_DIR.name + ".seed.lock")):
+            if not FORMATS_DIR.exists():
+                shutil.copytree(BUNDLED_FORMATS, FORMATS_DIR)
     return FORMATS_DIR
+
+
+def formats_write_lock():
+    """Serialize format creation and edits, including the web editor's duplicate-name checks."""
+    return locked(formats_dir() / ".formats.lock")
+
+
+def publish_format(path: Path, text: str, *, replace: bool) -> None:
+    """Publish complete UTF-8 YAML; callers hold formats_write_lock()."""
+    with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".format-", delete=False) as stream:
+        tmp = Path(stream.name)
+        try:
+            stream.write(text.encode("utf-8"))
+        except BaseException:
+            stream.close()
+            tmp.unlink(missing_ok=True)
+            raise
+    try:
+        if replace:
+            os.replace(tmp, path)
+        elif os.name == "nt":
+            os.rename(tmp, path)  # never replaces an existing destination on Windows
+        else:
+            os.link(tmp, path)  # exclusive creation without a partially visible file
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def decode_yaml(raw: bytes) -> str:
+    """New YAML uses UTF-8. Preserve readable files written by older locale-based clients."""
+    import locale
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return raw.decode(locale.getpreferredencoding(False))
+
 
 
 class FormatError(ValueError):
@@ -395,6 +436,6 @@ def load_format(name_or_path: str | Path) -> Format:
         known = ", ".join(f.stem for f in formats_dir().glob("*.yaml"))
         raise FileNotFoundError(f"format {name_or_path!r} not found (known: {known})")
     try:
-        return _build(p.resolve(), _merge(DEFAULTS, yaml.safe_load(p.read_text()), ""))
+        return _build(p.resolve(), _merge(DEFAULTS, yaml.safe_load(decode_yaml(p.read_bytes())), ""))
     except FormatError as e:
         raise FormatError(f"format {p.name}: {e}") from None
