@@ -783,6 +783,7 @@
   "settings.set_by": "Definido por {name}.",
   "settings.set_by_cli": "Definido na linha de comando.",
   "settings.set_by_url": "Definido por {name}: {url}.",
+  "settings.transcription.advanced": "Configurações avançadas do modelo",
   "settings.transcription.auto_hint": "Detectar o idioma custa um pouco de tempo em cada clipe e pode errar em um curto.",
   "settings.transcription.cache": "Em {path}. Um modelo removido é baixado de novo no próximo preparo.",
   "settings.transcription.defaults": "Padrões para novos projetos",
