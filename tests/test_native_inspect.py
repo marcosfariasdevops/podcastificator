@@ -36,9 +36,19 @@ def test_inspect_saved_export(tmp_path):
     result = invoke(*args)
     assert result["scoreStatus"] == "current" and result["findings"] == score["findings"]
     assert result["score"]["overall"] == 90
-    score["findings"][0]["start"] = "broken"
+    for bad_start in ("broken", 10 ** 400, float("nan"), True):
+        score["findings"][0]["start"] = bad_start
+        score_file(path).write_text(json.dumps(score))
+        result = invoke(*args)
+        assert result["scoreStatus"] == "stale" and result["score"] is None and result["findings"] == []
+    score["findings"][0]["start"] = 1
+    for bad_overall in ({}, 10 ** 400, float("nan"), float("inf"), -1, 101, True):
+        score["overall"] = bad_overall
+        score_file(path).write_text(json.dumps(score))
+        result = invoke(*args)
+        assert result["scoreStatus"] == "stale" and result["score"] is None and result["findings"] == []
+    score["overall"] = 90
     score_file(path).write_text(json.dumps(score))
-    assert invoke(*args)["scoreStatus"] == "stale"
     audio.save_wav(tone(2), path)
     result = invoke(*args)
     assert result["scoreStatus"] == "stale" and result["score"] is None and result["findings"] == []
