@@ -44,7 +44,7 @@ def info(episode: Path, as_json: Json = False):
 
 def _valid_findings(findings, duration):
     def time(value):
-        return type(value) in (float, int) and isfinite(value) and 0 <= value <= duration + .25
+        return type(value) in (float, int) and 0 <= value <= duration + .25 and isfinite(value)
 
     if not isinstance(findings, list):
         return False
@@ -84,7 +84,9 @@ def inspect_render(episode: Path, name: str, max_points: Annotated[int, typer.Op
         except (RuntimeError, OSError, ValueError) as e:
             raise i18n.Invalid("err.cannot_read", name=name, detail=i18n.t("err.audio_decode")) from e
         score = None if score_file(path).is_symlink() else read_score(path)
-        current = (score is not None and score.get("render_source") == stamp
+        overall = score.get("overall") if score is not None else None
+        current = (score is not None and type(overall) in (int, float) and 0 <= overall <= 100
+                   and score.get("render_source") == stamp
                    and _valid_findings(score.get("findings"), data["duration"]))
         localized = None
         if current:
