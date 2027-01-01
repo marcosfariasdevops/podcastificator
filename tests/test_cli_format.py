@@ -272,3 +272,124 @@ def test_provider_model_choices_are_independent():
     assert invoke("ai", "provider", "openai")["model"] == "open-model"
     invoke("ai", "provider", "anthropic", "--model", "invalid model", exit_code=2)
     assert invoke("ai", "provider")["provider"] == "openai"
+
+
+def test_first_run_seed_is_not_visible_before_complete():
+    import multiprocessing
+    from contextlib import contextmanager
+    from pathlib import Path
+
+    import pytest
+
+    if "fork" not in multiprocessing.get_all_start_methods():
+        pytest.skip("process isolation test uses fork")
+    ctx = multiprocessing.get_context("fork")
+    copying, waiting, release = ctx.Event(), ctx.Event(), ctx.Event()
+    output = ctx.Queue()
+
+    def first():
+        original = config.shutil.copytree
+
+        def delayed(source, destination, **kwargs):
+            Path(destination).mkdir()
+            # Reproduce the partially copied directory that used to be visible.
+            starter = next(Path(source).glob("*.yaml"))
+            config.shutil.copy2(starter, Path(destination) / starter.name)
+            copying.set()
+            assert release.wait(10)
+            return original(source, destination, dirs_exist_ok=True, **kwargs)
+
+        config.shutil.copytree = delayed
+        output.put(sorted(p.name for p in config.formats_dir().glob("*.yaml")))
+
+    def second():
+        original = config.locked
+
+        @contextmanager
+        def observed(path):
+            waiting.set()
+            with original(path):
+                yield
+
+        config.locked = observed
+        output.put(sorted(p.name for p in config.formats_dir().glob("*.yaml")))
+
+    p1, p2 = ctx.Process(target=first), ctx.Process(target=second)
+    p1.start()
+    try:
+        assert copying.wait(10)
+        assert not config.FORMATS_DIR.exists(), "incomplete seed became visible"
+        p2.start()
+        assert waiting.wait(10)
+        release.set()
+        p1.join(10)
+        p2.join(10)
+        assert p1.exitcode == p2.exitcode == 0
+        expected = sorted(p.name for p in config.BUNDLED_FORMATS.glob("*.yaml"))
+        assert output.get(timeout=5) == expected
+        assert output.get(timeout=5) == expected
+    finally:
+        release.set()
+        for process in (p1, p2):
+            if process.pid is not None and process.is_alive():
+                process.terminate()
+                process.join()
+
+
+def test_cross_platform_advisory_lock_blocks_competing_process(tmp_path):
+    """Exercise fcntl on Linux and msvcrt on Windows without relying on fork."""
+    import subprocess
+    import sys
+    import time
+    from pathlib import Path
+
+    from podcastificator import config_lock
+
+    script = """
+import runpy, sys, time
+from pathlib import Path
+locked = runpy.run_path(sys.argv[1])["locked"]
+root, role = Path(sys.argv[2]), sys.argv[3]
+if role == "second":
+    sleep = time.sleep
+    def observed_retry(seconds):
+        (root / "blocked").touch()
+        sleep(seconds)
+    time.sleep = observed_retry
+with locked(root / "config.lock"):
+    (root / role).touch()
+    if role == "first":
+        deadline = time.monotonic() + 15
+        while not (root / "release").exists():
+            if time.monotonic() > deadline:
+                raise TimeoutError("test release missing")
+            time.sleep(0.02)
+"""
+    def start(role):
+        return subprocess.Popen([sys.executable, "-c", script, config_lock.__file__, str(tmp_path), role])
+
+    def wait_for(process, path: Path):
+        deadline = time.monotonic() + 10
+        while not path.exists():
+            assert process.poll() is None, f"worker exited before {path.name}"
+            assert time.monotonic() < deadline, f"worker never reached {path.name}"
+            time.sleep(0.02)
+
+    first, second = start("first"), None
+    try:
+        wait_for(first, tmp_path / "first")
+        second = start("second")
+        # The second worker reports the lock's retry branch rather than using
+        # a timing-only assertion that it has not started yet.
+        wait_for(second, tmp_path / "blocked")
+        assert not (tmp_path / "second").exists()
+        (tmp_path / "release").touch()
+        assert first.wait(timeout=10) == 0
+        assert second.wait(timeout=10) == 0
+        assert (tmp_path / "second").exists()
+    finally:
+        (tmp_path / "release").touch()
+        for process in (first, second):
+            if process is not None and process.poll() is None:
+                process.terminate()
+                process.wait(timeout=5)

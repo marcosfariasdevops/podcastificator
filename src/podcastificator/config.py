@@ -118,7 +118,12 @@ def formats_dir() -> Path:
         # Two first-run CLIs must not race while seeding the directory.
         with locked(FORMATS_DIR.parent / ("." + FORMATS_DIR.name + ".seed.lock")):
             if not FORMATS_DIR.exists():
-                shutil.copytree(BUNDLED_FORMATS, FORMATS_DIR)
+                # Seed out of sight and publish the completed directory atomically.
+                # A caller that sees FORMATS_DIR now knows every starter exists.
+                with tempfile.TemporaryDirectory(dir=FORMATS_DIR.parent, prefix=".formats-seed-") as tmp:
+                    staged = Path(tmp) / "formats"
+                    shutil.copytree(BUNDLED_FORMATS, staged)
+                    os.rename(staged, FORMATS_DIR)
     return FORMATS_DIR
 
 
