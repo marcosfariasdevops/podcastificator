@@ -14,6 +14,8 @@ an MP3 and requests the home page and formats over loopback before archiving. Th
 Whisper weights. Before a stable rollout, test a full transcription on both systems, arrange code signing
 and Apple notarization, and review distribution notices for the bundled dependencies.
 
+To preflight the release workflows without publishing, run the release workflow manually on the candidate branch. The publishing job runs only for version-tag pushes. Inspect all package artifacts before tagging.
+
 Versions follow [SemVer](https://semver.org/). Before 1.0, a minor version (0.x.0) may break formats,
 commands or files, and a patch (0.x.y) only fixes.
 

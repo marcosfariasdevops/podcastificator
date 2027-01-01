@@ -5,6 +5,7 @@ name: release
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 
 permissions: {}
 
@@ -33,6 +34,7 @@ jobs:
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: The tag matches the version in pyproject.toml
+        if: startsWith(github.ref, 'refs/tags/')
         env:
           TAG: ${{ github.ref_name }}
         run: |
@@ -41,7 +43,9 @@ jobs:
       - name: CHANGELOG.md has its section
         env:
           TAG: ${{ github.ref_name }}
-        run: python3 scripts/release_notes.py "$TAG" > notes.md
+        run: |
+          if [[ "$GITHUB_REF" != refs/tags/* ]]; then TAG="v$(uv version --short)"; fi
+          python3 scripts/release_notes.py "$TAG" > notes.md
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release
@@ -69,6 +73,7 @@ jobs:
     uses: ./.github/workflows/windows.yml
 
   publish:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
     needs: [test, check, flatpak, desktop, kde, windows-native]
     runs-on: ubuntu-24.04
     timeout-minutes: 10

@@ -8,9 +8,11 @@ formats, commands and files.
 
 ### Added
 
+- Release builds include a native KDE Flatpak and an unsigned portable WinUI preview ZIP, smoke-tested from their packaged artifacts; the GTK and browser packages remain available. The unsigned MSIX remains CI-only.
+
 - Native KDE and WinUI word selection, manual text correction and restoration independent of cuts, clip word search and keyboard actions.
 
-- Bilingual project website under `site/`, with release and documentation links and GitHub Pages deployment from `dev` once enabled.
+- Bilingual project website under `site/`, with release and documentation links and GitHub Pages deployment from `main`.
 
 - Native split operations pre-prepare the proposed pieces and recheck the edit revision before publishing new raw files, leaving the original untouched when piece transcription fails.
 
