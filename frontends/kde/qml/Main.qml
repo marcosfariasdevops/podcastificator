@@ -32,18 +32,18 @@ Kirigami.ApplicationWindow {
         episode.chooseWord(0, false)
         const original = episode.selectedOriginal
         episode.toggleWord(0)
+        if (!episode.dirty || !episode.undoPending() || episode.dirty)
+            return false
+        if (!episode.redoPending() || !episode.dirty || !episode.undoPending() || episode.dirty)
+            return false
+        episode.toggleWord(0)
         const cuts = JSON.stringify(episode.selection.cut)
         episode.correctWord(0, "corrected")
         if (episode.selectedText !== "corrected" || JSON.stringify(episode.selection.clips) !== before ||
                 JSON.stringify(episode.selection.cut) !== cuts)
             return false
         episode.clearCorrection(0)
-        if (episode.selectedText !== original || JSON.stringify(episode.selection.cut) !== cuts)
-            return false
-        episode.toggleWord(0)
-        if (!episode.dirty || !episode.undoPending() || episode.dirty)
-            return false
-        return episode.redoPending() && episode.dirty
+        return episode.selectedText === original && JSON.stringify(episode.selection.cut) === cuts
     }
 
     function openFirstEpisode() {
