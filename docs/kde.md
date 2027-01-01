@@ -30,7 +30,7 @@ the KDE desktop style where installed and Qt Basic otherwise.
 
 Create or open an episode and import recordings, then run Prepare to generate its transcript. Select a word, then cut/restore it or correct its text. Corrections leave the cut selection and timings unchanged. The original text can be restored separately. Use Left/Right to navigate words, Delete to cut/restore, F2 to correct, Ctrl+F to find in the clip, F3 to find next and Ctrl+S to save. Drop and reorder whole clips as before. Save to commit the selection. Undo and redo step through pending cuts, corrections, drops and order; Undo on a clean selection restores the previous saved revision. Play preview follows retained words in
 the current selection, including unsaved cuts. Export writes a new version to the episode folder.
-Export history shows saved scores and offers a quality check or restoration of a version's cuts.
+Export history shows saved scores and offers inspection, a quality check or restoration of a version's cuts. Inspect draws the published export waveform, plays that export rather than the edited preview, and jumps to timed findings when the stored score is current.
 
 Preparation and export display CLI progress. Cancel requests a cooperative stop. The CLI may finish
 its current clip or finish publishing output before returning. Settings exposes the main library
@@ -45,5 +45,5 @@ dialog and the desktop file chooser portal where available. A custom library fol
 accessible to the sandbox. Union depends on the runtime's QML imports, with the same style fallback
 as the native install.
 
-Use Split clip in the transcript controls to preview pause-based, manual, or AI topic boundaries. AI topics require explicit consent before sending the selected transcript to the configured provider; review the labels and exact boundaries before confirming. Manual edits on the selected clip are carried over only when the new transcription matches unambiguously. Use the CLI or web editor for editing show formats and prompts, and viewing waveforms. The native
-experience covers word cuts, playback, preparation and export. Save drafts before leaving a page.
+Use Split clip in the transcript controls to preview pause-based, manual, or AI topic boundaries. AI topics require explicit consent before sending the selected transcript to the configured provider; review the labels and exact boundaries before confirming. Manual edits on the selected clip are carried over only when the new transcription matches unambiguously. Use the CLI or web editor for editing show formats and prompts. The native
+experience covers word cuts, corrections, playback, waveform inspection of published exports, preparation and export. Save drafts before leaving a page.

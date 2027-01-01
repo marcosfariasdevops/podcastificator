@@ -43,7 +43,9 @@ Kirigami.ApplicationWindow {
                 JSON.stringify(episode.selection.cut) !== cuts)
             return false
         episode.clearCorrection(0)
-        if (episode.selectedText !== original || JSON.stringify(episode.selection.cut) !== cuts)
+        if (episode.selectedText !== original || JSON.stringify(episode.selection.cut) !== cuts
+                || episode.clock(65) !== "1:05"
+                || episode.findingText({kind: "hard_cut", start: 65}).indexOf("1:05") < 0)
             return false
         const suggestion = {clip: episode.activeClip, words: [1], text: ["everyone"]}
         episode.suggestions = {corrections: [suggestion], proposals: []}
@@ -72,7 +74,16 @@ Kirigami.ApplicationWindow {
             return false
         episode.selection = kept
         episode.resetHistory()
-        return episode.undoStack.length === 0
+        if (episode.undoStack.length !== 0)
+            return false
+        episode.inspection = {name: "smoke.mp3", url: "file:///tmp/smoke.mp3", scoreStatus: "current",
+            waveform: {duration: 1, min: [-0.2], max: [0.2], silences: []},
+            findings: [{kind: "hard_cut", start: 0.2}]}
+        episode.seekExport(0.2)
+        if (episode.pendingSeek !== 0.2)
+            episode.applyPendingSeek()
+        episode.clearInspection()
+        return episode.inspection === null && episode.pendingSeek < 0
     }
 
     function openFirstEpisode() {
