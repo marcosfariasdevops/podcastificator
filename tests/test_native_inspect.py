@@ -10,6 +10,7 @@ from typer.testing import CliRunner
 from podcastificator import audio, cli, waveform
 from podcastificator.episode import score_file
 from test_cli_edit import invoke
+from test_prepared import FakeTranscriber
 from test_waveform import tone
 
 
@@ -61,7 +62,8 @@ def test_cancel_inspection(tmp_path):
     assert not waveform.peaks_file(path).exists()
 
 
-def test_render_score_is_current(tmp_path, prepared_guest):
+def test_render_score_is_current(tmp_path, prepared_guest, monkeypatch):
+    monkeypatch.setattr("podcastificator.episode.make_transcriber", lambda *_: FakeTranscriber())
     ep = prepared_guest(tmp_path)
     result = invoke("render", ep)
     inspected = invoke("project", "inspect-render", ep, Path(result["path"]).name)

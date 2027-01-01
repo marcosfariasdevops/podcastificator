@@ -8,6 +8,8 @@ formats, commands and files.
 
 ### Added
 
+- Inspect a published export from the CLI with `project inspect-render`: bounded waveform peaks, cache freshness, and timed quality findings when the stored score still matches the file.
+
 - Bilingual project website under `site/`, with release and documentation links and GitHub Pages deployment from `dev` once enabled.
 
 - Native split operations pre-prepare the proposed pieces and recheck the edit revision before publishing new raw files, leaving the original untouched when piece transcription fails.
