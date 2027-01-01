@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Edit podcast recordings by editing their transcript. Local transcription, audio cleanup and versioned exports. Free and open source.">
+  <meta name="theme-color" content="#1f2a2e">
+  <title>Podcastificator — Podcast editing by text</title>
+  <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+  <link rel="alternate" hreflang="pt-BR" href="pt-br/">
+  <link rel="alternate" hreflang="en" href="./">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="site-header">
+  <nav class="wrap nav" aria-label="Main navigation">
+    <a class="brand" href="./"><img src="assets/icon.svg" width="44" height="44" alt=""><span>Podcastificator</span></a>
+    <div class="nav-links"><a href="#workflow">How it works</a><a href="#download">Download</a><a href="https://github.com/marcosfariasdevops/podcastificator">GitHub</a><a class="language" href="pt-br/" lang="pt-BR" hreflang="pt-BR">PT-BR</a></div>
+  </nav>
+</header>
+<main id="main">
+<section class="hero">
+  <div class="wrap hero-content">
+    <div>
+      <h1>Edit a podcast by editing its transcript.</h1>
+      <p class="lead">Import the recordings, transcribe them on your computer, cut the words you don't need and export the episode.</p>
+      <div class="actions"><a class="button primary" href="#download">Download</a><a class="button secondary" href="https://github.com/marcosfariasdevops/podcastificator/tree/main/docs">Read the docs</a></div>
+      <p class="note">Free software · GPL-3.0-or-later · No account required</p>
+    </div>
+    <figure class="edit-demo">
+      <div class="demo-top"><span>Example edit</span><span class="demo-time">00:18 – 00:28</span></div>
+      <div class="wave" aria-hidden="true"></div>
+      <div class="demo-body">
+        <p class="speaker">HOST</p>
+        <p class="transcript"><del>Are we recording?</del> Welcome to the show. Today we'll talk about how we make an episode.</p>
+        <p class="speaker guest">GUEST</p>
+        <p class="transcript">I usually start with a few separate recordings <del>um</del> and put them together later.</p>
+      </div>
+      <div class="demo-bottom"><span><i aria-hidden="true"></i> Cuts follow word timestamps</span><span>Original recordings kept</span></div>
+      <figcaption>Illustration of text-based editing, not a screenshot.</figcaption>
+    </figure>
+  </div>
+</section>
+<section id="workflow" class="wrap section">
+  <div class="section-intro"><h2>From recordings to an episode</h2><p>Work with the files you already have, including separately recorded questions and answers.</p></div>
+  <ol class="steps">
+    <li><h3>Import and prepare</h3><p>Order clips, clean up audio with the show's filters, then transcribe locally with Whisper.</p></li>
+    <li><h3>Edit the text</h3><p>Strike words, reorder or drop a clip and preview the cuts before exporting.</p></li>
+    <li><h3>Export and check</h3><p>Render a loudness-mastered audio file and check silence, speech cutoffs, clipping and other problems.</p></li>
+  </ol>
+</section>
+<section class="feature-section">
+  <div class="wrap features">
+    <div class="feature-large"><h2>The recordings stay yours.</h2><p>Transcription and audio processing run on your computer. The editable transcript is an ordinary Markdown file, and the original audio stays in the project.</p><p>AI suggestions are optional. You can use a local Ollama model; choosing a cloud provider sends the relevant transcript to that provider.</p><a class="inline-link" href="https://github.com/marcosfariasdevops/podcastificator#ai-features">How AI features work &rarr;</a></div>
+    <div class="feature-stack">
+      <article><h3>One format per show</h3><p>Set speakers, audio filters, maximum duration, loudness, intro and outro in a reusable YAML format.</p></article>
+      <article><h3>Keep earlier exports</h3><p>Each render has its own version and cut list. Compare scores or restore a previous edit.</p></article>
+      <article><h3>Use the editor or the CLI</h3><p>Open the editing page, or prepare, edit and render a project from the command line.</p></article>
+    </div>
+  </div>
+</section>
+<section id="download" class="wrap section downloads">
+  <div class="section-intro"><h2>Download Podcastificator</h2><p>Releases and installation instructions are on GitHub. The project is still before 1.0.</p></div>
+  <div class="platforms">
+    <article><h3>Linux</h3><p>Flatpak package with the GTK window and the command line. The first preparation downloads the transcription model; processing runs on the CPU.</p><a class="inline-link" href="https://github.com/marcosfariasdevops/podcastificator/releases/latest">Get the latest release &rarr;</a><a class="sub-link" href="https://github.com/marcosfariasdevops/podcastificator/blob/main/docs/flatpak.md">Flatpak guide</a></article>
+    <article><h3>Windows <span class="status">Preview</span></h3><p>x64 preview ZIP. Extract the whole archive, then open Podcastificator.exe; the editor opens in your default browser. These builds have no publisher signature.</p><a class="inline-link" href="https://github.com/marcosfariasdevops/podcastificator/releases/latest">See release files &rarr;</a><a class="sub-link" href="https://github.com/marcosfariasdevops/podcastificator#install">Installation notes</a></article>
+    <article><h3>macOS <span class="status">Preview</span></h3><p>Apple Silicon preview ZIP. Extract the whole archive, then open Podcastificator.app; the editor opens in your default browser. The package may lack notarization or a publisher signature.</p><a class="inline-link" href="https://github.com/marcosfariasdevops/podcastificator/releases/latest">See release files &rarr;</a><a class="sub-link" href="https://github.com/marcosfariasdevops/podcastificator#install">Installation notes</a></article>
+  </div>
+  <p class="release-note">Native KDE and Windows interfaces are coming soon and are being developed on <a href="https://github.com/marcosfariasdevops/podcastificator/tree/dev">dev</a>. The published Windows and macOS builds open the local editor in the browser. Check the release notes for what is available in each published build.</p>
+</section>
+</main>
+<footer class="footer"><div class="wrap footer-inner">
+  <div class="footer-brand"><a class="brand" href="./"><img src="assets/icon.svg" width="36" height="36" alt="">Podcastificator</a><p>Open source, built for podcast production.</p></div>
+  <nav aria-label="Project links"><a href="https://github.com/marcosfariasdevops/podcastificator">Source</a><a href="https://github.com/marcosfariasdevops/podcastificator/issues">Issues</a><a href="https://github.com/marcosfariasdevops/podcastificator/blob/main/CONTRIBUTING.md">Contribute</a><a href="https://discord.gg/6YwrdjWSfZ">Discord</a><a href="https://github.com/marcosfariasdevops/podcastificator/blob/main/LICENSE">License</a><a href="https://github.com/marcosfariasdevops/podcastificator/blob/main/SECURITY.md">Security</a></nav>
+</div></footer>
+</body>
+</html>
