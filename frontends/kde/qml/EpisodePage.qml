@@ -28,7 +28,6 @@ Kirigami.ScrollablePage {
     property var score: null
     property var inspection: null
     property string inspectingName: ""
-    property int inspectGeneration: 0
     property real pendingSeek: -1
     property var suggestions: null
     property var splitPlan: null
@@ -236,20 +235,18 @@ Kirigami.ScrollablePage {
     }
 
     function clearInspection() {
-        inspectGeneration += 1
         inspection = null
         inspectingName = ""
         pendingSeek = -1
         exportPlayer.stop()
+        exportPlayer.source = ""
     }
 
     function inspectExport(name) {
         player.stop()
         clearInspection()
         inspectingName = name
-        const generation = inspectGeneration
         run("inspect", ["project", "inspect-render", project.path, name, "--max-points", "512"], null, true)
-        inspectGeneration = generation
     }
 
     function playExport() {
@@ -447,6 +444,7 @@ Kirigami.ScrollablePage {
                 page.reload()
                 break
             case "listen":
+                page.pendingSeek = -1
                 exportPlayer.stop()
                 page.timeline = result.words
                 player.source = result.url
@@ -484,6 +482,7 @@ Kirigami.ScrollablePage {
                 page.activeClip = word[2]
         }
         onErrorOccurred: function(error, errorString) {
+            page.pendingSeek = -1
             page.feedback = errorString
             page.failed = true
         }

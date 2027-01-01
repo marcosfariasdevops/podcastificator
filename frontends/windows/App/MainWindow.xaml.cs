@@ -69,11 +69,12 @@ public sealed partial class MainWindow : Window
         if (Busy.IsActive) return;
         Busy.IsActive = true;
         Projects.IsEnabled = false;
+        Renders.IsEnabled = false;
         UpdateWordActions();
         try { await action(); }
         catch (OperationCanceledException) { Report("Job cancelled."); }
         catch (Exception ex) { Report(ex.Message, true); }
-        finally { Busy.IsActive = false; Projects.IsEnabled = true; UpdateWordActions(); }
+        finally { Busy.IsActive = false; Projects.IsEnabled = true; Renders.IsEnabled = true; UpdateWordActions(); }
     }
     private static JsonArray ArrayOf(JsonNode? node) => node as JsonArray ?? new JsonArray();
     private string PathOfProject => current?.Path ?? throw new CliException("Select an episode first.");
@@ -132,10 +133,10 @@ public sealed partial class MainWindow : Window
     private async Task LoadEpisode()
     {
         EpisodeTitle.Text = current?.Title ?? "";
+        ClearInspection();
         selection = null; info = null; Renders.ItemsSource = null; Clips.ItemsSource = null; Words.ItemsSource = null; ClipStatus.Text = "";
         if (current?.Path == null) { Report(current?.Detail ?? "Select an episode.", true); return; }
         info = (JsonObject)(await cli.RunAsync(["project", "info", PathOfProject]))["project"]!;
-        ClearInspection();
         Renders.ItemsSource = ArrayOf(info["renders"]).Select(r => $"{r!["name"]} · score {r["score"] ?? JsonValue.Create("—")}").ToList();
         var stage = info["stage"]!.ToString();
         if (stage is "edit" or "done") await LoadSelection();
@@ -411,19 +412,21 @@ public sealed partial class MainWindow : Window
     {
         inspectGeneration++;
         inspection = null; pendingSeek = null;
-        InspectionStatus.Text = ""; Findings.ItemsSource = null; Waveform.Children.Clear();
+        if (InspectionStatus != null) InspectionStatus.Text = "";
+        if (Findings != null) Findings.ItemsSource = null;
+        if (Waveform != null) Waveform.Children.Clear();
         if (playingExport) StopPreview();
     }
     private void RenderChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (inspection != null && !Inspection.Matches(inspection, Renders.SelectedIndex >= 0 ? RenderName : null))
-            ClearInspection();
+        // Invalidate in-flight requests too, even before they populate inspection.
+        ClearInspection();
     }
     private Brush ThemeBrush(string key, byte alpha = 255)
     {
         if (Application.Current.Resources.TryGetValue(key, out var value) && value is SolidColorBrush brush)
-            return new SolidColorBrush(Windows.UI.Color.FromArgb(alpha, brush.Color.R, brush.Color.G, brush.Color.B));
-        return new SolidColorBrush(Windows.UI.Color.FromArgb(alpha, 128, 128, 128));
+            return new SolidColorBrush(global::global::Windows.UI.Color.FromArgb(alpha, brush.Color.R, brush.Color.G, brush.Color.B));
+        return new SolidColorBrush(global::Windows.UI.Color.FromArgb(alpha, 128, 128, 128));
     }
     private void ApplyPendingSeek()
     {
@@ -469,6 +472,7 @@ public sealed partial class MainWindow : Window
     });
     private void StopPreview()
     {
+        pendingSeek = null;
         Player.MediaPlayer?.Pause(); Player.Source = null; timeline = null; playingExport = false; PlayingWord.Text = "";
         if (previewFile != null) { try { File.Delete(previewFile); } catch (IOException) { } catch (UnauthorizedAccessException) { } previewFile = null; }
     }
@@ -551,12 +555,14 @@ public sealed partial class MainWindow : Window
     private async Task PlayExport(double? seconds = null)
     {
         if (inspection?["url"] == null) throw new CliException("Inspect an export first.");
-        StopPreview();
-        playingExport = true;
+        var generation = inspectGeneration;
         var uri = new Uri(inspection["url"]!.ToString());
+        StopPreview();
         var file = await global::Windows.Storage.StorageFile.GetFileFromPathAsync(uri.LocalPath);
-        Player.Source = MediaSource.CreateFromStorageFile(file);
+        if (generation != inspectGeneration || inspection == null) return;
+        playingExport = true;
         pendingSeek = seconds;
+        Player.Source = MediaSource.CreateFromStorageFile(file);
         ApplyPendingSeek();
         Player.MediaPlayer?.Play();
         Report("Playing published export.");
@@ -564,9 +570,8 @@ public sealed partial class MainWindow : Window
     private async void InspectClicked(object sender, RoutedEventArgs e) => await Execute(async () =>
     {
         var name = RenderName;
-        var generation = ++inspectGeneration;
         ClearInspection();
-        inspectGeneration = generation;
+        var generation = inspectGeneration;
         JsonObject result;
         try { result = await JobArgs(["project", "inspect-render", PathOfProject, name, "--max-points", "512"]); }
         catch
@@ -574,7 +579,7 @@ public sealed partial class MainWindow : Window
             if (generation == inspectGeneration) ClearInspection();
             throw;
         }
-        if (generation != inspectGeneration || current?.Path == null) return;
+        if (generation != inspectGeneration || current?.Path == null || Renders.SelectedIndex < 0 || RenderName != name || !Inspection.Matches(result, name)) return;
         inspection = result;
         var status = inspection["scoreStatus"]?.ToString() ?? "missing";
         InspectionStatus.Text = status == "current"
@@ -604,8 +609,9 @@ public sealed partial class MainWindow : Window
     private void WaveformSized(object sender, SizeChangedEventArgs e) => DrawWaveform();
     private async void CheckClicked(object sender, RoutedEventArgs e) => await Execute(async () =>
     {
-        var result = await cli.RunAsync(["check", PathOfProject, "--out", System.IO.Path.Combine(PathOfProject, "out", RenderName)]);
+        var name = RenderName;
         ClearInspection();
+        var result = await cli.RunAsync(["check", PathOfProject, "--out", System.IO.Path.Combine(PathOfProject, "out", name)]);
         Report($"Score: {result["score"]?["overall"]}\n" + string.Join("\n", ArrayOf(result["warnings"]).Select(w => w?.ToString())));
     });
     private async void RestoreClicked(object sender, RoutedEventArgs e) => await Execute(async () =>
