@@ -6,6 +6,9 @@ on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/release.yml'
 
 permissions: {}
 
@@ -72,11 +75,46 @@ jobs:
       contents: read
     uses: ./.github/workflows/windows.yml
 
-  publish:
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+  stage:
     needs: [test, check, flatpak, desktop, kde, windows-native]
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: flatpak
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: desktop-*
+          merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: kde-flatpak
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-native-portable
+      - name: Verify all release files
+        run: |
+          for file in notes.md podcastificator.flatpak Podcastificator-Windows-x64.zip Podcastificator-macOS-arm64.zip podcastificator-kde.flatpak Podcastificator-Windows-native-x64.zip; do
+            test -s "$file" || { echo "::error::missing or empty release file: $file"; exit 1; }
+          done
+          sha256sum notes.md podcastificator.flatpak Podcastificator-Windows-x64.zip Podcastificator-macOS-arm64.zip podcastificator-kde.flatpak Podcastificator-Windows-native-x64.zip > SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-checksums
+          path: SHA256SUMS
+          if-no-files-found: error
+
+  publish:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+    needs: [stage]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     permissions:
       contents: write
     steps:
@@ -96,6 +134,10 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: windows-native-portable
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-checksums
+      - run: sha256sum --check SHA256SUMS
       - name: GitHub release
         env:
           GH_TOKEN: ${{ github.token }}

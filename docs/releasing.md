@@ -14,7 +14,7 @@ an MP3 and requests the home page and formats over loopback before archiving. Th
 Whisper weights. Before a stable rollout, test a full transcription on both systems, arrange code signing
 and Apple notarization, and review distribution notices for the bundled dependencies.
 
-To preflight the release workflows without publishing, run the release workflow manually on the candidate branch. The publishing job runs only for version-tag pushes. Inspect all package artifacts before tagging.
+To preflight the release workflows without publishing, run the release workflow manually on the candidate branch. The same preflight runs on pull requests modifying the release workflow, including release promotion. The read-only staging job downloads all five packages and the notes, rejects missing or empty files, and records their SHA-256 hashes. The publishing job runs only for version-tag pushes and verifies those hashes before creating the release. Inspect all package artifacts before tagging.
 
 Versions follow [SemVer](https://semver.org/). Before 1.0, a minor version (0.x.0) may break formats,
 commands or files, and a patch (0.x.y) only fixes.
@@ -27,14 +27,19 @@ flowchart TD
     pr1 --> pr2["pull request dev → main"]
     pr2 --> tag["tag vX.Y.Z on main, push it"]
     rel --> desktop["Windows x64 and macOS arm64 ZIPs"]
-    desktop --> gh
     tag --> rel["release.yml"]
     rel --> tests["tests"]
     rel --> ver["tag matches pyproject.toml,<br/>CHANGELOG has its section"]
-    rel --> fp["Flatpak bundle"]
-    tests --> gh["GitHub release<br/>podcastificator.flatpak and the notes"]
-    ver --> gh
-    fp --> gh
+    rel --> fp["GTK Flatpak bundle"]
+    rel --> kde["KDE Flatpak bundle"]
+    rel --> win["WinUI portable ZIP"]
+    desktop --> stage["stage: verify five assets and notes"]
+    tests --> stage
+    ver --> stage
+    fp --> stage
+    kde --> stage
+    win --> stage
+    stage --> gh["GitHub release: five assets and notes<br/>tag push only"]
 ```
 
 1. On a branch off `dev`, set the version: `uv version 0.3.0` (or `uv version --bump minor`). It updates
