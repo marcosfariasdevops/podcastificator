@@ -409,3 +409,29 @@ def test_native_split_rejects_changed_surviving_transcript_after_publish(tmp_pat
     assert error["error"]["code"] == "err.split_source_changed"
     assert (ep / "edit.md").read_bytes() == before
     assert {p.name: p.read_bytes() for p in (ep / "raw").iterdir() if p.is_file()} == raw
+
+
+def test_manual_word_edit_keeps_cut_and_timestamps(tmp_path, prepared_guest, monkeypatch):
+    monkeypatch.setattr("podcastificator.episode.make_transcriber", lambda *_: FakeTranscriber())
+    ep = prepared_guest(tmp_path)
+    state = invoke("edit", "show", ep)
+    clips = state["clips"]
+    state["cut"]["002"] = [0]
+    state["text"]["002"] = {"0": "Café com leite"}
+    original = (ep / "edit.md").read_bytes()
+    preview = invoke("edit", "preview", ep, "-", data=state)
+    assert "Café com leite" in preview["text"]
+    assert (ep / "edit.md").read_bytes() == original
+    result = invoke("edit", "apply", ep, "-", data=state)
+    saved = invoke("edit", "show", ep)
+    assert saved["revision"] == result["revision"]
+    assert saved["clips"] == clips
+    assert saved["cut"]["002"] == [0]
+    assert saved["text"]["002"]["0"] == "Café com leite"
+    # Restoring original text must not restore a cut.
+    saved["text"]["002"]["0"] = clips["002"]["words"][0]["t"]
+    invoke("edit", "apply", ep, "-", data=saved)
+    restored = invoke("edit", "show", ep)
+    assert restored["clips"] == clips
+    assert restored["cut"]["002"] == [0]
+    assert not restored["text"].get("002")

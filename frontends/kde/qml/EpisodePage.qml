@@ -14,6 +14,12 @@ Kirigami.ScrollablePage {
     property var info: project
     property var selection: null
     property string activeClip: ""
+    property int selectedWord: -1
+    onActiveClipChanged: selectedWord = -1
+    readonly property bool wordSelected: !!clip && selectedWord >= 0 && selectedWord < clip.words.length
+    readonly property bool selectedCut: wordSelected && (selection.cut[activeClip] || []).includes(selectedWord)
+    readonly property string selectedOriginal: wordSelected ? clip.words[selectedWord].t : ""
+    readonly property string selectedText: wordSelected ? wordText(selectedWord) : ""
     property string action: ""
     property string feedback: ""
     property bool failed: false
@@ -74,7 +80,111 @@ Kirigami.ScrollablePage {
         dirty = true
     }
 
+    function wordText(index) {
+        return (selection.text[activeClip] || {})[index] || clip.words[index].t
+    }
+
+    function chooseWord(index, focus) {
+        if (!clip || index < 0 || index >= clip.words.length)
+            return
+        selectedWord = index
+        if (focus) {
+            const item = wordRepeater.itemAt(index)
+            if (item)
+                item.forceActiveFocus()
+        }
+    }
+
+    function normalizedCorrection(text) {
+        return text.trim().replace(/\s+/g, " ")
+    }
+
+    function hasLexicalText(text) {
+        // Qt's JS engine version can vary; use Unicode properties when supported.
+        try {
+            const word = new RegExp("[\\p{L}\\p{N}_]", "u")
+            if (word.test("á") && word.test("中") && !word.test("."))
+                return word.test(text)
+        } catch (error) {
+            // Fall back to letters with case, digits and common uncased scripts.
+        }
+        return Array.from(text).some(c => /[A-Za-z0-9_]/.test(c) ||
+            c.toUpperCase() !== c.toLowerCase() ||
+            /[\u05d0-\u05ea\u0620-\u064a\u0660-\u0669\u3041-\u30fa\u3400-\u9fff\uac00-\ud7af]/.test(c))
+    }
+
+    function validCorrection(text) {
+        const normalized = normalizedCorrection(text)
+        return hasLexicalText(normalized) && !/[~{}<>]/.test(normalized)
+    }
+
+    function correctWord(index, text) {
+        if (runner.busy || !clip || index < 0 || index >= clip.words.length || !hasLexicalText(clip.words[index].t) || !validCorrection(text))
+            return
+        const normalized = normalizedCorrection(text)
+        if (normalized === wordText(index))
+            return
+        const all = Object.assign({}, selection.text)
+        const words = Object.assign({}, all[activeClip] || {})
+        if (normalized === clip.words[index].t)
+            delete words[index]
+        else
+            words[index] = normalized
+        if (Object.keys(words).length)
+            all[activeClip] = words
+        else
+            delete all[activeClip]
+        changed(Object.assign({}, selection, { text: all }))
+    }
+
+    function clearCorrection(index) {
+        if (runner.busy || !clip || index < 0 || index >= clip.words.length)
+            return
+        const all = Object.assign({}, selection.text)
+        const words = Object.assign({}, all[activeClip] || {})
+        if (!(index in words))
+            return
+        delete words[index]
+        if (Object.keys(words).length)
+            all[activeClip] = words
+        else
+            delete all[activeClip]
+        changed(Object.assign({}, selection, { text: all }))
+    }
+
+    function openCorrection() {
+        if (!wordSelected || runner.busy || !hasLexicalText(selectedOriginal))
+            return
+        player.stop()
+        correctionDialog.clipId = activeClip
+        correctionDialog.wordIndex = selectedWord
+        correctionDialog.revision = selection.revision
+        correctionText.text = selectedText
+        correctionDialog.open()
+    }
+
+    function findWord() {
+        if (!clip || !clip.words.length || runner.busy)
+            return
+        const query = wordSearch.text.trim().toLocaleLowerCase()
+        if (!query.length)
+            return
+        for (let offset = 1; offset <= clip.words.length; ++offset) {
+            const i = (selectedWord + offset) % clip.words.length
+            if (wordText(i).toLocaleLowerCase().includes(query) ||
+                    clip.words[i].t.toLocaleLowerCase().includes(query)) {
+                chooseWord(i, true)
+                feedback = ""
+                return
+            }
+        }
+        feedback = qsTr("No matching word in this clip.")
+        failed = false
+    }
+
     function toggleWord(index) {
+        if (runner.busy || !clip || index < 0 || index >= clip.words.length)
+            return
         const data = Object.assign({}, selection.cut)
         const cut = data[activeClip] || []
         data[activeClip] = cut.includes(index) ? cut.filter(i => i !== index) : cut.concat(index)
@@ -179,6 +289,17 @@ Kirigami.ScrollablePage {
         changed(Object.assign({}, selection, { order: order }))
     }
 
+    Shortcut {
+        sequence: StandardKey.Save
+        enabled: page.visible && page.dirty && !!page.selection && !runner.busy && !correctionDialog.visible && !splitDialog.visible && !confirmSplit.visible && !topicConsent.visible
+        onActivated: page.run("save", ["edit", "apply", page.project.path, "-"], page.selection)
+    }
+    Shortcut {
+        sequence: StandardKey.Find
+        enabled: page.visible && !!page.clip && !runner.busy && !correctionDialog.visible && !splitDialog.visible && !confirmSplit.visible && !topicConsent.visible
+        onActivated: { wordSearch.forceActiveFocus(); wordSearch.selectAll() }
+    }
+
     Component.onCompleted: {
         if (available)
             reload()
@@ -205,6 +326,7 @@ Kirigami.ScrollablePage {
                 break
             case "show":
                 page.selection = result
+                page.selectedWord = -1
                 page.activeClip = result.order.includes(page.activeClip) ? page.activeClip : (result.order[0] || "")
                 page.dirty = false
                 break
@@ -305,6 +427,57 @@ Kirigami.ScrollablePage {
                 return
             }
             page.run("import", ["project", "import", page.project.path].concat(paths))
+        }
+    }
+
+    Controls.Dialog {
+        id: correctionDialog
+        parent: Controls.Overlay.overlay
+        anchors.centerIn: parent
+        modal: true
+        property string clipId: ""
+        property int wordIndex: -1
+        property string revision: ""
+        title: qsTr("Correct word")
+        width: Math.min(parent.width, Kirigami.Units.gridUnit * 22)
+        standardButtons: Controls.Dialog.Ok | Controls.Dialog.Cancel
+        onOpened: {
+            const button = correctionDialog.standardButton(Controls.Dialog.Ok)
+            if (button)
+                button.enabled = page.validCorrection(correctionText.text)
+            correctionText.forceActiveFocus()
+            correctionText.selectAll()
+        }
+        onAccepted: {
+            if (page.selection && page.activeClip === clipId && page.selection.revision === revision)
+                page.correctWord(wordIndex, correctionText.text)
+        }
+        ColumnLayout {
+            Controls.Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                textFormat: Text.PlainText
+                text: page.clip && correctionDialog.wordIndex >= 0 && correctionDialog.wordIndex < page.clip.words.length
+                    ? qsTr("Original: %1").arg(page.clip.words[correctionDialog.wordIndex].t) : ""
+            }
+            Controls.TextField {
+                id: correctionText
+                Layout.fillWidth: true
+                Accessible.name: qsTr("Corrected text")
+                onTextChanged: {
+                    const button = correctionDialog.standardButton(Controls.Dialog.Ok)
+                    if (button)
+                        button.enabled = page.validCorrection(text)
+                }
+                onAccepted: if (page.validCorrection(text)) correctionDialog.accept()
+            }
+            Controls.Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                visible: !page.validCorrection(correctionText.text)
+                text: qsTr("Enter text without transcript markup (~ { } < >).")
+                textFormat: Text.PlainText
+            }
         }
     }
 
@@ -497,6 +670,7 @@ Kirigami.ScrollablePage {
                     spacing: Kirigami.Units.smallSpacing / 2
                     enabled: !runner.busy
                     Repeater {
+                        id: wordRepeater
                         model: page.clip ? page.clip.words : []
                         Controls.Button {
                             required property var modelData
@@ -505,12 +679,81 @@ Kirigami.ScrollablePage {
                                 ? (page.selection.cut[page.activeClip] || []).includes(index) : false
                             text: page.selection
                                 ? ((page.selection.text[page.activeClip] || {})[index] || modelData.t) : modelData.t
+                            readonly property bool corrected: text !== modelData.t
                             font.strikeout: cut
-                            flat: page.currentWord !== index
+                            font.italic: corrected
+                            flat: page.currentWord !== index && page.selectedWord !== index
                             highlighted: page.currentWord === index
-                            Accessible.description: cut ? qsTr("Excluded") : qsTr("Included")
-                            onClicked: page.toggleWord(index)
+                            Accessible.description: (cut ? qsTr("Excluded") : qsTr("Included")) +
+                                (corrected ? qsTr(", corrected from %1").arg(modelData.t) : "") +
+                                (page.selectedWord === index ? qsTr(", selected") : "")
+                            onClicked: page.chooseWord(index, false)
+                            onActiveFocusChanged: if (activeFocus) page.chooseWord(index, false)
+                            Keys.onPressed: function(event) {
+                                if (event.key === Qt.Key_Delete) {
+                                    page.toggleWord(index)
+                                    event.accepted = true
+                                } else if (event.key === Qt.Key_F2) {
+                                    page.chooseWord(index, false)
+                                    page.openCorrection()
+                                    event.accepted = true
+                                } else if (event.key === Qt.Key_F3) {
+                                    page.findWord()
+                                    event.accepted = true
+                                } else if (event.key === Qt.Key_Left || event.key === Qt.Key_Right) {
+                                    page.chooseWord(index + (event.key === Qt.Key_Left ? -1 : 1), true)
+                                    event.accepted = true
+                                }
+                            }
                         }
+                    }
+                }
+                Controls.Label {
+                    Layout.fillWidth: true
+                    visible: page.wordSelected
+                    textFormat: Text.PlainText
+                    wrapMode: Text.Wrap
+                    text: (page.selectedCut ? qsTr("Excluded") : qsTr("Included")) +
+                        (page.selectedText !== page.selectedOriginal
+                            ? qsTr(" · %1 → %2").arg(page.selectedOriginal).arg(page.selectedText) : qsTr(" · %1").arg(page.selectedText))
+                }
+                Flow {
+                    Layout.fillWidth: true
+                    spacing: Kirigami.Units.smallSpacing
+                    enabled: !runner.busy
+                    Controls.Button {
+                        objectName: "cutWord"
+                        text: page.selectedCut ? qsTr("Restore word") : qsTr("Cut word")
+                        enabled: page.wordSelected
+                        onClicked: page.toggleWord(page.selectedWord)
+                    }
+                    Controls.Button {
+                        objectName: "correctWord"
+                        text: qsTr("Correct word")
+                        enabled: page.wordSelected && page.hasLexicalText(page.selectedOriginal)
+                        onClicked: page.openCorrection()
+                    }
+                    Controls.Button {
+                        objectName: "originalWord"
+                        text: qsTr("Original text")
+                        enabled: page.wordSelected && page.selectedText !== page.selectedOriginal
+                        onClicked: page.clearCorrection(page.selectedWord)
+                    }
+                }
+                Flow {
+                    Layout.fillWidth: true
+                    spacing: Kirigami.Units.smallSpacing
+                    enabled: !runner.busy && !!page.clip
+                    Controls.TextField {
+                        id: wordSearch
+                        placeholderText: qsTr("Find in clip")
+                        Accessible.name: qsTr("Find in clip")
+                        onAccepted: page.findWord()
+                    }
+                    Controls.Button {
+                        text: qsTr("Find next")
+                        enabled: wordSearch.text.trim().length > 0
+                        onClicked: page.findWord()
                     }
                 }
                 Flow {

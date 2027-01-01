@@ -1,5 +1,6 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 using System.Text.Json.Nodes;
 using Windows.Media.Core;
 using Windows.Storage.Pickers;
@@ -8,7 +9,7 @@ using WinRT.Interop;
 namespace Podcastificator.Windows;
 
 public sealed record ProjectRow(string Title, string Detail, string? Path);
-public sealed record WordRow(int Index, string Label)
+public sealed record WordRow(int Index, string Label, string Description)
 {
     public override string ToString() => Label;
 }
@@ -20,6 +21,7 @@ public sealed partial class MainWindow : Window
     private JsonObject? selection;
     private JsonObject? info;
     private bool dirty, refreshing;
+    private string? displayedClip;
     private CancellationTokenSource? job;
     private string? previewFile;
     private JsonArray? timeline;
@@ -58,10 +60,11 @@ public sealed partial class MainWindow : Window
         if (Busy.IsActive) return;
         Busy.IsActive = true;
         Projects.IsEnabled = false;
+        UpdateWordActions();
         try { await action(); }
         catch (OperationCanceledException) { Report("Job cancelled."); }
         catch (Exception ex) { Report(ex.Message, true); }
-        finally { Busy.IsActive = false; Projects.IsEnabled = true; }
+        finally { Busy.IsActive = false; Projects.IsEnabled = true; UpdateWordActions(); }
     }
     private static JsonArray ArrayOf(JsonNode? node) => node as JsonArray ?? new JsonArray();
     private string PathOfProject => current?.Path ?? throw new CliException("Select an episode first.");
@@ -145,24 +148,128 @@ public sealed partial class MainWindow : Window
     }
     private void RefreshWords()
     {
-        if (selection == null || Clips.SelectedItem is not string cid) return;
+        if (selection == null || Clips.SelectedItem is not string cid || selection["clips"]?[cid] == null)
+        {
+            displayedClip = null; Words.ItemsSource = null; UpdateWordActions(); return;
+        }
+        var selectedIndex = displayedClip == cid && Words.SelectedItem is WordRow selected ? selected.Index : -1;
+        displayedClip = cid;
         var cut = ArrayOf(Edit["cut"]?[cid]).Select(i => i!.GetValue<int>()).ToHashSet();
         var clip = Edit["clips"]![cid]!;
         ClipStatus.Text = $"{clip["speaker"]} · {(ArrayOf(Edit["dropped"]).Any(d => d!.ToString() == cid) ? "Dropped" : "Included")}"
             + (dirty ? " · Unsaved changes" : "");
-        Words.ItemsSource = ArrayOf(clip["words"]).Select((w, i) => new WordRow(i,
-            (cut.Contains(i) ? "✂ " : "") + (Edit["text"]?[cid]?[i.ToString()] ?? w!["t"])!.ToString())).ToList();
+        var rows = ArrayOf(clip["words"]).Select((_, i) =>
+        {
+            var original = TranscriptWord.Original(Edit, cid, i);
+            var spoken = TranscriptWord.Display(Edit, cid, i);
+            bool corrected = spoken != original;
+            string state = cut.Contains(i) ? "Excluded" : "Included";
+            return new WordRow(i, (cut.Contains(i) ? "✂ " : "") + spoken + (corrected ? " ✎" : ""),
+                $"{spoken}, {state}" + (corrected ? $", corrected from {original}" : ""));
+        }).ToList();
+        Words.ItemsSource = rows;
+        if (selectedIndex >= 0 && selectedIndex < rows.Count) Words.SelectedIndex = selectedIndex;
+        UpdateWordActions();
+    }
+    private void UpdateWordActions()
+    {
+        // SelectionChanged may fire while XAML is still creating the named controls.
+        if (CutWord == null || CorrectWord == null || RestoreWord == null || WordSearch == null || FindWord == null || SelectedWordDetails == null || SaveEdits == null) return;
+        bool hasClip = !Busy.IsActive && selection != null && Clips.SelectedItem is string cid && selection["clips"]?[cid]?["words"] is JsonArray;
+        bool allowed = hasClip && Words.SelectedItem is WordRow selected && displayedClip == Clip &&
+            selected.Index >= 0 && selected.Index < ArrayOf(Edit["clips"]?[Clip]?["words"]).Count;
+        CutWord.IsEnabled = CorrectWord.IsEnabled = RestoreWord.IsEnabled = allowed;
+        WordSearch.IsEnabled = FindWord.IsEnabled = hasClip;
+        SaveEdits.IsEnabled = !Busy.IsActive && selection != null && dirty;
+        SelectedWordDetails.Text = "";
+        if (allowed && Words.SelectedItem is WordRow word)
+        {
+            SelectedWordDetails.Text = word.Description;
+            CutWord.Content = ArrayOf(Edit["cut"]?[Clip]).Any(i => i!.GetValue<int>() == word.Index) ? "Restore word" : "Cut word";
+            CorrectWord.IsEnabled = TranscriptWord.CanCorrect(TranscriptWord.Original(Edit, Clip, word.Index));
+            RestoreWord.IsEnabled = TranscriptWord.Display(Edit, Clip, word.Index) != TranscriptWord.Original(Edit, Clip, word.Index);
+        }
     }
     private void ClipChanged(object sender, SelectionChangedEventArgs e) => RefreshWords();
+    private void WordSelectionChanged(object sender, SelectionChangedEventArgs e) => UpdateWordActions();
     private void Changed() { dirty = true; StopPreview(); RefreshWords(); }
-    private void WordClicked(object sender, ItemClickEventArgs e)
+    private void CutSelected()
     {
-        if (Busy.IsActive || selection == null || e.ClickedItem is not WordRow w) return;
+        if (Busy.IsActive || selection == null || Words.SelectedItem is not WordRow w) return;
         var cuts = (JsonObject)Edit["cut"]!;
         if (cuts[Clip] is not JsonArray arr) { arr = new JsonArray(); cuts[Clip] = arr; }
         int i = arr.ToList().FindIndex(n => n!.GetValue<int>() == w.Index);
         if (i >= 0) arr.RemoveAt(i); else arr.Add(w.Index);
         Changed();
+    }
+    private void CutWordClicked(object sender, RoutedEventArgs e) => CutSelected();
+    private async Task EditSelectedWord()
+    {
+        if (selection == null || Words.SelectedItem is not WordRow word) return;
+        var cid = Clip;
+        var original = TranscriptWord.Original(Edit, cid, word.Index);
+        StopPreview();
+        var box = new TextBox { Header = "Corrected text", Text = TranscriptWord.Display(Edit, cid, word.Index) };
+        var pane = new StackPanel { Spacing = 8 };
+        pane.Children.Add(new TextBlock { Text = $"Original: {original}", TextWrapping = TextWrapping.Wrap });
+        pane.Children.Add(box);
+        var dialog = new ContentDialog { XamlRoot = Root.XamlRoot, Title = "Correct word", Content = pane,
+            PrimaryButtonText = "Apply", CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Primary,
+            IsPrimaryButtonEnabled = TranscriptWord.Normalize(box.Text) != null };
+        box.TextChanged += (_, _) => dialog.IsPrimaryButtonEnabled = TranscriptWord.Normalize(box.Text) != null;
+        dialog.Opened += (_, _) => { box.Focus(FocusState.Programmatic); box.SelectAll(); };
+        if (await dialog.ShowAsync() == ContentDialogResult.Primary && TranscriptWord.Correct(Edit, cid, word.Index, box.Text))
+            Changed();
+    }
+    private async void CorrectWordClicked(object sender, RoutedEventArgs e) => await Execute(EditSelectedWord);
+    private void RestoreWordClicked(object sender, RoutedEventArgs e)
+    {
+        if (Busy.IsActive || selection == null || Words.SelectedItem is not WordRow word) return;
+        if (TranscriptWord.Clear(Edit, Clip, word.Index)) Changed();
+    }
+    private void FindNextWord()
+    {
+        if (Busy.IsActive || selection == null || Words.ItemsSource is not List<WordRow> rows || rows.Count == 0) return;
+        var query = WordSearch.Text.Trim();
+        if (query.Length == 0) return;
+        int from = Words.SelectedIndex;
+        for (int offset = 1; offset <= rows.Count; offset++)
+        {
+            var row = rows[(from + offset) % rows.Count];
+            if (!TranscriptWord.Display(Edit, Clip, row.Index).Contains(query, StringComparison.CurrentCultureIgnoreCase) &&
+                !TranscriptWord.Original(Edit, Clip, row.Index).Contains(query, StringComparison.CurrentCultureIgnoreCase)) continue;
+            Words.SelectedItem = row; Words.ScrollIntoView(row);
+            if (Words.ContainerFromItem(row) is Control container) container.Focus(FocusState.Programmatic);
+            return;
+        }
+        Report("No matching word in this clip.");
+    }
+    private void FindWordClicked(object sender, RoutedEventArgs e) => FindNextWord();
+    private void FindAcceleratorInvoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs e)
+    {
+        if (!WordSearch.IsEnabled) return;
+        e.Handled = true; WordSearch.Focus(FocusState.Programmatic); WordSearch.SelectAll();
+    }
+    private void WordSearchKeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key == global::Windows.System.VirtualKey.Enter || e.Key == global::Windows.System.VirtualKey.F3) { e.Handled = true; FindNextWord(); }
+    }
+    private async void WordsKeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (Busy.IsActive || selection == null) return;
+        if (e.Key == global::Windows.System.VirtualKey.Delete)
+        {
+            e.Handled = true; CutSelected();
+            if (Words.SelectedItem is WordRow row)
+            {
+                Words.ScrollIntoView(row);
+                if (Words.ContainerFromItem(row) is Control container) container.Focus(FocusState.Programmatic);
+                else Words.Focus(FocusState.Programmatic);
+            }
+        }
+        else if (e.Key == global::Windows.System.VirtualKey.F2 && CorrectWord.IsEnabled)
+        { e.Handled = true; await Execute(EditSelectedWord); }
+        else if (e.Key == global::Windows.System.VirtualKey.F3) { e.Handled = true; FindNextWord(); }
     }
     private void Move(int delta)
     {
