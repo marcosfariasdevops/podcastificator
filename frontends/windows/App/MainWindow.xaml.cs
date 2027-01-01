@@ -425,7 +425,7 @@ public sealed partial class MainWindow : Window
     private Brush ThemeBrush(string key, byte alpha = 255)
     {
         if (Application.Current.Resources.TryGetValue(key, out var value) && value is SolidColorBrush brush)
-            return new SolidColorBrush(global::global::Windows.UI.Color.FromArgb(alpha, brush.Color.R, brush.Color.G, brush.Color.B));
+            return new SolidColorBrush(global::Windows.UI.Color.FromArgb(alpha, brush.Color.R, brush.Color.G, brush.Color.B));
         return new SolidColorBrush(global::Windows.UI.Color.FromArgb(alpha, 128, 128, 128));
     }
     private void ApplyPendingSeek()
