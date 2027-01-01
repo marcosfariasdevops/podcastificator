@@ -31,6 +31,8 @@ public sealed partial class MainWindow : Window
     private JsonArray? timeline;
     private JsonObject? inspection;
     private bool playingExport;
+    private double? pendingSeek;
+    private int inspectGeneration;
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(200) };
 
     public MainWindow()
@@ -39,6 +41,7 @@ public sealed partial class MainWindow : Window
         InitializeComponent();
         App.StartupTrace("MainWindow.InitializeComponent: complete; creating media player");
         var media = new global::Windows.Media.Playback.MediaPlayer();
+        media.MediaOpened += (_, _) => DispatcherQueue.TryEnqueue(ApplyPendingSeek);
         Player.SetMediaPlayer(media);
         App.StartupTrace("MainWindow: media player created");
         media.MediaFailed += (_, _) => DispatcherQueue.TryEnqueue(() => Report("Preview playback failed.", true));
@@ -102,7 +105,7 @@ public sealed partial class MainWindow : Window
             Projects.SelectedItem = selected;
             if (current != null && selected == null)
             {
-                current = null; info = null; selection = null; StopPreview();
+                current = null; info = null; selection = null; ClearInspection(); StopPreview();
                 Clips.ItemsSource = null; Words.ItemsSource = null; Renders.ItemsSource = null;
                 EpisodeTitle.Text = ""; ClipStatus.Text = ""; Suggestions.Children.Clear();
             }
@@ -122,7 +125,7 @@ public sealed partial class MainWindow : Window
                 Projects.SelectedItem = current;
                 return;
             }
-            current = row; selection = null; dirty = false; Suggestions.Children.Clear(); StopPreview();
+            current = row; selection = null; dirty = false; ClearInspection(); Suggestions.Children.Clear(); StopPreview();
             await LoadEpisode();
         });
     }
@@ -132,7 +135,7 @@ public sealed partial class MainWindow : Window
         selection = null; info = null; Renders.ItemsSource = null; Clips.ItemsSource = null; Words.ItemsSource = null; ClipStatus.Text = "";
         if (current?.Path == null) { Report(current?.Detail ?? "Select an episode.", true); return; }
         info = (JsonObject)(await cli.RunAsync(["project", "info", PathOfProject]))["project"]!;
-        inspection = null; InspectionStatus.Text = ""; Findings.ItemsSource = null; Waveform.Children.Clear();
+        ClearInspection();
         Renders.ItemsSource = ArrayOf(info["renders"]).Select(r => $"{r!["name"]} · score {r["score"] ?? JsonValue.Create("—")}").ToList();
         var stage = info["stage"]!.ToString();
         if (stage is "edit" or "done") await LoadSelection();
@@ -393,15 +396,40 @@ public sealed partial class MainWindow : Window
         await cli.RunAsync(new[] { "project", "import", path }.Concat(files.Select(f => f.Path)));
         dirty = false; await RefreshAsync(); await LoadEpisode();
     });
-    private async Task<JsonObject> Job(string task)
+    private async Task<JsonObject> Job(string task) => await JobArgs([task, PathOfProject]);
+    private async Task<JsonObject> JobArgs(IEnumerable<string> args)
     {
         using var cancel = new CancellationTokenSource();
         job = cancel; Cancel.IsEnabled = true;
         try
         {
-            return await cli.RunAsync([task, PathOfProject], progress: message => DispatcherQueue.TryEnqueue(() => Report(message)), cancellation: cancel.Token);
+            return await cli.RunAsync(args, progress: message => DispatcherQueue.TryEnqueue(() => Report(message)), cancellation: cancel.Token);
         }
         finally { Cancel.IsEnabled = false; job = null; }
+    }
+    private void ClearInspection()
+    {
+        inspectGeneration++;
+        inspection = null; pendingSeek = null;
+        InspectionStatus.Text = ""; Findings.ItemsSource = null; Waveform.Children.Clear();
+        if (playingExport) StopPreview();
+    }
+    private void RenderChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (inspection != null && !Inspection.Matches(inspection, Renders.SelectedIndex >= 0 ? RenderName : null))
+            ClearInspection();
+    }
+    private Brush ThemeBrush(string key, byte alpha = 255)
+    {
+        if (Application.Current.Resources.TryGetValue(key, out var value) && value is SolidColorBrush brush)
+            return new SolidColorBrush(Windows.UI.Color.FromArgb(alpha, brush.Color.R, brush.Color.G, brush.Color.B));
+        return new SolidColorBrush(Windows.UI.Color.FromArgb(alpha, 128, 128, 128));
+    }
+    private void ApplyPendingSeek()
+    {
+        if (pendingSeek == null || Player.MediaPlayer == null || !Player.MediaPlayer.PlaybackSession.CanSeek) return;
+        Player.MediaPlayer.PlaybackSession.Position = TimeSpan.FromSeconds(Math.Max(0, pendingSeek.Value));
+        pendingSeek = null;
     }
     private void CancelClicked(object sender, RoutedEventArgs e) { job?.Cancel(); Report("Cancellation requested…"); }
     private async void PrepareClicked(object sender, RoutedEventArgs e) => await Execute(async () =>
@@ -492,11 +520,11 @@ public sealed partial class MainWindow : Window
         foreach (var gap in ArrayOf(wave["silences"]).OfType<JsonArray>())
         {
             double start = gap[0]!.GetValue<double>(), end = gap[1]!.GetValue<double>();
-            var shade = new Rectangle { Width = Math.Max(2, (end - start) / duration * width), Height = height, Fill = new SolidColorBrush(Color.FromArgb(60, 180, 180, 180)) };
+            var shade = new Rectangle { Width = Math.Max(2, (end - start) / duration * width), Height = height, Fill = ThemeBrush("ControlFillColorSecondaryBrush", 90) };
             Canvas.SetLeft(shade, start / duration * width);
             Waveform.Children.Add(shade);
         }
-        var ink = new SolidColorBrush(Color.FromArgb(255, 40, 40, 40));
+        var ink = ThemeBrush("TextFillColorPrimaryBrush");
         for (int px = 0; px < width; px++)
         {
             int a = (int)Math.Floor(px / width * mins.Count);
@@ -515,7 +543,7 @@ public sealed partial class MainWindow : Window
         }
         if (playingExport && Player.MediaPlayer != null)
         {
-            var cursor = new Rectangle { Width = 2, Height = height, Fill = new SolidColorBrush(Color.FromArgb(255, 200, 80, 0)) };
+            var cursor = new Rectangle { Width = 2, Height = height, Fill = ThemeBrush("AccentFillColorDefaultBrush") };
             Canvas.SetLeft(cursor, Player.MediaPlayer.PlaybackSession.Position.TotalSeconds / duration * width);
             Waveform.Children.Add(cursor);
         }
@@ -528,14 +556,26 @@ public sealed partial class MainWindow : Window
         var uri = new Uri(inspection["url"]!.ToString());
         var file = await global::Windows.Storage.StorageFile.GetFileFromPathAsync(uri.LocalPath);
         Player.Source = MediaSource.CreateFromStorageFile(file);
-        if (seconds != null && Player.MediaPlayer != null)
-            Player.MediaPlayer.PlaybackSession.Position = TimeSpan.FromSeconds(Math.Max(0, seconds.Value));
+        pendingSeek = seconds;
+        ApplyPendingSeek();
         Player.MediaPlayer?.Play();
         Report("Playing published export.");
     }
     private async void InspectClicked(object sender, RoutedEventArgs e) => await Execute(async () =>
     {
-        inspection = await cli.RunAsync(["project", "inspect-render", PathOfProject, RenderName, "--max-points", "512"]);
+        var name = RenderName;
+        var generation = ++inspectGeneration;
+        ClearInspection();
+        inspectGeneration = generation;
+        JsonObject result;
+        try { result = await JobArgs(["project", "inspect-render", PathOfProject, name, "--max-points", "512"]); }
+        catch
+        {
+            if (generation == inspectGeneration) ClearInspection();
+            throw;
+        }
+        if (generation != inspectGeneration || current?.Path == null) return;
+        inspection = result;
         var status = inspection["scoreStatus"]?.ToString() ?? "missing";
         InspectionStatus.Text = status == "current"
             ? $"Published export {inspection["name"]} · {Clock(inspection["waveform"]?["duration"]?.GetValue<double>() ?? 0)}"
@@ -555,16 +595,17 @@ public sealed partial class MainWindow : Window
     }
     private async void FindingClicked(object sender, ItemClickEventArgs e)
     {
-        if (inspection?["scoreStatus"]?.ToString() != "current") return;
-        var findings = ArrayOf(inspection["findings"]);
+        if (!Inspection.CanJump(inspection)) return;
         int index = Findings.Items.IndexOf(e.ClickedItem);
-        if (index < 0 || index >= findings.Count) return;
-        await Execute(() => PlayExport(findings[index]!["start"]!.GetValue<double>()));
+        var start = Inspection.FindingStart(inspection, index);
+        if (start == null) return;
+        await Execute(() => PlayExport(start));
     }
     private void WaveformSized(object sender, SizeChangedEventArgs e) => DrawWaveform();
     private async void CheckClicked(object sender, RoutedEventArgs e) => await Execute(async () =>
     {
         var result = await cli.RunAsync(["check", PathOfProject, "--out", System.IO.Path.Combine(PathOfProject, "out", RenderName)]);
+        ClearInspection();
         Report($"Score: {result["score"]?["overall"]}\n" + string.Join("\n", ArrayOf(result["warnings"]).Select(w => w?.ToString())));
     });
     private async void RestoreClicked(object sender, RoutedEventArgs e) => await Execute(async () =>

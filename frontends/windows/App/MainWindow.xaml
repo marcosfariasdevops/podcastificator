@@ -64,7 +64,7 @@
     <MediaPlayerElement x:Name="Player" AreTransportControlsEnabled="True" Height="90" AutoPlay="True"/>
     <TextBlock x:Name="PlayingWord" TextWrapping="Wrap"/>
     <TextBlock Text="Export history" Style="{StaticResource BodyStrongTextBlockStyle}"/>
-    <ComboBox x:Name="Renders" Width="300" PlaceholderText="Select a render"/>
+    <ComboBox x:Name="Renders" Width="300" PlaceholderText="Select a render" SelectionChanged="RenderChanged"/>
     <StackPanel Orientation="Horizontal" Spacing="8">
      <Button Content="Inspect export" Click="InspectClicked"/>
      <Button Content="Play export" Click="PlayExportClicked"/>

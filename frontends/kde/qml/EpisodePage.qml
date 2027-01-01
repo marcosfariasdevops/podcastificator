@@ -28,6 +28,8 @@ Kirigami.ScrollablePage {
     property var score: null
     property var inspection: null
     property string inspectingName: ""
+    property int inspectGeneration: 0
+    property real pendingSeek: -1
     property var suggestions: null
     property var splitPlan: null
     property var splitLabels: []
@@ -233,12 +235,21 @@ Kirigami.ScrollablePage {
         return qsTr("Finding at %1").arg(clock(finding.start))
     }
 
+    function clearInspection() {
+        inspectGeneration += 1
+        inspection = null
+        inspectingName = ""
+        pendingSeek = -1
+        exportPlayer.stop()
+    }
+
     function inspectExport(name) {
         player.stop()
-        exportPlayer.stop()
+        clearInspection()
         inspectingName = name
-        inspection = null
+        const generation = inspectGeneration
         run("inspect", ["project", "inspect-render", project.path, name, "--max-points", "512"], null, true)
+        inspectGeneration = generation
     }
 
     function playExport() {
@@ -247,13 +258,23 @@ Kirigami.ScrollablePage {
         player.stop()
         exportPlayer.source = inspection.url
         exportPlayer.play()
+        applyPendingSeek()
+    }
+
+    function applyPendingSeek() {
+        if (pendingSeek < 0 || !inspection)
+            return
+        if (!exportPlayer.seekable)
+            return
+        exportPlayer.position = Math.max(0, Math.min(inspection.waveform.duration, pendingSeek)) * 1000
+        pendingSeek = -1
     }
 
     function seekExport(seconds) {
         if (!inspection)
             return
+        pendingSeek = seconds
         playExport()
-        exportPlayer.position = Math.max(0, Math.min(inspection.waveform.duration, seconds)) * 1000
     }
 
     function previewSplit() {
@@ -357,6 +378,8 @@ Kirigami.ScrollablePage {
                 return
             page.action = ""
             if (error) {
+                if (action === "inspect")
+                    page.clearInspection()
                 page.feedback = error
                 page.failed = true
                 return
@@ -430,6 +453,8 @@ Kirigami.ScrollablePage {
                 player.play()
                 break
             case "inspect":
+                if (result.name !== page.inspectingName)
+                    break
                 page.inspection = result
                 page.feedback = result.scoreStatus === "current"
                     ? qsTr("Inspecting published export %1.").arg(result.name)
@@ -439,6 +464,7 @@ Kirigami.ScrollablePage {
                 waveCanvas.requestPaint()
                 break
             case "check":
+                page.clearInspection()
                 page.score = result.score
                 page.feedback = result.warnings.join("\n") || qsTr("Quality check complete.")
                 break
@@ -467,6 +493,7 @@ Kirigami.ScrollablePage {
         id: exportPlayer
         audioOutput: AudioOutput {}
         onPositionChanged: waveCanvas.requestPaint()
+        onSeekableChanged: page.applyPendingSeek()
         onErrorOccurred: function(error, errorString) {
             page.feedback = errorString
             page.failed = true
