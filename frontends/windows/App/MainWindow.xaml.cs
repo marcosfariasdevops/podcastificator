@@ -253,18 +253,16 @@ public sealed partial class MainWindow : Window
         dialog.Opened += (_, _) => { box.Focus(FocusState.Programmatic); box.SelectAll(); };
         if (await dialog.ShowAsync() == ContentDialogResult.Primary)
         {
-            Remember();
-            if (TranscriptWord.Correct(Edit, cid, word.Index, box.Text)) Changed();
-            else history.ForgetLast();
+            var before = EditState();
+            if (TranscriptWord.Correct(Edit, cid, word.Index, box.Text)) { history.Remember(before); Changed(); }
         }
     }
     private async void CorrectWordClicked(object sender, RoutedEventArgs e) => await Execute(EditSelectedWord);
     private void RestoreWordClicked(object sender, RoutedEventArgs e)
     {
         if (Busy.IsActive || selection == null || Words.SelectedItem is not WordRow word) return;
-        Remember();
-        if (TranscriptWord.Clear(Edit, Clip, word.Index)) Changed();
-        else history.ForgetLast();
+        var before = EditState();
+        if (TranscriptWord.Clear(Edit, Clip, word.Index)) { history.Remember(before); Changed(); }
     }
     private void FindNextWord()
     {
@@ -545,7 +543,7 @@ public sealed partial class MainWindow : Window
                         if (Busy.IsActive || selection == null) return;
                         string cid = item["clip"]!.ToString();
                         if (Edit["clips"]?[cid] == null) return;
-                        Remember();
+                        var before = EditState();
                         var indices = ArrayOf(item["words"]);
                         if (key == "corrections") {
                             var text = (JsonObject)Edit["text"]!;
@@ -557,7 +555,8 @@ public sealed partial class MainWindow : Window
                             if (cut[cid] is not JsonArray words) { words = new JsonArray(); cut[cid] = words; }
                             foreach (var index in indices) if (!words.Any(w => JsonNode.DeepEquals(w, index))) words.Add(index!.DeepClone());
                         }
-                        Clips.SelectedItem = cid; Changed(); button.IsEnabled = false;
+                        if (!JsonNode.DeepEquals(before, EditState())) { history.Remember(before); Clips.SelectedItem = cid; Changed(); }
+                        button.IsEnabled = false;
                     };
                     card.Children.Add(button);
                     Suggestions.Children.Add(card);

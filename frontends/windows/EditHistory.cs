@@ -22,11 +22,6 @@ public sealed class EditHistory
         redo.Clear();
     }
 
-    public void ForgetLast()
-    {
-        if (undo.Count > 0) undo.RemoveAt(undo.Count - 1);
-    }
-
     public JsonObject? Undo(JsonObject current)
     {
         if (undo.Count == 0) return null;

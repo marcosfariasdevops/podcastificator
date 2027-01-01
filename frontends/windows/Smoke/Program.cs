@@ -55,6 +55,15 @@ var undone = history.Undo(EditHistory.Snapshot(beforeSuggestion));
 Check(undone != null && undone["text"]!.ToJsonString() == "{}", "Suggestion undo did not restore the previous text");
 var redone = history.Redo(undone!);
 Check(redone != null && redone["text"]!["001"]!["0"]!.ToString() == "corrected", "Suggestion redo lost the accepted correction");
+var noOp = (JsonObject)JsonNode.Parse("""{"clips":{"001":{"words":[{"t":"original"}]}},"text":{},"cut":{},"revision":"r1","dropped":[],"order":["001"]}""")!;
+history.Clear();
+history.Remember(EditHistory.Snapshot(noOp));
+Check(TranscriptWord.Correct(noOp, "001", 0, "corrected"), "Correction setup failed");
+var noOpUndo = history.Undo(EditHistory.Snapshot(noOp));
+noOp["text"] = noOpUndo!["text"]!.DeepClone();
+var beforeNoOp = EditHistory.Snapshot(noOp);
+if (TranscriptWord.Correct(noOp, "001", 0, "original")) history.Remember(beforeNoOp);
+Check(history.RedoCount == 1 && history.Redo(EditHistory.Snapshot(noOp))?["text"]?["001"]?["0"]?.ToString() == "corrected", "No-op correction discarded redo");
 history.Clear();
 Check(history.UndoCount == 0 && history.RedoCount == 0 && history.Undo(EditHistory.Snapshot(beforeSuggestion)) == null,
     "Cleared history still undid a lifecycle change");
