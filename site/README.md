@@ -14,6 +14,6 @@ The site uses the real application icon at build time and illustrates a text edi
 
 ## GitHub Pages
 
-In the repository, select **Settings → Pages → Build and deployment → Source → GitHub Actions**. The site workflow builds and checks pull requests without deployment, and deploys from `dev` on path changes or a manual run. Enable Pages before merging the site PR for the first deployment. Until Pages is enabled, the workflow builds without publishing. If enabled after that merge, a subsequent change under site/ on dev triggers deployment; a manual run is available once the workflow is on the default branch. The github-pages environment must allow deployments from dev.
+In the repository, select **Settings → Pages → Build and deployment → Source → GitHub Actions**. The site workflow builds and checks pull requests without deployment, and also checks path changes on `dev` without publishing. It deploys from `main` on path changes or a manual run. Until Pages is enabled, the workflow builds without publishing. The `github-pages` environment must allow deployments from `main`.
 
 The deployment URL for the repository is expected to be `https://marcosfariasdevops.github.io/podcastificator/`. Verify the URL in the deployment log before treating the site as live.
