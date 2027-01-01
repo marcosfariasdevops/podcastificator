@@ -3,7 +3,7 @@
 The WinUI 3 app targets Windows 10 2004 or later on x64. It uses .NET and the Windows
 App SDK and starts a bundled console CLI for each operation. It reads the same version 1
 [JSON and NDJSON protocol](cli.md) as the KDE frontend: no HTTP server is needed.
-The old browser-based ZIP remains separate.
+The old browser-based ZIP remains separate. When the native portable preview is attached to a release, download `Podcastificator-Windows-native-x64.zip`, extract the entire archive and open `Podcastificator.exe`. The preview is unsigned and Windows may block it. Keep the `cli` directory beside the executable. The unsigned MSIX remains a CI-only candidate pending production signing.
 
 ## Build from a checkout
 

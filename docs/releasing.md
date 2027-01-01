@@ -1,9 +1,10 @@
 # Releasing
 
 Releases are cut from `main`. A `v*` tag runs `.github/workflows/release.yml`: the tests, a check that the
-tag matches the version in `pyproject.toml` and that `CHANGELOG.md` has its section, the [Flatpak](flatpak.md) and two desktop builds.
+tag matches the version in `pyproject.toml` and that `CHANGELOG.md` has its section, the [GTK Flatpak](flatpak.md), two browser-launcher desktop builds, the [KDE Flatpak](kde.md) and the [Windows native preview](windows.md).
 All must pass before publication. The GitHub release includes the notes, `podcastificator.flatpak`,
-`Podcastificator-Windows-x64.zip` and `Podcastificator-macOS-arm64.zip`.
+`Podcastificator-Windows-x64.zip`, `Podcastificator-macOS-arm64.zip`, `podcastificator-kde.flatpak` and `Podcastificator-Windows-native-x64.zip`.
+The WinUI portable ZIP is an unsigned preview: extract it in full and launch `Podcastificator.exe`. The MSIX candidate remains a CI-only artifact until production signing is available. The release tests the extracted native ZIP's bundled CLI and project library, the KDE Flatpak bundle, and the MSIX install/upgrade with runner-only signing.
 
 The desktop workflow runs on Windows x64 and macOS arm64 runners. It can also be dispatched without publishing.
 Each runner installs the locked production dependencies, bundles a SHA-256 checked build of

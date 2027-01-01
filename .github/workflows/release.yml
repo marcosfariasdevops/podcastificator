@@ -1,8 +1,7 @@
 name: release
 
-# A v* tag on main: test, check the tag and CHANGELOG.md, and build the Flatpak bundle (flatpak.yml) side by side;
-# once all builds pass, publish a GitHub release with podcastificator.flatpak, its notes taken from CHANGELOG.md.
-# The Flatpak is the only way the app ships. How to cut one: docs/releasing.md.
+# A v* tag on main: test, validate release metadata and build legacy and native desktop packages.
+# Publish only after every build and package smoke passes. See docs/releasing.md.
 on:
   push:
     tags: ["v*"]
@@ -59,8 +58,18 @@ jobs:
       contents: read
     uses: ./.github/workflows/desktop.yml
 
+  kde:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/kde.yml
+
+  windows-native:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/windows.yml
+
   publish:
-    needs: [test, check, flatpak, desktop]
+    needs: [test, check, flatpak, desktop, kde, windows-native]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -76,8 +85,16 @@ jobs:
         with:
           pattern: desktop-*
           merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: kde-flatpak
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-native-portable
       - name: GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
-        run: gh release create "$TAG" podcastificator.flatpak Podcastificator-Windows-x64.zip Podcastificator-macOS-arm64.zip --repo "$GITHUB_REPOSITORY" --title "$TAG" --notes-file notes.md --verify-tag
+        run: |
+          printf "\n**Native previews:** KDE Flatpak and Windows WinUI portable ZIP. Windows binaries are unsigned; no production-signed MSIX is provided. The original GTK/browser packages remain available.\n" >> notes.md
+          gh release create "$TAG" podcastificator.flatpak Podcastificator-Windows-x64.zip Podcastificator-macOS-arm64.zip podcastificator-kde.flatpak Podcastificator-Windows-native-x64.zip --repo "$GITHUB_REPOSITORY" --title "$TAG" --notes-file notes.md --verify-tag
