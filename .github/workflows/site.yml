@@ -7,7 +7,7 @@ on:
       - 'src/podcastificator/app/icon.svg'
       - '.github/workflows/site.yml'
   push:
-    branches: [dev]
+    branches: [main, dev]
     paths:
       - 'site/**'
       - 'src/podcastificator/app/icon.svg'
@@ -34,7 +34,7 @@ jobs:
           persist-credentials: false
       - run: python3 site/check_site.py
       - name: Is GitHub Pages enabled?
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/dev'
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         id: pages
         env:
           GH_TOKEN: ${{ github.token }}
@@ -48,7 +48,7 @@ jobs:
 
   deploy:
     needs: build
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/dev' && needs.build.outputs.pages == 'true'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.build.outputs.pages == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
