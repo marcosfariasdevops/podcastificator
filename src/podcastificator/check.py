@@ -235,6 +235,7 @@ def episode(path: Path, cut: CutList, prepared: list[PreparedClip], loudness: fl
     x = load(path)
     dead = silences(x, audio.SR, check.silence_db, check.silence_min)
     notes = [i18n.Note("note.dead_air", secs=f"{b - a:.1f}", at=mmss(a), where=locate(cut, a)) for a, b in dead]
+    findings = [{"kind": "dead_air", "start": round(a, 3), "end": round(b, 3)} for a, b in dead]
     m = audio.measure(path)
     i, tp, lra = float(m["input_i"]), float(m["input_tp"]), float(m["input_lra"])
     if abs(i - loudness) > check.loudness_tolerance:
@@ -245,12 +246,14 @@ def episode(path: Path, cut: CutList, prepared: list[PreparedClip], loudness: fl
         notes.append(i18n.Note("note.lra", value=f"{lra:.1f}", limit=f"{check.lra_max:g}"))
     n_splices, hard = hard_cuts(cut, load)
     if hard:
+        findings.extend({"kind": "hard_cut", "start": round(s.at, 3)} for s in hard)
         where = ", ".join(f"{mmss(s.at)} ({s.source.stem} @ {at(s.src_at)})" for s in hard)   # all: each is a fix
         notes.append(i18n.Note("note.hard_cuts.other" if len(hard) > 1 else "note.hard_cuts.one", n=len(hard), where=where))
     used = {p.source for p in cut.pieces}
     clips = [p for p in prepared if p.wav in used]
     fill = kept_fillers(cut, {p.wav: p.words for p in clips}, check.fillers)
     if fill:
+        findings.extend({"kind": "filler", "start": round(t, 3), "text": w} for t, w in fill)
         counts: dict[str, int] = {}
         for _, w in fill:
             counts[tok(w)] = counts.get(tok(w), 0) + 1
@@ -267,4 +270,4 @@ def episode(path: Path, cut: CutList, prepared: list[PreparedClip], loudness: fl
         worst_snr=min(p.snr for p in heard) if heard else None,
         dead_air=sum(b - a for a, b in dead), splices=n_splices, hard_cuts=len(hard), fillers=len(fill),
         minutes=minutes, over=max(0.0, cut.duration / max_duration - 1) if max_duration else None)
-    return notes, score.rate(measured)
+    return notes, {**score.rate(measured), "findings": sorted(findings, key=lambda f: f["start"])}

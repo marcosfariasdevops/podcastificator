@@ -875,5 +875,8 @@
   "err.format_size": "Show-format YAML exceeds 1 MiB.",
   "err.format_yaml": "Invalid show-format YAML. Check field names, indentation, values and file paths.",
   "err.format_conflict": "The format changed since it was read. Read the latest YAML before saving.",
-  "err.instruction_conflict": "The instruction changed since it was read. Read it again before saving."
+  "err.instruction_conflict": "The instruction changed since it was read. Read it again before saving.",
+  "err.audio_decode": "Audio decoding failed.",
+  "err.render_changed": "the exported audio changed during inspection; reload and retry",
+  "log.inspect_render": "Inspecting export {name}"
 }
