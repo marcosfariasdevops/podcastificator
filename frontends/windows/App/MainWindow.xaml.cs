@@ -211,7 +211,8 @@ public sealed partial class MainWindow : Window
     }
     private bool UndoPending()
     {
-        if (Busy.IsActive || selection == null) return false;
+        // Undo is invoked inside Execute, which already owns the busy guard.
+        if (selection == null) return false;
         var previous = history.Undo(EditState());
         if (previous == null) return false;
         ApplyEdit(previous); return true;
@@ -462,6 +463,7 @@ public sealed partial class MainWindow : Window
     }
     private async Task Undo()
     {
+        if (selection == null) return;
         if (UndoPending()) { Report("Pending change undone."); return; }
         if (!dirty) await cli.RunAsync(["edit", "undo", PathOfProject, "--revision", Revision]);
         await LoadSelection(); Report("Changes undone.");
