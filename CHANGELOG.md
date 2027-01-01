@@ -8,6 +8,8 @@ formats, commands and files.
 
 ### Added
 
+- WinUI uses an adaptive library/editor layout and a native overflow command bar so actions remain reachable in compact windows.
+
 - Native KDE and WinUI word selection, manual text correction and restoration independent of cuts, clip word search and keyboard actions.
 
 - Bilingual project website under `site/`, with release and documentation links and GitHub Pages deployment from `dev` once enabled.
@@ -33,6 +35,8 @@ formats, commands and files.
 - List the same episode library as the web UI with `podcastificator project list`. Use `--json` for scripts and `--root PATH` to choose a folder.
 
 ### Fixed
+
+- Invalid optional WinUI startup trace paths no longer interrupt app launch.
 
 - An interrupted upload can no longer leave a partial clip for the next audio import. The web editor refuses uploads while the episode is busy.
 
