@@ -28,8 +28,7 @@ QT_QUICK_CONTROLS_STYLE=org.kde.union "$HOME/.local/bin/podcastificator-kde"
 When the selected KDE style is unavailable in the Qt import paths, the frontend uses
 the KDE desktop style where installed and Qt Basic otherwise.
 
-Create or open an episode and import recordings, then run Prepare to generate its transcript. Select a word, then cut/restore it or correct its text. Corrections leave the cut selection and timings unchanged. The original text can be restored separately. Use Left/Right to navigate words, Delete to cut/restore, F2 to correct, Ctrl+F to find in the clip, F3 to find next and Ctrl+S to save. Drop and reorder whole clips as before. Save to commit the selection. Undo discards
-pending changes or restores the previous saved selection. Play preview follows retained words in
+Create or open an episode and import recordings, then run Prepare to generate its transcript. Select a word, then cut/restore it or correct its text. Corrections leave the cut selection and timings unchanged. The original text can be restored separately. Use Left/Right to navigate words, Delete to cut/restore, F2 to correct, Ctrl+F to find in the clip, F3 to find next and Ctrl+S to save. Drop and reorder whole clips as before. Save to commit the selection. Undo and redo step through pending cuts, corrections, drops and order; Undo on a clean selection restores the previous saved revision. Play preview follows retained words in
 the current selection, including unsaved cuts. Export writes a new version to the episode folder.
 Export history shows saved scores and offers a quality check or restoration of a version's cuts.
 

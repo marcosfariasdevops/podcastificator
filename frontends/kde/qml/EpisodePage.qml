@@ -24,6 +24,9 @@ Kirigami.ScrollablePage {
     property string feedback: ""
     property bool failed: false
     property bool dirty: false
+    property var undoStack: []
+    property var redoStack: []
+    property var savedEdit: null
     property var timeline: []
     property var score: null
     property var suggestions: null
@@ -73,7 +76,54 @@ Kirigami.ScrollablePage {
         run("show", ["edit", "show", project.path])
     }
 
+    function editState(data) {
+        return JSON.parse(JSON.stringify({
+            cut: data.cut || {}, text: data.text || {}, dropped: data.dropped || [],
+            order: data.order || [], revision: data.revision
+        }))
+    }
+
+    function sameEdit(a, b) {
+        return JSON.stringify(a) === JSON.stringify(b)
+    }
+
+    function remember() {
+        if (!selection)
+            return
+        undoStack = undoStack.concat([editState(selection)])
+        redoStack = []
+    }
+
+    function applyEdit(state) {
+        player.stop()
+        timeline = []
+        selection = Object.assign({}, selection, state)
+        dirty = !savedEdit || !sameEdit(editState(selection), savedEdit)
+    }
+
+    function undoPending() {
+        if (undoStack.length) {
+            redoStack = redoStack.concat([editState(selection)])
+            const previous = undoStack[undoStack.length - 1]
+            undoStack = undoStack.slice(0, -1)
+            applyEdit(previous)
+            return true
+        }
+        return false
+    }
+
+    function redoPending() {
+        if (!redoStack.length)
+            return false
+        undoStack = undoStack.concat([editState(selection)])
+        const next = redoStack[redoStack.length - 1]
+        redoStack = redoStack.slice(0, -1)
+        applyEdit(next)
+        return true
+    }
+
     function changed(data) {
+        remember()
         player.stop()
         timeline = []
         selection = data
@@ -299,6 +349,19 @@ Kirigami.ScrollablePage {
         enabled: page.visible && !!page.clip && !runner.busy && !correctionDialog.visible && !splitDialog.visible && !confirmSplit.visible && !topicConsent.visible
         onActivated: { wordSearch.forceActiveFocus(); wordSearch.selectAll() }
     }
+    Shortcut {
+        sequence: StandardKey.Undo
+        enabled: page.visible && !!page.selection && !runner.busy && !correctionDialog.visible && !splitDialog.visible && !confirmSplit.visible && !topicConsent.visible && !wordSearch.activeFocus
+        onActivated: {
+            if (!page.undoPending() && !page.dirty)
+                page.run("undo", ["edit", "undo", page.project.path, "--revision", page.selection.revision])
+        }
+    }
+    Shortcut {
+        sequences: [StandardKey.Redo, "Ctrl+Y"]
+        enabled: page.visible && page.redoStack.length > 0 && !runner.busy && !correctionDialog.visible && !splitDialog.visible && !confirmSplit.visible && !topicConsent.visible && !wordSearch.activeFocus
+        onActivated: page.redoPending()
+    }
 
     Component.onCompleted: {
         if (available)
@@ -328,10 +391,16 @@ Kirigami.ScrollablePage {
                 page.selection = result
                 page.selectedWord = -1
                 page.activeClip = result.order.includes(page.activeClip) ? page.activeClip : (result.order[0] || "")
+                page.savedEdit = page.editState(result)
+                page.undoStack = []
+                page.redoStack = []
                 page.dirty = false
                 break
             case "save":
                 page.selection = Object.assign({}, page.selection, { revision: result.revision })
+                page.savedEdit = page.editState(page.selection)
+                page.undoStack = []
+                page.redoStack = []
                 page.dirty = false
                 page.feedback = qsTr("Transcript saved.")
                 break
@@ -770,9 +839,15 @@ Kirigami.ScrollablePage {
                         objectName: "undoEdits"
                         text: qsTr("Undo")
                         onClicked: {
-                            if (page.dirty) page.loadSelection()
-                            else page.run("undo", ["edit", "undo", page.project.path, "--revision", page.selection.revision])
+                            if (!page.undoPending() && !page.dirty)
+                                page.run("undo", ["edit", "undo", page.project.path, "--revision", page.selection.revision])
                         }
+                    }
+                    Controls.Button {
+                        objectName: "redoEdits"
+                        text: qsTr("Redo")
+                        enabled: page.redoStack.length > 0
+                        onClicked: page.redoPending()
                     }
                     Controls.Button {
                         objectName: "playPreview"

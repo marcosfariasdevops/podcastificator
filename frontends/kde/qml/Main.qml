@@ -38,7 +38,12 @@ Kirigami.ApplicationWindow {
                 JSON.stringify(episode.selection.cut) !== cuts)
             return false
         episode.clearCorrection(0)
-        return episode.selectedText === original && JSON.stringify(episode.selection.cut) === cuts
+        if (episode.selectedText !== original || JSON.stringify(episode.selection.cut) !== cuts)
+            return false
+        episode.toggleWord(0)
+        if (!episode.dirty || !episode.undoPending() || episode.dirty)
+            return false
+        return episode.redoPending() && episode.dirty
     }
 
     function openFirstEpisode() {

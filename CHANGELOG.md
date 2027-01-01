@@ -8,6 +8,8 @@ formats, commands and files.
 
 ### Added
 
+- Native KDE and WinUI undo and redo of pending transcript cuts, corrections, drops and clip order before save.
+
 - Native KDE and WinUI word selection, manual text correction and restoration independent of cuts, clip word search and keyboard actions.
 
 - Bilingual project website under `site/`, with release and documentation links and GitHub Pages deployment from `dev` once enabled.

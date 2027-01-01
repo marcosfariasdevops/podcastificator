@@ -3,7 +3,12 @@
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
  Title="Podcastificator">
  <Grid x:Name="Root" Padding="20" RowSpacing="12" ColumnSpacing="18">
-  <Grid.KeyboardAccelerators><KeyboardAccelerator Key="F" Modifiers="Control" Invoked="FindAcceleratorInvoked"/></Grid.KeyboardAccelerators>
+  <Grid.KeyboardAccelerators>
+   <KeyboardAccelerator Key="F" Modifiers="Control" Invoked="FindAcceleratorInvoked"/>
+   <KeyboardAccelerator Key="Z" Modifiers="Control" Invoked="UndoAcceleratorInvoked"/>
+   <KeyboardAccelerator Key="Y" Modifiers="Control" Invoked="RedoAcceleratorInvoked"/>
+   <KeyboardAccelerator Key="Z" Modifiers="Control,Shift" Invoked="RedoAcceleratorInvoked"/>
+  </Grid.KeyboardAccelerators>
   <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
   <Grid.ColumnDefinitions><ColumnDefinition Width="260"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
   <TextBlock Grid.ColumnSpan="2" Text="Podcastificator" Style="{StaticResource TitleTextBlockStyle}"/>
@@ -59,6 +64,7 @@
     <StackPanel Orientation="Horizontal" Spacing="8">
      <Button x:Name="SaveEdits" Content="Save edits" IsEnabled="False" Click="SaveClicked"><Button.KeyboardAccelerators><KeyboardAccelerator Key="S" Modifiers="Control"/></Button.KeyboardAccelerators></Button>
      <Button Content="Undo" Click="UndoClicked"/>
+     <Button x:Name="RedoEdits" Content="Redo" IsEnabled="False" Click="RedoClicked"/>
      <Button Content="Play preview" Click="PreviewClicked"/>
     </StackPanel>
     <MediaPlayerElement x:Name="Player" AreTransportControlsEnabled="True" Height="90" AutoPlay="True"/>
