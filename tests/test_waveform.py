@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 from test_webui import editor  # noqa: F401  (fixture)
 
-from podcastificator import audio, waveform
+from podcastificator import audio, jobs, waveform
 from podcastificator.webui import server
 
 
@@ -44,14 +44,17 @@ def test_a_pause_shorter_than_the_threshold_is_not_a_gap(tmp_path):
     assert waveform.peaks(f)["silences"] == []
 
 
-def test_peaks_are_kept_beside_the_render_and_recomputed_when_it_changes(tmp_path):
+def test_peaks_are_kept_beside_the_render_and_recomputed_when_it_changes(tmp_path, monkeypatch):
     f = tmp_path / "ep-v1.wav"
     write_render(f, [tone(1)])
     first = waveform.peaks(f)
     kept = waveform.peaks_file(f)
     assert kept.name == "ep-v1.peaks.json" and json.loads(kept.read_text()) == first
-    kept.write_text(json.dumps({**first, "duration": 99}))                 # served from the file, not decoded again
-    assert waveform.peaks(f)["duration"] == 99
+    with monkeypatch.context() as patch:
+        patch.setattr(waveform, "compute", lambda _: pytest.fail("cache not used"))
+        assert waveform.peaks(f) == first
+    kept.write_text(json.dumps({**first, "duration": 99}))
+    assert waveform.peaks(f)["duration"] == pytest.approx(1, abs=0.1)
     write_render(f, [tone(2)])
     assert waveform.peaks(f)["duration"] == pytest.approx(2, abs=0.1)
     kept.write_text("{not json")
@@ -77,3 +80,28 @@ def test_http_waveform(editor, tmp_path):  # noqa: F811
             assert e.value.code == code
     finally:
         srv.shutdown()
+
+
+def test_reduced_peaks_keep_extrema_and_bound_pair_count():
+    data = {"step": .05, "min": [0, -.9, -.1, 0, -.7], "max": [.3, .2, .9, .2, .7]}
+    small = waveform.reduced(data, 2)
+    assert small["step"] == pytest.approx(.15)
+    assert small["min"] == [-.9, -.7] and small["max"] == [.9, .7]
+
+
+def test_cancelled_waveform_does_not_publish_cache(tmp_path, monkeypatch):
+    f = tmp_path / "ep-v1.wav"
+    write_render(f, [tone(1)])
+    cancelled = False
+
+    def blocks(*_):
+        nonlocal cancelled
+        yield np.zeros(400, np.float32)
+        cancelled = True
+        jobs.checkpoint()
+
+    monkeypatch.setattr(audio, "mono_blocks", blocks)
+    with pytest.raises(jobs.Cancelled), jobs.cancellable(lambda: cancelled):
+        waveform.peaks(f)
+    assert not waveform.peaks_file(f).exists()
+    assert f.exists()

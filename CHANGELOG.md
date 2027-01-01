@@ -8,6 +8,8 @@ formats, commands and files.
 
 ### Added
 
+- Inspect a published export from the CLI with `project inspect-render`: bounded waveform peaks, cache freshness, and timed quality findings when the stored score still matches the file.
+
 - Native KDE and WinUI undo and redo of pending transcript cuts, corrections, drops and clip order before save.
 
 - Native KDE and WinUI word selection, manual text correction and restoration independent of cuts, clip word search and keyboard actions.
