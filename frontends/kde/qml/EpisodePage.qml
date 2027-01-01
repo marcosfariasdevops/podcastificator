@@ -482,7 +482,6 @@ Kirigami.ScrollablePage {
                 page.activeClip = word[2]
         }
         onErrorOccurred: function(error, errorString) {
-            page.pendingSeek = -1
             page.feedback = errorString
             page.failed = true
         }
@@ -494,6 +493,7 @@ Kirigami.ScrollablePage {
         onPositionChanged: waveCanvas.requestPaint()
         onSeekableChanged: page.applyPendingSeek()
         onErrorOccurred: function(error, errorString) {
+            page.pendingSeek = -1
             page.feedback = errorString
             page.failed = true
         }
@@ -921,8 +921,11 @@ Kirigami.ScrollablePage {
                             objectName: "checkExport"
                             text: qsTr("Check")
                             enabled: !runner.busy
-                            onClicked: page.run("check", ["check", page.project.path, "--out",
-                                page.project.path + "/out/" + exportRow.modelData.name])
+                            onClicked: {
+                                page.clearInspection()
+                                page.run("check", ["check", page.project.path, "--out",
+                                    page.project.path + "/out/" + exportRow.modelData.name])
+                            }
                         }
                         Controls.Button {
                             text: qsTr("Restore cuts")
@@ -992,7 +995,7 @@ Kirigami.ScrollablePage {
                     }
                     MouseArea {
                         anchors.fill: parent
-                        enabled: page.inspection !== null
+                        enabled: !runner.busy && page.inspection !== null
                         onClicked: mouse => page.seekExport(mouse.x / width * page.inspection.waveform.duration)
                     }
                     onWidthChanged: requestPaint()

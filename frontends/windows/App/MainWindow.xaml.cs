@@ -44,7 +44,7 @@ public sealed partial class MainWindow : Window
         media.MediaOpened += (_, _) => DispatcherQueue.TryEnqueue(ApplyPendingSeek);
         Player.SetMediaPlayer(media);
         App.StartupTrace("MainWindow: media player created");
-        media.MediaFailed += (_, _) => DispatcherQueue.TryEnqueue(() => Report("Preview playback failed.", true));
+        media.MediaFailed += (_, _) => DispatcherQueue.TryEnqueue(() => { pendingSeek = null; Report(playingExport ? "Export playback failed." : "Preview playback failed.", true); });
         timer.Tick += (_, _) => FollowPlayback();
         timer.Start();
         AppWindow.Closing += (_, args) =>
@@ -430,8 +430,9 @@ public sealed partial class MainWindow : Window
     }
     private void ApplyPendingSeek()
     {
-        if (pendingSeek == null || Player.MediaPlayer == null || !Player.MediaPlayer.PlaybackSession.CanSeek) return;
-        Player.MediaPlayer.PlaybackSession.Position = TimeSpan.FromSeconds(Math.Max(0, pendingSeek.Value));
+        if (!playingExport || pendingSeek == null || Player.MediaPlayer == null || !Player.MediaPlayer.PlaybackSession.CanSeek) return;
+        double duration = inspection?["waveform"]?["duration"]?.GetValue<double>() ?? 0;
+        Player.MediaPlayer.PlaybackSession.Position = TimeSpan.FromSeconds(Math.Clamp(pendingSeek.Value, 0, duration));
         pendingSeek = null;
     }
     private void CancelClicked(object sender, RoutedEventArgs e) { job?.Cancel(); Report("Cancellation requested…"); }
@@ -480,6 +481,7 @@ public sealed partial class MainWindow : Window
     {
         if (playingExport)
         {
+            ApplyPendingSeek();
             if (Player.MediaPlayer != null)
                 PlayingWord.Text = "Playing published export at " + Clock(Player.MediaPlayer.PlaybackSession.Position.TotalSeconds);
             DrawWaveform();
@@ -563,7 +565,6 @@ public sealed partial class MainWindow : Window
         playingExport = true;
         pendingSeek = seconds;
         Player.Source = MediaSource.CreateFromStorageFile(file);
-        ApplyPendingSeek();
         Player.MediaPlayer?.Play();
         Report("Playing published export.");
     }
