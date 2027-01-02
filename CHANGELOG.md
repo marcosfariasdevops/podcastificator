@@ -6,6 +6,10 @@ formats, commands and files.
 
 ## [Unreleased]
 
+## [0.9.0rc1] - 2027-01-02
+
+Release candidate for 0.9.0. Native KDE and WinUI frontends are experimental; interactive acceptance, full localization, production Windows signing and macOS notarization remain outstanding. Automated package and protocol tests are not a substitute for real desktop testing. Keep backups of existing episodes.
+
 ### Added
 
 - Release builds include a native KDE Flatpak and an unsigned portable WinUI preview ZIP, smoke-tested from their packaged artifacts; the GTK and browser packages remain available. The unsigned MSIX remains CI-only.
@@ -180,7 +184,8 @@ The first release: what the project does before it had releases.
 - Optional local AI with its own Ollama: retakes, cuts to fit, order check, proper names and episode text.
 - `podcastifiator --version`.
 
-[Unreleased]: https://github.com/marcosfariasdevops/podcastificator/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/marcosfariasdevops/podcastificator/compare/v0.9.0rc1...HEAD
+[0.9.0rc1]: https://github.com/marcosfariasdevops/podcastificator/compare/v0.8.0...v0.9.0rc1
 [0.8.0]: https://github.com/marcosfariasdevops/podcastificator/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/marcosfariasdevops/podcastificator/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/marcosfariasdevops/podcastificator/compare/v0.5.0...v0.6.0

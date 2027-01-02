@@ -14,12 +14,20 @@ an MP3 and requests the home page and formats over loopback before archiving. Th
 Whisper weights. Before a stable rollout, test a full transcription on both systems, arrange code signing
 and Apple notarization, and review distribution notices for the bundled dependencies.
 
-To preflight the release workflows without publishing, run the release workflow manually on the candidate branch. The same preflight runs on pull requests modifying the release workflow, including release promotion. The read-only staging job downloads all five packages and the notes, rejects missing or empty files, and records their SHA-256 hashes. The publishing job runs only for version-tag pushes and verifies those hashes before creating the release. Inspect all package artifacts before tagging.
+To preflight the release workflows without publishing, run the release workflow manually on the candidate branch. The same preflight runs on pull requests modifying the release workflow, including release promotion. The read-only staging job downloads all five packages and the notes, rejects missing or empty files, and records their SHA-256 hashes. The publishing job runs for version-tag pushes (and the explicitly scoped RC promotion below) and verifies those hashes before creating the release. Inspect all package artifacts before tagging.
 
-Versions follow [SemVer](https://semver.org/). Before 1.0, a minor version (0.x.0) may break formats,
+For this specific release candidate, the reviewed main promotion changing the package version to
+`0.9.0rc1` also triggers the same full pipeline. Only after all jobs pass, it creates the
+`v0.9.0rc1` tag on that exact commit and publishes a GitHub prerelease (not Latest). It refuses
+to reuse a tag pointing elsewhere and never overwrites an existing release. Stable releases
+continue to require a matching version tag. The prerelease retains the explicit manual acceptance
+gate for stable 0.9.0; see [native acceptance](native-acceptance.md). The release also publishes
+`SHA256SUMS` for the five packages.
+
+Release numbers follow the [SemVer](https://semver.org/) core; Python release candidates use PEP 440 spelling (e.g. 0.9.0rc1). Before 1.0, a minor version (0.x.0) may break formats,
 commands or files, and a patch (0.x.y) only fixes.
 
-## Steps
+## Stable/tag-driven steps
 
 ```mermaid
 flowchart TD
@@ -50,7 +58,7 @@ flowchart TD
    Add the release to `packaging/flatpak/io.github.marcosfariasdevops.Podcastificator.metainfo.xml` (newest first; a test checks it), and
    when the dependencies changed, rerun `uv run --with packaging python scripts/flatpak_deps.py`.
 3. Pull request into `dev`, then a pull request from `dev` into `main`.
-4. Tag the merge on `main` and push the tag:
+4. For the normal tag-driven flow, tag the merge on `main` and push the tag (the one-time RC promotion above does this automatically):
 
    ```bash
    git fetch origin && git tag -a v0.3.0 -m v0.3.0 origin/main && git push origin v0.3.0

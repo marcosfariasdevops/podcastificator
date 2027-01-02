@@ -36,8 +36,7 @@ changes and reopen the episode before retrying.
 
 Settings exposes library, language, Whisper, model management, AI providers and diagnostics.
 The AI feature operates on saved edits; review the quoted transcript and proposed changes before accepting a suggestion. Partial-failure notes stay visible alongside valid suggestions. Accepting a cut or correction changes the pending selection.
-Split clip offers pause-based, manual, and AI topic previews. Topic suggestions require explicit consent before inference; review piece labels and precise boundaries, then confirm separately. Manual edits on the selected clip are carried over only when the new transcription matches unambiguously. Use the CLI or browser editor for advanced show format editing
-and other advanced tasks. Configuring an app-wide transcription default
+Split clip offers pause-based, manual, and AI topic previews. Topic suggestions require explicit consent before inference; review piece labels and precise boundaries, then confirm separately. Manual edits on the selected clip are carried over only when the new transcription matches unambiguously. Use Settings to edit show-format YAML and per-feature AI instructions. The CLI and browser editor remain alternatives for advanced tasks. Configuring an app-wide transcription default
 does not rewrite an existing show format. TinyASR remains Linux-only.
 
 ## MSIX preview
