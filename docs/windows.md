@@ -31,7 +31,10 @@ Create an episode from a show format, import recordings and prepare them. Select
 and select a word to cut/restore it (scissors icon) or correct its text (pencil icon). Restore the original word separately from its cut state. Use the standard GridView keyboard selection, Delete to cut/restore, F2 to correct, Ctrl+F to find in the clip, F3 to find next and Ctrl+S to save. Move or drop clips, save, or undo and redo pending edits. Preview renders the current cuts without publishing an export and displays the
 word currently playing. Export saves pending cuts and produces a scored version. Inspect a selected export to see its waveform, play the published file and jump to timed findings when the score is current. Check or
 restore a selected export; existing versions are retained. Prepare and render report progress
-and support cooperative cancellation. Model and AI commands use an indeterminate busy state; the CLI does not currently stream their progress or cancellation. After a conflict or external change, discard pending
+and support cooperative cancellation. Model and AI commands use an indeterminate busy state; the CLI does not currently stream their progress or cancellation. Refresh reloads the selected episode when there are no unsaved edits, including external imports and preparation.
+While editing, save or undo pending edits before importing, preparing, changing settings or requesting AI suggestions.
+Other actions enable only when their required episode, clip, or export is available; during a job,
+wait or use Cancel when supported. After a conflict or external change, discard pending
 changes and reopen the episode before retrying.
 
 Settings exposes library, language, Whisper, model management, AI providers and diagnostics.

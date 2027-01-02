@@ -50,6 +50,7 @@ Release candidate for 0.9.0. Native KDE and WinUI frontends are experimental; in
 
 ### Fixed
 
+- WinUI disables episode, clip and export actions when unavailable; Refresh reloads clean episodes after external changes without discarding pending edits.
 - Native and browser AI instruction edits share per-feature revision checks; stale saves cannot erase another client’s changes. New TinyASR formats require a supported backend.
 
 - Invalid optional WinUI startup trace paths no longer interrupt app launch.

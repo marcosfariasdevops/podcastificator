@@ -22,6 +22,25 @@ using (var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(5)))
 }
 var cli = new CliClient(args[0]);
 static void Check(bool ok, string message) { if (!ok) throw new Exception(message); }
+var emptyActions = new ActionAvailability(false, false, false, false, false, -1, 0, false, false, false);
+Check(emptyActions.Idle && emptyActions.Settings && !emptyActions.Import && !emptyActions.Edit && !emptyActions.Render,
+    "Empty library must only offer global actions");
+var newEpisode = emptyActions with { HasProject = true };
+Check(newEpisode.Import && !newEpisode.Prepare && !newEpisode.Edit && !newEpisode.OpenExports, "Empty episode must allow import, not prepare/export");
+var imported = newEpisode with { HasRecordings = true };
+Check(imported.Prepare && !imported.Edit, "Refreshed external import must permit preparation");
+var prepared = imported with { HasSelection = true, ClipIndex = 0, ClipCount = 2, HasExports = true, HasRender = true };
+Check(prepared.Prepare && prepared.Edit && prepared.Clip && !prepared.MoveEarlier && prepared.MoveLater &&
+    prepared.Render && prepared.OpenExports && !prepared.PlayExport && prepared.Restore && prepared.Suggest, "Prepared episode actions are incorrect");
+var dirtyActions = prepared with { Dirty = true, ClipIndex = 1, HasInspection = true };
+Check(!dirtyActions.Settings && !dirtyActions.Import && !dirtyActions.Prepare && !dirtyActions.Suggest &&
+    dirtyActions.Edit && dirtyActions.MoveEarlier && !dirtyActions.MoveLater && dirtyActions.PlayExport,
+    "Dirty edits must remain saveable/exportable without allowing destructive actions");
+var busyActions = dirtyActions with { Busy = true };
+Check(!busyActions.Idle && !busyActions.Project && !busyActions.Edit && !busyActions.Render &&
+    !busyActions.PlayExport && !busyActions.Restore, "Busy state still enables an operation");
+Check(!(prepared with { ClipIndex = -1 }).Clip && !(prepared with { ClipIndex = 2 }).Clip,
+    "Invalid clip indices must disable clip operations");
 var transcript = (JsonObject)JsonNode.Parse("""
     {"clips":{"001":{"speaker":"Host","words":[{"t":" um "},{"t":" recording"}]}},"text":{"001":{"1":"episode"}}}
     """)!;
