@@ -10,6 +10,12 @@ formats, commands and files.
 
 - Release builds include a native KDE Flatpak and an unsigned portable WinUI preview ZIP, smoke-tested from their packaged artifacts; the GTK and browser packages remain available. The unsigned MSIX remains CI-only.
 
+- Native KDE and WinUI inspection of a published export: waveform, playback of that export, and jumps to timed quality findings when the stored score is current.
+
+- Inspect a published export from the CLI with `project inspect-render`: bounded waveform peaks, cache freshness, and timed quality findings when the stored score still matches the file.
+
+- Native KDE and WinUI undo and redo of pending transcript cuts, corrections, drops and clip order before save.
+
 - Native KDE and WinUI word selection, manual text correction and restoration independent of cuts, clip word search and keyboard actions.
 
 - Bilingual project website under `site/`, with release and documentation links and GitHub Pages deployment from `main`.

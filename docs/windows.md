@@ -28,15 +28,15 @@ does not store projects in the read-only application installation folder.
 ## Workflow
 
 Create an episode from a show format, import recordings and prepare them. Select a clip
-and select a word to cut/restore it (scissors icon) or correct its text (pencil icon). Restore the original word separately from its cut state. Use the standard GridView keyboard selection, Delete to cut/restore, F2 to correct, Ctrl+F to find in the clip, F3 to find next and Ctrl+S to save. Move or drop clips, save, or undo. Preview renders the current cuts without publishing an export and displays the
-word currently playing. Export saves pending cuts and produces a scored version. Check or
+and select a word to cut/restore it (scissors icon) or correct its text (pencil icon). Restore the original word separately from its cut state. Use the standard GridView keyboard selection, Delete to cut/restore, F2 to correct, Ctrl+F to find in the clip, F3 to find next and Ctrl+S to save. Move or drop clips, save, or undo and redo pending edits. Preview renders the current cuts without publishing an export and displays the
+word currently playing. Export saves pending cuts and produces a scored version. Inspect a selected export to see its waveform, play the published file and jump to timed findings when the score is current. Check or
 restore a selected export; existing versions are retained. Prepare and render report progress
 and support cooperative cancellation. Model and AI commands use an indeterminate busy state; the CLI does not currently stream their progress or cancellation. After a conflict or external change, discard pending
 changes and reopen the episode before retrying.
 
 Settings exposes library, language, Whisper, model management, AI providers and diagnostics.
 The AI feature operates on saved edits; review the quoted transcript and proposed changes before accepting a suggestion. Partial-failure notes stay visible alongside valid suggestions. Accepting a cut or correction changes the pending selection.
-Split clip offers pause-based, manual, and AI topic previews. Topic suggestions require explicit consent before inference; review piece labels and precise boundaries, then confirm separately. Manual edits on the selected clip are carried over only when the new transcription matches unambiguously. Use the CLI or browser editor for advanced show format editing, waveform inspection,
+Split clip offers pause-based, manual, and AI topic previews. Topic suggestions require explicit consent before inference; review piece labels and precise boundaries, then confirm separately. Manual edits on the selected clip are carried over only when the new transcription matches unambiguously. Use the CLI or browser editor for advanced show format editing
 and other advanced tasks. Configuring an app-wide transcription default
 does not rewrite an existing show format. TinyASR remains Linux-only.
 
