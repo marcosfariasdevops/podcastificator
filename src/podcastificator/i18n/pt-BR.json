@@ -421,9 +421,6 @@
   "err.cannot_reach": "não foi possível acessar o Ollama em {url} ({kind})",
   "err.cannot_reach_plain": "não foi possível acessar o Ollama ({kind})",
   "err.cannot_read": "não foi possível ler {name}: {detail}",
-  "err.audio_decode": "Falha ao decodificar o áudio.",
-  "err.render_changed": "o áudio exportado mudou durante a inspeção; recarregue e tente novamente",
-  "log.inspect_render": "Inspecionando a exportação {name}",
   "err.cannot_remove_model": "não foi possível remover o modelo: {detail}",
   "err.conflict_edit": "edit.md mudou no disco desde que a página o carregou; recarregue a página",
   "err.transcript_changed": "a transcrição mudou desde que o estado foi carregado; recarregue e tente novamente",
@@ -755,6 +752,8 @@
   "settings.prompts.changed": "alterada",
   "settings.prompts.fixed": "Sempre acrescentado depois, para o app conseguir ler a resposta:",
   "settings.prompts.hint": "O que se pede à IA em cada recurso, com as suas palavras. Um programa pode ter as próprias em ai.prompts no arquivo de formato, e elas valem no lugar destas.",
+  "settings.prompts.reload": "Descartar rascunho e recarregar",
+  "settings.prompts.reloaded": "Instrução salva recarregada.",
   "settings.prompts.restore": "Restaurar padrão",
   "settings.prompts.save": "Salvar",
   "settings.prompts.saved": "Salvo. Vale a partir da próxima tarefa de IA.",
@@ -873,5 +872,13 @@
   "whisper.speed.large-v3": "muito lento na CPU, o mais preciso",
   "whisper.speed.medium": "lento, cuidadoso",
   "whisper.speed.small": "moderado, bom para fala clara",
-  "whisper.speed.tiny": "o mais rápido, fraco com nomes e sotaques"
+  "whisper.speed.tiny": "o mais rápido, fraco com nomes e sotaques",
+  "err.format_id": "Use um identificador de até 100 caracteres com letras, números, pontos, sublinhados ou hífens.",
+  "err.format_size": "O YAML do formato excede 1 MiB.",
+  "err.format_yaml": "YAML inválido. Verifique os campos, a indentação, os valores e caminhos de arquivos.",
+  "err.format_conflict": "O formato mudou desde a leitura. Leia o YAML atual antes de salvar.",
+  "err.instruction_conflict": "A instrução mudou desde a leitura. Leia-a novamente antes de salvar.",
+  "err.audio_decode": "Falha ao decodificar o áudio.",
+  "err.render_changed": "o áudio exportado mudou durante a inspeção; recarregue e tente novamente",
+  "log.inspect_render": "Inspecionando a exportação {name}"
 }

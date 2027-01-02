@@ -421,9 +421,6 @@
   "err.cannot_reach": "cannot reach Ollama at {url} ({kind})",
   "err.cannot_reach_plain": "cannot reach Ollama ({kind})",
   "err.cannot_read": "cannot read {name}: {detail}",
-  "err.audio_decode": "Audio decoding failed.",
-  "err.render_changed": "the exported audio changed during inspection; reload and retry",
-  "log.inspect_render": "Inspecting export {name}",
   "err.cannot_remove_model": "could not remove the model: {detail}",
   "err.conflict_edit": "edit.md changed on disk since the page loaded it; reload the page",
   "err.transcript_changed": "the transcript changed since the snapshot was loaded; reload and retry",
@@ -755,6 +752,8 @@
   "settings.prompts.changed": "changed",
   "settings.prompts.fixed": "Always added after it, so the app can read the answer:",
   "settings.prompts.hint": "What each AI feature is asked, in your words. A show can have its own under ai.prompts in its format file, which wins over these.",
+  "settings.prompts.reload": "Discard draft and reload",
+  "settings.prompts.reloaded": "Saved instruction reloaded.",
   "settings.prompts.restore": "Restore default",
   "settings.prompts.save": "Save",
   "settings.prompts.saved": "Saved. It applies to the next AI job.",
@@ -873,5 +872,13 @@
   "whisper.speed.large-v3": "very slow on a CPU, the most accurate",
   "whisper.speed.medium": "slow, careful",
   "whisper.speed.small": "moderate, good for clear speech",
-  "whisper.speed.tiny": "fastest, rough on names and accents"
+  "whisper.speed.tiny": "fastest, rough on names and accents",
+  "err.format_id": "Use a show-format ID made of up to 100 letters, numbers, dots, underscores or hyphens.",
+  "err.format_size": "Show-format YAML exceeds 1 MiB.",
+  "err.format_yaml": "Invalid show-format YAML. Check field names, indentation, values and file paths.",
+  "err.format_conflict": "The format changed since it was read. Read the latest YAML before saving.",
+  "err.instruction_conflict": "The instruction changed since it was read. Read it again before saving.",
+  "err.audio_decode": "Audio decoding failed.",
+  "err.render_changed": "the exported audio changed during inspection; reload and retry",
+  "log.inspect_render": "Inspecting export {name}"
 }

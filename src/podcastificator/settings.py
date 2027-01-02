@@ -16,13 +16,16 @@ The AI provider and its API keys stay in ai.yaml (aiprovider), which is readable
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
+import tempfile
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from . import i18n, prompts, whispermodels
+from .config_lock import locked
 
 CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "podcastificator"
 FILE = CONFIG / "settings.json"
@@ -172,6 +175,37 @@ def ai_prompt(feature: str) -> str:
     return x if x is not None and prompts.problem(feature, x) is None else prompts.DEFAULTS[feature]
 
 
+def instruction_record(feature: str, snapshot: dict | None = None):
+    if feature not in prompts.DEFAULTS:
+        raise i18n.Invalid("err.ai_prompts_unknown", feature=feature, choices=", ".join(prompts.DEFAULTS), max=prompts.MAX_LENGTH)
+    custom = (load() if snapshot is None else snapshot)["ai_prompts"]
+    value = custom.get(feature) if isinstance(custom, dict) else None
+    effective = value if prompts.problem(feature, value) is None else prompts.DEFAULTS[feature]
+    return {"feature": feature, "instruction": effective, "default": prompts.DEFAULTS[feature],
+            "custom": value is not None and prompts.problem(feature, value) is None,
+            "revision": hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()}
+
+
+def save_instruction(feature: str, data: dict) -> dict:
+    """Compare and update one instruction without overwriting other features."""
+    if not isinstance(data, dict) or "instruction" not in data:
+        raise ValueError("Expected instruction.")
+
+    def mutate(snapshot):
+        record = instruction_record(feature, snapshot)
+        if data.get("revision") != record["revision"]:
+            raise i18n.Invalid("err.instruction_conflict")
+        custom = snapshot["ai_prompts"]
+        if custom is not None and not isinstance(custom, dict):
+            raise i18n.Invalid("err.ai_prompts_obj")
+        changed = dict(custom or {})
+        changed[feature] = data["instruction"]
+        return {"ai_prompts": changed}
+
+    saved = update(mutate)
+    return instruction_record(feature, saved)
+
+
 APPEARANCES = ("system", "light", "dark")
 
 
@@ -217,22 +251,37 @@ def appearance() -> str:
 
 def _read() -> dict:
     try:
-        data = json.loads(FILE.read_text())
+        try:
+            text = FILE.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            text = FILE.read_text()  # legacy locale-encoded settings
+        data = json.loads(text)
     except (OSError, ValueError):
         return {}
     return {k: v for k, v in data.items() if k in DEFAULTS} if isinstance(data, dict) else {}
 
 
+def _lock_path() -> Path:
+    return FILE.with_name(FILE.name + ".lock")
+
+
 def _write(data: dict) -> None:
     FILE.parent.mkdir(parents=True, exist_ok=True)
-    tmp = FILE.with_name(FILE.name + ".tmp")
-    tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
-    tmp.replace(FILE)   # a reader never sees half a file
+    with tempfile.NamedTemporaryFile(dir=FILE.parent, prefix=".settings-", delete=False) as stream:
+        tmp = Path(stream.name)
+        try:
+            stream.write((json.dumps(data, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
+        except BaseException:
+            stream.close()
+            tmp.unlink(missing_ok=True)
+            raise
+    try:
+        tmp.replace(FILE)   # a reader never sees half a file
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
-def load() -> dict:
-    """The saved settings over DEFAULTS, without the environment overrides (see get). Moves the old local-ai marker
-    into the file."""
+def _load_locked() -> dict:
     data = _read()
     if OLD_MARKER.is_file():
         if data.get("local_ai") is None and (old := OLD_MARKER.read_text().strip()) in ("yes", "no"):
@@ -240,6 +289,14 @@ def load() -> dict:
             _write(data)
         OLD_MARKER.unlink(missing_ok=True)
     return {**DEFAULTS, **data}
+
+
+def load() -> dict:
+    """The saved settings over DEFAULTS. Only a legacy marker migration needs a writer lock."""
+    if OLD_MARKER.is_file():
+        with locked(_lock_path()):
+            return _load_locked()
+    return {**DEFAULTS, **_read()}
 
 
 def get(key: str):
@@ -268,12 +325,20 @@ def check(change: dict) -> dict:
     return {k: CHECKS[k](v) for k, v in change.items()}
 
 
+def update(mutator) -> dict:
+    """Run a read-modify-write transaction shared with save() and the legacy migration."""
+    with locked(_lock_path()):
+        current = _load_locked()
+        change = check(mutator(current))
+        data = {k: v for k, v in {**current, **change}.items() if v is not None and v != DEFAULTS[k]}
+        _write(data)
+        return {**DEFAULTS, **data}
+
+
 def save(change: dict) -> dict:
-    """Merge change (checked first) into the file; a key set to None goes back to its default. Returns load()."""
+    """Merge a checked change; null resets the default. The read and write share one lock."""
     change = check(change)
-    data = {k: v for k, v in {**load(), **change}.items() if v is not None and v != DEFAULTS[k]}   # a default is not stored, so a later change of it reaches everyone
-    _write(data)
-    return load()
+    return update(lambda _: change)
 
 
 def music_dir() -> Path:

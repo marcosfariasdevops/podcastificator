@@ -14,6 +14,8 @@ formats, commands and files.
 
 - Inspect a published export from the CLI with `project inspect-render`: bounded waveform peaks, cache freshness, and timed quality findings when the stored score still matches the file.
 
+- Create or edit show-format YAML and per-feature AI instructions in native KDE/WinUI settings, with built-in defaults, model choice and revision-aware CLI validation. Existing configuration formats are unchanged.
+
 - WinUI uses an adaptive library/editor layout and a native overflow command bar so actions remain reachable in compact windows.
 
 - Native KDE and WinUI undo and redo of pending transcript cuts, corrections, drops and clip order before save.
@@ -43,6 +45,8 @@ formats, commands and files.
 - List the same episode library as the web UI with `podcastificator project list`. Use `--json` for scripts and `--root PATH` to choose a folder.
 
 ### Fixed
+
+- Native and browser AI instruction edits share per-feature revision checks; stale saves cannot erase another client’s changes. New TinyASR formats require a supported backend.
 
 - Invalid optional WinUI startup trace paths no longer interrupt app launch.
 

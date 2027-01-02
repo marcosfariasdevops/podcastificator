@@ -740,13 +740,14 @@ public sealed partial class MainWindow : Window
     {
         if (dirty) throw new CliException("Save or undo transcript cuts before changing settings.");
         var pane = new StackPanel { Spacing = 10 };
-        var key = new ComboBox { Header = "Setting", ItemsSource = new[] { "episodes", "language", "whisper_model", "ai_on", "ollama", "ai_after_prepare" }, SelectedIndex = 0 };
+        var key = new ComboBox { Header = "Setting", ItemsSource = new[] { "episodes", "language", "language_ui", "whisper_model", "ai_on", "ollama", "ai_after_prepare" }, SelectedIndex = 0 };
         var value = new TextBox { Header = "Value (JSON or text; null resets)" };
         var output = new TextBlock { TextWrapping = TextWrapping.Wrap };
         var backend = new ComboBox { Header = "Model backend", ItemsSource = new[] { "whisper", "ollama" }, SelectedIndex = 0 };
         var model = new TextBox { Header = "Model name" };
         var provider = new ComboBox { Header = "AI provider", ItemsSource = new[] { "ollama", "anthropic", "openai", "opencode" }, SelectedIndex = 0 };
         var providerModel = new TextBox { Header = "Provider model (optional)" };
+        provider.SelectionChanged += (_, _) => providerModel.Text = "";
         bool running = false;
         var buttons = new List<Button>();
         void Add(string text, Func<Task<JsonObject>> action)
@@ -756,10 +757,10 @@ public sealed partial class MainWindow : Window
             button.Click += async (_, _) =>
             {
                 if (running) return;
-                running = true; foreach (var b in buttons) b.IsEnabled = false;
+                running = true; foreach (var control in pane.Children.OfType<Control>()) control.IsEnabled = false; foreach (var b in buttons) b.IsEnabled = false;
                 try { output.Text = "Working…"; output.Text = (await action()).ToString(); }
                 catch (Exception ex) { output.Text = ex.Message; }
-                finally { running = false; foreach (var b in buttons) b.IsEnabled = true; }
+                finally { running = false; foreach (var control in pane.Children.OfType<Control>()) control.IsEnabled = true; foreach (var b in buttons) b.IsEnabled = true; }
             };
         }
         pane.Children.Add(key); pane.Children.Add(value);
@@ -771,9 +772,19 @@ public sealed partial class MainWindow : Window
         Add("Install model", () => cli.RunAsync(["model", "install", model.Text, "--backend", backend.SelectedItem!.ToString()!]));
         Add("Remove model", () => cli.RunAsync(["model", "remove", model.Text, "--backend", backend.SelectedItem!.ToString()!]));
         pane.Children.Add(provider); pane.Children.Add(providerModel);
-        Add("Read provider", () => cli.RunAsync(["ai", "provider"]));
+        Add("Read provider", async () =>
+        {
+            var doc = await cli.RunAsync(["ai", "provider"]);
+            provider.SelectedItem = doc["provider"]?.ToString();
+            providerModel.Text = doc["model"]?.ToString() ?? "";
+            return doc;
+        });
         Add("Select provider", () => cli.RunAsync(new[] { "ai", "provider", provider.SelectedItem!.ToString()! }.Concat(string.IsNullOrWhiteSpace(providerModel.Text) ? Array.Empty<string>() : new[] { "--model", providerModel.Text })));
         pane.Children.Add(new TextBlock { Text = "Cloud providers use API key environment variables. Selecting a cloud provider may send transcripts off-device.", TextWrapping = TextWrapping.Wrap });
+        var uiLanguage = (await cli.RunAsync(["config", "get", "language_ui"]))["value"]?.ToString();
+        bool portuguese = uiLanguage == "pt-BR" || ((uiLanguage == null || uiLanguage == "system") &&
+            System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "pt");
+        AddAdvancedSettings(pane, Add, portuguese);
         pane.Children.Add(output);
         var dialog = new ContentDialog { XamlRoot = Root.XamlRoot, Title = "Settings", Content = new ScrollViewer { Content = pane, MaxHeight = 520 }, CloseButtonText = "Done" };
         dialog.Closing += (_, args) => { if (running) args.Cancel = true; };

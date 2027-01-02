@@ -8,7 +8,7 @@ from pathlib import Path
 import typer
 from rich.console import Console
 
-from . import cli_edit, cli_setup
+from . import cli_edit, cli_format, cli_setup
 from .config import formats_dir, load_format
 from .editdoc import mmss, parse_mmss
 from . import audio, autoorder, localai, protocol
@@ -21,6 +21,7 @@ con = Console()
 app.add_typer(cli_setup.model, name="model")
 app.add_typer(cli_setup.ai, name="ai")
 app.add_typer(cli_setup.config, name="config")
+app.add_typer(cli_format.format_cli, name="format")
 app.command()(cli_setup.doctor)
 
 
@@ -343,7 +344,7 @@ def _exit_on_signals():
 def main():
     """Expected failures (a stale clip, a broken edit.md or format, a file in the way) print one red line."""
     _exit_on_signals()
-    if not set(sys.argv[1:]) & {"--version", "--events", "--json", "--help"} and sys.argv[1:2] not in (["project"], ["clip"], ["edit"], ["model"], ["ai"], ["config"], ["doctor"]):
+    if not set(sys.argv[1:]) & {"--version", "--events", "--json", "--help"} and sys.argv[1:2] not in (["project"], ["clip"], ["edit"], ["model"], ["ai"], ["config"], ["format"], ["doctor"]):
         localai.first_run(typer.confirm, con.print)
     try:
         app()
