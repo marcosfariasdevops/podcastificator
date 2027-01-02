@@ -44,6 +44,8 @@ formats, commands and files.
 
 ### Fixed
 
+- WinUI disables episode, clip and export actions when unavailable; Refresh reloads clean episodes after external changes without discarding pending edits.
+
 - Invalid optional WinUI startup trace paths no longer interrupt app launch.
 
 - An interrupted upload can no longer leave a partial clip for the next audio import. The web editor refuses uploads while the episode is busy.

@@ -2,7 +2,7 @@ namespace Podcastificator.Windows;
 
 // UI capability checks complement (not replace) the CLI's validation.
 internal readonly record struct ActionAvailability(bool Busy, bool HasProject, bool HasRecordings,
-    bool HasSelection, bool Dirty, int ClipIndex, int ClipCount, bool HasRender, bool HasInspection)
+    bool HasSelection, bool Dirty, int ClipIndex, int ClipCount, bool HasExports, bool HasRender, bool HasInspection)
 {
     public bool Idle => !Busy;
     public bool Project => Idle && HasProject;
@@ -13,6 +13,7 @@ internal readonly record struct ActionAvailability(bool Busy, bool HasProject, b
     public bool Clip => Edit && ClipIndex >= 0 && ClipIndex < ClipCount;
     public bool MoveEarlier => Clip && ClipIndex > 0;
     public bool MoveLater => Clip && ClipIndex < ClipCount - 1;
+    public bool OpenExports => Project && HasExports;
     public bool Render => Project && HasRender;
     public bool PlayExport => Render && HasInspection;
     public bool Restore => Render && Edit;
