@@ -3,7 +3,12 @@
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
  Title="Podcastificator">
  <Grid x:Name="Root" Padding="20" RowSpacing="12" ColumnSpacing="18">
-  <Grid.KeyboardAccelerators><KeyboardAccelerator Key="F" Modifiers="Control" Invoked="FindAcceleratorInvoked"/></Grid.KeyboardAccelerators>
+  <Grid.KeyboardAccelerators>
+   <KeyboardAccelerator Key="F" Modifiers="Control" Invoked="FindAcceleratorInvoked"/>
+   <KeyboardAccelerator Key="Z" Modifiers="Control" Invoked="UndoAcceleratorInvoked"/>
+   <KeyboardAccelerator Key="Y" Modifiers="Control" Invoked="RedoAcceleratorInvoked"/>
+   <KeyboardAccelerator Key="Z" Modifiers="Control,Shift" Invoked="RedoAcceleratorInvoked"/>
+  </Grid.KeyboardAccelerators>
   <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
   <Grid.ColumnDefinitions><ColumnDefinition Width="260"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
   <TextBlock Grid.ColumnSpan="2" Text="Podcastificator" Style="{StaticResource TitleTextBlockStyle}"/>
@@ -59,17 +64,23 @@
     <StackPanel Orientation="Horizontal" Spacing="8">
      <Button x:Name="SaveEdits" Content="Save edits" IsEnabled="False" Click="SaveClicked"><Button.KeyboardAccelerators><KeyboardAccelerator Key="S" Modifiers="Control"/></Button.KeyboardAccelerators></Button>
      <Button Content="Undo" Click="UndoClicked"/>
+     <Button x:Name="RedoEdits" Content="Redo" IsEnabled="False" Click="RedoClicked"/>
      <Button Content="Play preview" Click="PreviewClicked"/>
     </StackPanel>
     <MediaPlayerElement x:Name="Player" AreTransportControlsEnabled="True" Height="90" AutoPlay="True"/>
     <TextBlock x:Name="PlayingWord" TextWrapping="Wrap"/>
     <TextBlock Text="Export history" Style="{StaticResource BodyStrongTextBlockStyle}"/>
-    <ComboBox x:Name="Renders" Width="300" PlaceholderText="Select a render"/>
+    <ComboBox x:Name="Renders" Width="300" PlaceholderText="Select a render" SelectionChanged="RenderChanged"/>
     <StackPanel Orientation="Horizontal" Spacing="8">
+     <Button Content="Inspect export" Click="InspectClicked"/>
+     <Button Content="Play export" Click="PlayExportClicked"/>
      <Button Content="Quality check" Click="CheckClicked"/>
      <Button Content="Restore cuts" Click="RestoreClicked"/>
      <Button Content="Open exports folder" Click="OpenExportsClicked"/>
     </StackPanel>
+    <TextBlock x:Name="InspectionStatus" TextWrapping="Wrap"/>
+    <Canvas x:Name="Waveform" Height="72" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" PointerPressed="WaveformPressed" SizeChanged="WaveformSized" AutomationProperties.Name="Export waveform"/>
+    <ListView x:Name="Findings" MaxHeight="140" IsItemClickEnabled="True" ItemClick="FindingClicked" AutomationProperties.Name="Quality findings"/>
     <TextBlock Text="AI suggestions" Style="{StaticResource BodyStrongTextBlockStyle}"/>
     <StackPanel Orientation="Horizontal" Spacing="8">
      <ComboBox x:Name="Features" SelectedIndex="0"><x:String>retakes</x:String><x:String>fillers</x:String><x:String>corrections</x:String><x:String>fit-cuts</x:String><x:String>names</x:String><x:String>summary</x:String></ComboBox>

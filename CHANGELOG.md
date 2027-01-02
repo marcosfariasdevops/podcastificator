@@ -8,9 +8,13 @@ formats, commands and files.
 
 ### Added
 
+- Native KDE and WinUI inspection of a published export: waveform, playback of that export, and jumps to timed quality findings when the stored score is current.
+
 - Inspect a published export from the CLI with `project inspect-render`: bounded waveform peaks, cache freshness, and timed quality findings when the stored score still matches the file.
 
 - Create or edit show-format YAML and per-feature AI instructions in native KDE/WinUI settings, with built-in defaults, model choice and revision-aware CLI validation. Existing configuration formats are unchanged.
+
+- Native KDE and WinUI undo and redo of pending transcript cuts, corrections, drops and clip order before save.
 
 - Native KDE and WinUI word selection, manual text correction and restoration independent of cuts, clip word search and keyboard actions.
 

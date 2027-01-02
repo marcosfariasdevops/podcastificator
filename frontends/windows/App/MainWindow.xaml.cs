@@ -1,9 +1,13 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Shapes;
 using System.Text.Json.Nodes;
+using Windows.Foundation;
 using Windows.Media.Core;
 using Windows.Storage.Pickers;
+using Windows.UI;
 using WinRT.Interop;
 
 namespace Podcastificator.Windows;
@@ -25,6 +29,12 @@ public sealed partial class MainWindow : Window
     private CancellationTokenSource? job;
     private string? previewFile;
     private JsonArray? timeline;
+    private readonly EditHistory history = new();
+    private JsonObject? savedEdit;
+    private JsonObject? inspection;
+    private bool playingExport;
+    private double? pendingSeek;
+    private int inspectGeneration;
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(200) };
 
     public MainWindow()
@@ -33,9 +43,10 @@ public sealed partial class MainWindow : Window
         InitializeComponent();
         App.StartupTrace("MainWindow.InitializeComponent: complete; creating media player");
         var media = new global::Windows.Media.Playback.MediaPlayer();
+        media.MediaOpened += (_, _) => DispatcherQueue.TryEnqueue(ApplyPendingSeek);
         Player.SetMediaPlayer(media);
         App.StartupTrace("MainWindow: media player created");
-        media.MediaFailed += (_, _) => DispatcherQueue.TryEnqueue(() => Report("Preview playback failed.", true));
+        media.MediaFailed += (_, _) => DispatcherQueue.TryEnqueue(() => { pendingSeek = null; Report(playingExport ? "Export playback failed." : "Preview playback failed.", true); });
         timer.Tick += (_, _) => FollowPlayback();
         timer.Start();
         AppWindow.Closing += (_, args) =>
@@ -60,11 +71,12 @@ public sealed partial class MainWindow : Window
         if (Busy.IsActive) return;
         Busy.IsActive = true;
         Projects.IsEnabled = false;
+        Renders.IsEnabled = false;
         UpdateWordActions();
         try { await action(); }
         catch (OperationCanceledException) { Report("Job cancelled."); }
         catch (Exception ex) { Report(ex.Message, true); }
-        finally { Busy.IsActive = false; Projects.IsEnabled = true; UpdateWordActions(); }
+        finally { Busy.IsActive = false; Projects.IsEnabled = true; Renders.IsEnabled = true; UpdateWordActions(); }
     }
     private static JsonArray ArrayOf(JsonNode? node) => node as JsonArray ?? new JsonArray();
     private string PathOfProject => current?.Path ?? throw new CliException("Select an episode first.");
@@ -96,7 +108,7 @@ public sealed partial class MainWindow : Window
             Projects.SelectedItem = selected;
             if (current != null && selected == null)
             {
-                current = null; info = null; selection = null; StopPreview();
+                current = null; info = null; selection = null; history.Clear(); ClearInspection(); StopPreview();
                 Clips.ItemsSource = null; Words.ItemsSource = null; Renders.ItemsSource = null;
                 EpisodeTitle.Text = ""; ClipStatus.Text = ""; Suggestions.Children.Clear();
             }
@@ -116,14 +128,15 @@ public sealed partial class MainWindow : Window
                 Projects.SelectedItem = current;
                 return;
             }
-            current = row; selection = null; dirty = false; Suggestions.Children.Clear(); StopPreview();
+            current = row; selection = null; dirty = false; history.Clear(); ClearInspection(); Suggestions.Children.Clear(); StopPreview();
             await LoadEpisode();
         });
     }
     private async Task LoadEpisode()
     {
         EpisodeTitle.Text = current?.Title ?? "";
-        selection = null; info = null; Renders.ItemsSource = null; Clips.ItemsSource = null; Words.ItemsSource = null; ClipStatus.Text = "";
+        ClearInspection();
+        selection = null; info = null; history.Clear(); Renders.ItemsSource = null; Clips.ItemsSource = null; Words.ItemsSource = null; ClipStatus.Text = "";
         if (current?.Path == null) { Report(current?.Detail ?? "Select an episode.", true); return; }
         info = (JsonObject)(await cli.RunAsync(["project", "info", PathOfProject]))["project"]!;
         Renders.ItemsSource = ArrayOf(info["renders"]).Select(r => $"{r!["name"]} · score {r["score"] ?? JsonValue.Create("—")}").ToList();
@@ -135,6 +148,7 @@ public sealed partial class MainWindow : Window
     {
         StopPreview(); Suggestions.Children.Clear();
         selection = await cli.RunAsync(["edit", "show", PathOfProject]);
+        savedEdit = EditState(); history.Clear();
         dirty = false;
         RefreshClips();
     }
@@ -174,13 +188,14 @@ public sealed partial class MainWindow : Window
     private void UpdateWordActions()
     {
         // SelectionChanged may fire while XAML is still creating the named controls.
-        if (CutWord == null || CorrectWord == null || RestoreWord == null || WordSearch == null || FindWord == null || SelectedWordDetails == null || SaveEdits == null) return;
+        if (CutWord == null || CorrectWord == null || RestoreWord == null || WordSearch == null || FindWord == null || SelectedWordDetails == null || SaveEdits == null || RedoEdits == null) return;
         bool hasClip = !Busy.IsActive && selection != null && Clips.SelectedItem is string cid && selection["clips"]?[cid]?["words"] is JsonArray;
         bool allowed = hasClip && Words.SelectedItem is WordRow selected && displayedClip == Clip &&
             selected.Index >= 0 && selected.Index < ArrayOf(Edit["clips"]?[Clip]?["words"]).Count;
         CutWord.IsEnabled = CorrectWord.IsEnabled = RestoreWord.IsEnabled = allowed;
         WordSearch.IsEnabled = FindWord.IsEnabled = hasClip;
         SaveEdits.IsEnabled = !Busy.IsActive && selection != null && dirty;
+        if (RedoEdits != null) RedoEdits.IsEnabled = !Busy.IsActive && selection != null && history.RedoCount > 0;
         SelectedWordDetails.Text = "";
         if (allowed && Words.SelectedItem is WordRow word)
         {
@@ -192,10 +207,39 @@ public sealed partial class MainWindow : Window
     }
     private void ClipChanged(object sender, SelectionChangedEventArgs e) => RefreshWords();
     private void WordSelectionChanged(object sender, SelectionChangedEventArgs e) => UpdateWordActions();
+    private JsonObject EditState() => EditHistory.Snapshot(Edit);
+    private void Remember()
+    {
+        if (selection == null) return;
+        history.Remember(EditState());
+    }
+    private void ApplyEdit(JsonObject state)
+    {
+        foreach (var key in new[] { "cut", "text", "dropped", "order", "revision" })
+            Edit[key] = state[key]?.DeepClone();
+        dirty = savedEdit == null || EditState().ToJsonString() != savedEdit.ToJsonString();
+        StopPreview(); RefreshClips();
+    }
+    private bool UndoPending()
+    {
+        // Undo is invoked inside Execute, which already owns the busy guard.
+        if (selection == null) return false;
+        var previous = history.Undo(EditState());
+        if (previous == null) return false;
+        ApplyEdit(previous); return true;
+    }
+    private bool RedoPending()
+    {
+        if (Busy.IsActive || selection == null) return false;
+        var next = history.Redo(EditState());
+        if (next == null) return false;
+        ApplyEdit(next); return true;
+    }
     private void Changed() { dirty = true; StopPreview(); RefreshWords(); }
     private void CutSelected()
     {
         if (Busy.IsActive || selection == null || Words.SelectedItem is not WordRow w) return;
+        Remember();
         var cuts = (JsonObject)Edit["cut"]!;
         if (cuts[Clip] is not JsonArray arr) { arr = new JsonArray(); cuts[Clip] = arr; }
         int i = arr.ToList().FindIndex(n => n!.GetValue<int>() == w.Index);
@@ -218,14 +262,18 @@ public sealed partial class MainWindow : Window
             IsPrimaryButtonEnabled = TranscriptWord.Normalize(box.Text) != null };
         box.TextChanged += (_, _) => dialog.IsPrimaryButtonEnabled = TranscriptWord.Normalize(box.Text) != null;
         dialog.Opened += (_, _) => { box.Focus(FocusState.Programmatic); box.SelectAll(); };
-        if (await dialog.ShowAsync() == ContentDialogResult.Primary && TranscriptWord.Correct(Edit, cid, word.Index, box.Text))
-            Changed();
+        if (await dialog.ShowAsync() == ContentDialogResult.Primary)
+        {
+            var before = EditState();
+            if (TranscriptWord.Correct(Edit, cid, word.Index, box.Text)) { history.Remember(before); Changed(); }
+        }
     }
     private async void CorrectWordClicked(object sender, RoutedEventArgs e) => await Execute(EditSelectedWord);
     private void RestoreWordClicked(object sender, RoutedEventArgs e)
     {
         if (Busy.IsActive || selection == null || Words.SelectedItem is not WordRow word) return;
-        if (TranscriptWord.Clear(Edit, Clip, word.Index)) Changed();
+        var before = EditState();
+        if (TranscriptWord.Clear(Edit, Clip, word.Index)) { history.Remember(before); Changed(); }
     }
     private void FindNextWord()
     {
@@ -277,6 +325,7 @@ public sealed partial class MainWindow : Window
         var order = ArrayOf(Edit["order"]);
         int i = order.ToList().FindIndex(n => n!.ToString() == cid);
         if (i + delta < 0 || i + delta >= order.Count) return;
+        Remember();
         order.RemoveAt(i); order.Insert(i + delta, JsonValue.Create(cid)); Changed(); RefreshClips();
     }
     private void UpClicked(object sender, RoutedEventArgs e) => Move(-1);
@@ -286,6 +335,7 @@ public sealed partial class MainWindow : Window
         if (Busy.IsActive || selection == null || Clips.SelectedItem is not string cid) return;
         var dropped = ArrayOf(Edit["dropped"]);
         int i = dropped.ToList().FindIndex(n => n!.ToString() == cid);
+        Remember();
         if (i >= 0) dropped.RemoveAt(i); else dropped.Add(cid);
         Changed();
     }
@@ -386,15 +436,43 @@ public sealed partial class MainWindow : Window
         await cli.RunAsync(new[] { "project", "import", path }.Concat(files.Select(f => f.Path)));
         dirty = false; await RefreshAsync(); await LoadEpisode();
     });
-    private async Task<JsonObject> Job(string task)
+    private async Task<JsonObject> Job(string task) => await JobArgs([task, PathOfProject]);
+    private async Task<JsonObject> JobArgs(IEnumerable<string> args)
     {
         using var cancel = new CancellationTokenSource();
         job = cancel; Cancel.IsEnabled = true;
         try
         {
-            return await cli.RunAsync([task, PathOfProject], progress: message => DispatcherQueue.TryEnqueue(() => Report(message)), cancellation: cancel.Token);
+            return await cli.RunAsync(args, progress: message => DispatcherQueue.TryEnqueue(() => Report(message)), cancellation: cancel.Token);
         }
         finally { Cancel.IsEnabled = false; job = null; }
+    }
+    private void ClearInspection()
+    {
+        inspectGeneration++;
+        inspection = null; pendingSeek = null;
+        if (InspectionStatus != null) InspectionStatus.Text = "";
+        if (Findings != null) Findings.ItemsSource = null;
+        if (Waveform != null) Waveform.Children.Clear();
+        if (playingExport) StopPreview();
+    }
+    private void RenderChanged(object sender, SelectionChangedEventArgs e)
+    {
+        // Invalidate in-flight requests too, even before they populate inspection.
+        ClearInspection();
+    }
+    private Brush ThemeBrush(string key, byte alpha = 255)
+    {
+        if (Application.Current.Resources.TryGetValue(key, out var value) && value is SolidColorBrush brush)
+            return new SolidColorBrush(global::Windows.UI.Color.FromArgb(alpha, brush.Color.R, brush.Color.G, brush.Color.B));
+        return new SolidColorBrush(global::Windows.UI.Color.FromArgb(alpha, 128, 128, 128));
+    }
+    private void ApplyPendingSeek()
+    {
+        if (!playingExport || pendingSeek == null || Player.MediaPlayer == null || !Player.MediaPlayer.PlaybackSession.CanSeek) return;
+        double duration = inspection?["waveform"]?["duration"]?.GetValue<double>() ?? 0;
+        Player.MediaPlayer.PlaybackSession.Position = TimeSpan.FromSeconds(Math.Clamp(pendingSeek.Value, 0, duration));
+        pendingSeek = null;
     }
     private void CancelClicked(object sender, RoutedEventArgs e) { job?.Cancel(); Report("Cancellation requested…"); }
     private async void PrepareClicked(object sender, RoutedEventArgs e) => await Execute(async () =>
@@ -405,14 +483,28 @@ public sealed partial class MainWindow : Window
     private async Task Save()
     {
         var result = await cli.RunAsync(["edit", "apply", PathOfProject, "-"], Edit);
-        Edit["revision"] = result["revision"]!.DeepClone(); dirty = false; RefreshWords(); Report("Transcript saved.");
+        Edit["revision"] = result["revision"]!.DeepClone(); savedEdit = EditState(); history.Clear(); dirty = false; RefreshWords(); Report("Transcript saved.");
     }
     private async void SaveClicked(object sender, RoutedEventArgs e) => await Execute(Save);
-    private async void UndoClicked(object sender, RoutedEventArgs e) => await Execute(async () =>
+    private async void UndoClicked(object sender, RoutedEventArgs e) => await Execute(Undo);
+    private void RedoClicked(object sender, RoutedEventArgs e) { if (RedoPending()) Report("Pending change restored."); }
+    private void UndoAcceleratorInvoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs e)
     {
+        if (Busy.IsActive || selection == null || WordSearch.FocusState != FocusState.Unfocused) return;
+        e.Handled = true; _ = Execute(Undo);
+    }
+    private void RedoAcceleratorInvoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs e)
+    {
+        if (Busy.IsActive || selection == null || WordSearch.FocusState != FocusState.Unfocused) return;
+        e.Handled = true; if (RedoPending()) Report("Pending change restored.");
+    }
+    private async Task Undo()
+    {
+        if (selection == null) return;
+        if (UndoPending()) { Report("Pending change undone."); return; }
         if (!dirty) await cli.RunAsync(["edit", "undo", PathOfProject, "--revision", Revision]);
         await LoadSelection(); Report("Changes undone.");
-    });
+    }
     private async void ExportClicked(object sender, RoutedEventArgs e) => await Execute(async () =>
     {
         if (dirty) await Save();
@@ -423,21 +515,31 @@ public sealed partial class MainWindow : Window
     private async void PreviewClicked(object sender, RoutedEventArgs e) => await Execute(async () =>
     {
         StopPreview();
-        previewFile = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".wav");
+        previewFile = System.IO.Path.Combine(System.IO.Path.GetTempPath(), Guid.NewGuid() + ".wav");
         var result = await cli.RunAsync(["edit", "listen", PathOfProject, "-", "--out", previewFile], Edit);
         timeline = ArrayOf(result["words"]);
         var file = await global::Windows.Storage.StorageFile.GetFileFromPathAsync(previewFile);
         Player.Source = MediaSource.CreateFromStorageFile(file);
         Player.MediaPlayer?.Play();
+        playingExport = false;
         Report("Playing edited preview.");
     });
     private void StopPreview()
     {
-        Player.MediaPlayer?.Pause(); Player.Source = null; timeline = null; PlayingWord.Text = "";
+        pendingSeek = null;
+        Player.MediaPlayer?.Pause(); Player.Source = null; timeline = null; playingExport = false; PlayingWord.Text = "";
         if (previewFile != null) { try { File.Delete(previewFile); } catch (IOException) { } catch (UnauthorizedAccessException) { } previewFile = null; }
     }
     private void FollowPlayback()
     {
+        if (playingExport)
+        {
+            ApplyPendingSeek();
+            if (Player.MediaPlayer != null)
+                PlayingWord.Text = "Playing published export at " + Clock(Player.MediaPlayer.PlaybackSession.Position.TotalSeconds);
+            DrawWaveform();
+            return;
+        }
         if (timeline == null || Player.MediaPlayer == null || selection == null) return;
         double time = Player.MediaPlayer.PlaybackSession.Position.TotalSeconds;
         var entry = timeline.OfType<JsonArray>().FirstOrDefault(w => w[0]!.GetValue<double>() <= time && time <= w[1]!.GetValue<double>());
@@ -448,9 +550,122 @@ public sealed partial class MainWindow : Window
     }
     private string RenderName => Renders.SelectedIndex >= 0 ? ArrayOf(info?["renders"])[Renders.SelectedIndex]!["name"]!.ToString()
         : throw new CliException("Choose an export.");
+    private static string Clock(double seconds)
+    {
+        var total = Math.Max(0, (int)Math.Floor(seconds));
+        return $"{total / 60}:{total % 60:00}";
+    }
+    private static string FindingText(JsonNode finding)
+    {
+        var kind = finding["kind"]?.ToString();
+        var start = finding["start"]?.GetValue<double>() ?? 0;
+        return kind switch
+        {
+            "dead_air" => $"Dead air {Clock(start)}–{Clock(finding["end"]?.GetValue<double>() ?? start)}",
+            "hard_cut" => $"Hard cut at {Clock(start)}",
+            "filler" => $"Filler “{finding["text"]}” at {Clock(start)}",
+            _ => $"Finding at {Clock(start)}"
+        };
+    }
+    private void DrawWaveform()
+    {
+        Waveform.Children.Clear();
+        if (inspection?["waveform"] is not JsonObject wave) return;
+        double duration = wave["duration"]?.GetValue<double>() ?? 0;
+        var mins = ArrayOf(wave["min"]); var maxs = ArrayOf(wave["max"]);
+        double width = Waveform.ActualWidth > 0 ? Waveform.ActualWidth : 480;
+        double height = Waveform.Height;
+        if (duration <= 0 || mins.Count == 0 || mins.Count != maxs.Count) return;
+        foreach (var gap in ArrayOf(wave["silences"]).OfType<JsonArray>())
+        {
+            double start = gap[0]!.GetValue<double>(), end = gap[1]!.GetValue<double>();
+            var shade = new Rectangle { Width = Math.Max(2, (end - start) / duration * width), Height = height, Fill = ThemeBrush("ControlFillColorSecondaryBrush", 90) };
+            Canvas.SetLeft(shade, start / duration * width);
+            Waveform.Children.Add(shade);
+        }
+        var ink = ThemeBrush("TextFillColorPrimaryBrush");
+        for (int px = 0; px < width; px++)
+        {
+            int a = (int)Math.Floor(px / width * mins.Count);
+            int b = Math.Max(a + 1, (int)Math.Floor((px + 1) / width * mins.Count));
+            double lo = 0, hi = 0;
+            for (int k = a; k < b && k < mins.Count; k++)
+            {
+                lo = Math.Min(lo, mins[k]!.GetValue<double>());
+                hi = Math.Max(hi, maxs[k]!.GetValue<double>());
+            }
+            double top = height / 2 - Math.Min(1, hi) * height / 2;
+            double bot = height / 2 - Math.Max(-1, lo) * height / 2;
+            var bar = new Rectangle { Width = 1, Height = Math.Max(1, bot - top), Fill = ink };
+            Canvas.SetLeft(bar, px); Canvas.SetTop(bar, top);
+            Waveform.Children.Add(bar);
+        }
+        if (playingExport && Player.MediaPlayer != null)
+        {
+            var cursor = new Rectangle { Width = 2, Height = height, Fill = ThemeBrush("AccentFillColorDefaultBrush") };
+            Canvas.SetLeft(cursor, Player.MediaPlayer.PlaybackSession.Position.TotalSeconds / duration * width);
+            Waveform.Children.Add(cursor);
+        }
+    }
+    private async Task PlayExport(double? seconds = null)
+    {
+        if (inspection?["url"] == null) throw new CliException("Inspect an export first.");
+        var generation = inspectGeneration;
+        var uri = new Uri(inspection["url"]!.ToString());
+        StopPreview();
+        var file = await global::Windows.Storage.StorageFile.GetFileFromPathAsync(uri.LocalPath);
+        if (generation != inspectGeneration || inspection == null) return;
+        playingExport = true;
+        pendingSeek = seconds;
+        Player.Source = MediaSource.CreateFromStorageFile(file);
+        Player.MediaPlayer?.Play();
+        Report("Playing published export.");
+    }
+    private async void InspectClicked(object sender, RoutedEventArgs e) => await Execute(async () =>
+    {
+        var name = RenderName;
+        ClearInspection();
+        var generation = inspectGeneration;
+        JsonObject result;
+        try { result = await JobArgs(["project", "inspect-render", PathOfProject, name, "--max-points", "512"]); }
+        catch
+        {
+            if (generation == inspectGeneration) ClearInspection();
+            throw;
+        }
+        if (generation != inspectGeneration || current?.Path == null || Renders.SelectedIndex < 0 || RenderName != name || !Inspection.Matches(result, name)) return;
+        inspection = result;
+        var status = inspection["scoreStatus"]?.ToString() ?? "missing";
+        InspectionStatus.Text = status == "current"
+            ? $"Published export {inspection["name"]} · {Clock(inspection["waveform"]?["duration"]?.GetValue<double>() ?? 0)}"
+            : $"Published export {inspection["name"]} has a {status} quality score. Check it before jumping to findings.";
+        Findings.ItemsSource = status == "current"
+            ? ArrayOf(inspection["findings"]).Select((finding, index) => $"{index + 1}. {FindingText(finding!)}").ToList()
+            : new List<string>();
+        DrawWaveform();
+        Report(InspectionStatus.Text);
+    });
+    private async void PlayExportClicked(object sender, RoutedEventArgs e) => await Execute(() => PlayExport());
+    private async void WaveformPressed(object sender, PointerRoutedEventArgs e)
+    {
+        if (inspection?["waveform"]?["duration"] == null || Waveform.ActualWidth <= 0) return;
+        var point = e.GetCurrentPoint(Waveform).Position;
+        await Execute(() => PlayExport(point.X / Waveform.ActualWidth * inspection["waveform"]!["duration"]!.GetValue<double>()));
+    }
+    private async void FindingClicked(object sender, ItemClickEventArgs e)
+    {
+        if (!Inspection.CanJump(inspection)) return;
+        int index = Findings.Items.IndexOf(e.ClickedItem);
+        var start = Inspection.FindingStart(inspection, index);
+        if (start == null) return;
+        await Execute(() => PlayExport(start));
+    }
+    private void WaveformSized(object sender, SizeChangedEventArgs e) => DrawWaveform();
     private async void CheckClicked(object sender, RoutedEventArgs e) => await Execute(async () =>
     {
-        var result = await cli.RunAsync(["check", PathOfProject, "--out", Path.Combine(PathOfProject, "out", RenderName)]);
+        var name = RenderName;
+        ClearInspection();
+        var result = await cli.RunAsync(["check", PathOfProject, "--out", System.IO.Path.Combine(PathOfProject, "out", name)]);
         Report($"Score: {result["score"]?["overall"]}\n" + string.Join("\n", ArrayOf(result["warnings"]).Select(w => w?.ToString())));
     });
     private async void RestoreClicked(object sender, RoutedEventArgs e) => await Execute(async () =>
@@ -461,7 +676,7 @@ public sealed partial class MainWindow : Window
     });
     private async void OpenExportsClicked(object sender, RoutedEventArgs e) => await Execute(async () =>
     {
-        var folder = await global::Windows.Storage.StorageFolder.GetFolderFromPathAsync(Path.Combine(PathOfProject, "out"));
+        var folder = await global::Windows.Storage.StorageFolder.GetFolderFromPathAsync(System.IO.Path.Combine(PathOfProject, "out"));
         await global::Windows.System.Launcher.LaunchFolderAsync(folder);
     });
     private async void SuggestClicked(object sender, RoutedEventArgs e) => await Execute(async () =>
@@ -490,6 +705,7 @@ public sealed partial class MainWindow : Window
                         if (Busy.IsActive || selection == null) return;
                         string cid = item["clip"]!.ToString();
                         if (Edit["clips"]?[cid] == null) return;
+                        var before = EditState();
                         var indices = ArrayOf(item["words"]);
                         if (key == "corrections") {
                             var text = (JsonObject)Edit["text"]!;
@@ -501,7 +717,8 @@ public sealed partial class MainWindow : Window
                             if (cut[cid] is not JsonArray words) { words = new JsonArray(); cut[cid] = words; }
                             foreach (var index in indices) if (!words.Any(w => JsonNode.DeepEquals(w, index))) words.Add(index!.DeepClone());
                         }
-                        Clips.SelectedItem = cid; Changed(); button.IsEnabled = false;
+                        if (!JsonNode.DeepEquals(before, EditState())) { history.Remember(before); Clips.SelectedItem = cid; Changed(); }
+                        button.IsEnabled = false;
                     };
                     card.Children.Add(button);
                     Suggestions.Children.Add(card);
