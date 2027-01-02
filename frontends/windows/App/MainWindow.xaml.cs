@@ -743,7 +743,7 @@ public sealed partial class MainWindow : Window
         var key = new ComboBox { Header = "Setting", ItemsSource = new[] { "episodes", "language", "language_ui", "whisper_model", "ai_on", "ollama", "ai_after_prepare" }, SelectedIndex = 0 };
         var value = new TextBox { Header = "Value (JSON or text; null resets)" };
         var output = new TextBlock { TextWrapping = TextWrapping.Wrap };
-        var backend = new ComboBox { Header = "Model backend", ItemsSource = new[] { "whisper", "tinyasr", "ollama" }, SelectedIndex = 0 };
+        var backend = new ComboBox { Header = "Model backend", ItemsSource = new[] { "whisper", "ollama" }, SelectedIndex = 0 };
         var model = new TextBox { Header = "Model name" };
         var provider = new ComboBox { Header = "AI provider", ItemsSource = new[] { "ollama", "anthropic", "openai", "opencode" }, SelectedIndex = 0 };
         var providerModel = new TextBox { Header = "Provider model (optional)" };

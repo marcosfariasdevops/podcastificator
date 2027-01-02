@@ -463,3 +463,26 @@ def test_summary_keeps_polling_if_preparation_finishes_during_discovery(tmp_path
     assert pending["busy"] and not pending["job"]["done"]
     finished = ws.summary(name)
     assert not finished["busy"] and finished["job"]["done"] and finished["stage"] == "edit"
+
+
+def test_web_prompt_updates_share_native_revisions(web):
+    from podcastificator import prompts, settings
+
+    call, _, _ = web
+    original = call("/api/settings")[1]["aiPrompts"]
+    names = original["names"]["revision"]
+    order = original["order"]["revision"]
+    # A native settings window saves a different prompt after the browser read.
+    native = settings.save_instruction("names", {"instruction": "Native names.", "revision": names})
+    status, saved = call("/api/settings/instruction/order", {"instruction": "Web order.", "revision": order})
+    assert status == 200 and saved["instruction"] == "Web order."
+    assert settings.load()["ai_prompts"] == {"names": "Native names.", "order": "Web order."}
+    # A stale web save or reset of the same prompt cannot erase the native change.
+    for text in ("Stale web names.", None):
+        status, _ = call("/api/settings/instruction/names", {"instruction": text, "revision": names})
+        assert status == 400
+        assert settings.ai_prompt("names") == "Native names."
+    status, saved = call("/api/settings/instruction/names", {"instruction": None, "revision": native["revision"]})
+    assert status == 200 and saved["instruction"] == prompts.DEFAULTS["names"]
+    assert settings.load()["ai_prompts"] == {"order": "Web order."}
+    assert call("/api/settings/instruction/unknown", {"instruction": "x", "revision": names})[0] == 400

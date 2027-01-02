@@ -16,6 +16,7 @@ The AI provider and its API keys stay in ai.yaml (aiprovider), which is readable
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -172,6 +173,37 @@ def ai_prompt(feature: str) -> str:
     v = load()["ai_prompts"]
     x = v.get(feature) if isinstance(v, dict) else None   # a hand-edited value that save() would refuse is the default
     return x if x is not None and prompts.problem(feature, x) is None else prompts.DEFAULTS[feature]
+
+
+def instruction_record(feature: str, snapshot: dict | None = None):
+    if feature not in prompts.DEFAULTS:
+        raise i18n.Invalid("err.ai_prompts_unknown", feature=feature, choices=", ".join(prompts.DEFAULTS), max=prompts.MAX_LENGTH)
+    custom = (load() if snapshot is None else snapshot)["ai_prompts"]
+    value = custom.get(feature) if isinstance(custom, dict) else None
+    effective = value if prompts.problem(feature, value) is None else prompts.DEFAULTS[feature]
+    return {"feature": feature, "instruction": effective, "default": prompts.DEFAULTS[feature],
+            "custom": value is not None and prompts.problem(feature, value) is None,
+            "revision": hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()}
+
+
+def save_instruction(feature: str, data: dict) -> dict:
+    """Compare and update one instruction without overwriting other features."""
+    if not isinstance(data, dict) or "instruction" not in data:
+        raise ValueError("Expected instruction.")
+
+    def mutate(snapshot):
+        record = instruction_record(feature, snapshot)
+        if data.get("revision") != record["revision"]:
+            raise i18n.Invalid("err.instruction_conflict")
+        custom = snapshot["ai_prompts"]
+        if custom is not None and not isinstance(custom, dict):
+            raise i18n.Invalid("err.ai_prompts_obj")
+        changed = dict(custom or {})
+        changed[feature] = data["instruction"]
+        return {"ai_prompts": changed}
+
+    saved = update(mutate)
+    return instruction_record(feature, saved)
 
 
 APPEARANCES = ("system", "light", "dark")

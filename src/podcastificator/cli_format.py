@@ -14,7 +14,7 @@ from pathlib import Path
 import typer
 import yaml
 
-from . import config, i18n, projects, prompts, settings, whispermodels
+from . import config, i18n, projects, settings, tinymodels, whispermodels
 from .cli_edit import Json
 from .protocol import emit
 
@@ -110,15 +110,14 @@ def _validate(path: Path, text: str, previous: str | None):
         model, compute = fmt.transcription.model, fmt.transcription.compute_type
         if not isinstance(model, str) or not model.strip():
             raise ValueError("Model must be text.")
+        # Preserve pre-existing imported model choices unless changed.
+        old_model = None
+        if previous is not None:
+            try:
+                old_model = config._merge(config.DEFAULTS, yaml.safe_load(previous), "")["transcription"]["model"]
+            except (ValueError, TypeError, AttributeError, KeyError, yaml.YAMLError):
+                pass
         if model != "tinyasr":
-            # New Whisper formats use the app's known models. Do not reject a
-            # pre-existing custom model unless the user changes it.
-            old_model = None
-            if previous is not None:
-                try:
-                    old_model = config._merge(config.DEFAULTS, yaml.safe_load(previous), "")["transcription"]["model"]
-                except (ValueError, TypeError, AttributeError, KeyError, yaml.YAMLError):
-                    pass
             if model != old_model or model in whispermodels.MODELS:
                 settings.CHECKS["whisper_model"](model)
             if settings.CHECKS["language"](fmt.language) != fmt.language:
@@ -147,6 +146,8 @@ def _validate(path: Path, text: str, previous: str | None):
     except (ValueError, TypeError, AttributeError, KeyError, OverflowError, RecursionError, yaml.YAMLError):
         # Do not echo the arbitrary YAML, which may contain private names or accidental credentials.
         raise i18n.Invalid("err.format_yaml") from None
+    if model == "tinyasr" and old_model != "tinyasr":
+        tinymodels.require_available()
 
 
 @format_cli.command("save")
@@ -175,38 +176,11 @@ def save(format_id: str, source: Path, as_json: Json = False):
     emit(_record(format_id, text), compact=as_json)
 
 
-def instruction_record(feature: str, snapshot: dict | None = None):
-    if feature not in prompts.DEFAULTS:
-        raise i18n.Invalid("err.ai_prompts_unknown", feature=feature, choices=", ".join(prompts.DEFAULTS), max=prompts.MAX_LENGTH)
-    custom = (settings.load() if snapshot is None else snapshot)["ai_prompts"]
-    value = custom.get(feature) if isinstance(custom, dict) else None
-    effective = value if prompts.problem(feature, value) is None else prompts.DEFAULTS[feature]
-    return {"feature": feature, "instruction": effective, "default": prompts.DEFAULTS[feature],
-            "custom": value is not None and prompts.problem(feature, value) is None,
-            "revision": _revision(json.dumps(value, sort_keys=True, ensure_ascii=False))}
-
-
 def instruction(feature: str, as_json: Json = False):
     """Read the effective, built-in and custom state of one AI instruction."""
-    emit(instruction_record(feature), compact=as_json)
+    emit(settings.instruction_record(feature), compact=as_json)
 
 
 def save_instruction(feature: str, source: Path, as_json: Json = False):
     """Update just one AI instruction from {instruction, revision}; null restores the built-in default."""
-    data = _payload(source)
-    if "instruction" not in data:
-        raise ValueError("Expected instruction.")
-
-    def mutate(snapshot):
-        record = instruction_record(feature, snapshot)
-        if data.get("revision") != record["revision"]:
-            raise i18n.Invalid("err.instruction_conflict")
-        custom = snapshot["ai_prompts"]
-        if custom is not None and not isinstance(custom, dict):
-            raise i18n.Invalid("err.ai_prompts_obj")
-        changed = dict(custom or {})
-        changed[feature] = data["instruction"]
-        return {"ai_prompts": changed}
-
-    saved = settings.update(mutate)
-    emit(instruction_record(feature, saved), compact=as_json)
+    emit(settings.save_instruction(feature, _payload(source)), compact=as_json)

@@ -422,6 +422,8 @@ def _handler(editor: Editor | None = None, ws: Workspace | None = None):
                         if self.command != "PUT":
                             return self._json(i18n.error_body(i18n.Invalid("err.method_not_allowed")), 405)
                         return self._json(save_settings(ws, body))
+                    if m := re.fullmatch(r"/api/settings/instruction/([^/]+)", path):
+                        return self._json(settings.save_instruction(unquote(m[1]), body))
                     if path == "/api/settings/folder":
                         return self._json(pick_folder())
                     if path == "/api/whisper-models/remove":
@@ -557,13 +559,15 @@ def themed(page: bytes, appearance: str | None = None, lang: str | None = None) 
 
 def settings_status(ws: Workspace) -> dict:
     """The Settings page's app-wide settings: the saved ones, and the episodes folder in use."""
-    return {"saved": settings.load(), "episodes": str(ws.root), "episodesShown": portal.host_path(str(ws.root)),
+    saved = settings.load()
+    return {"saved": saved, "episodes": str(ws.root), "episodesShown": portal.host_path(str(ws.root)),
             "episodesDefault": str(settings.default_episodes()), "episodesFixed": ws.fixed,
             "episodesFixedText": None if not ws.fixed else i18n.t("settings.set_by_cli") if ws.fixed == settings.COMMAND_LINE
             else i18n.t("settings.set_by", name=ws.fixed),
             "aiFeatures": {k: i18n.t(f"ai_feature.{k}") for k in settings.AI_FEATURES},
-            "aiPrompts": {k: {"text": settings.ai_prompt(k), "default": prompts.DEFAULTS[k], "answer": prompts.ANSWER[k]}
-                          for k in settings.AI_FEATURES},
+            "aiPrompts": {k: {"text": r["instruction"], "default": r["default"], "revision": r["revision"],
+                              "answer": prompts.ANSWER[k]}
+                          for k in settings.AI_FEATURES if (r := settings.instruction_record(k, saved))},
             "transcription": {"model": (d := config.defaults())["transcription"]["model"], "language": d["language"]},
             "window": notices.BUS.attached, "picker": portal.available(), "flatpak": bool(os.environ.get("FLATPAK_ID"))}
 

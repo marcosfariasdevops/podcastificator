@@ -42,6 +42,8 @@ formats, commands and files.
 
 ### Fixed
 
+- Native and browser AI instruction edits share per-feature revision checks; stale saves cannot erase another client’s changes. New TinyASR formats require a supported backend.
+
 - An interrupted upload can no longer leave a partial clip for the next audio import. The web editor refuses uploads while the episode is busy.
 
 ## [0.8.0] - 2026-12-30

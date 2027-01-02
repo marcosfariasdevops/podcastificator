@@ -393,3 +393,21 @@ with locked(root / "config.lock"):
             if process is not None and process.poll() is None:
                 process.terminate()
                 process.wait(timeout=5)
+
+
+def test_tinyasr_format_requires_backend_for_new_model(monkeypatch):
+    from podcastificator import tinymodels
+
+    monkeypatch.setattr(tinymodels, "find_spec", lambda _: None)
+    raw = "name: Tiny\nlanguage: en\ntranscription: {model: tinyasr}\n"
+    failed = invoke("format", "save", "tiny", "-", data={"yaml": raw, "revision": None}, exit_code=1)
+    assert failed["error"]["code"] == "err.tinyasr_unavailable"
+    path = config.formats_dir() / "tiny.yaml"
+    assert not path.exists()
+    # Imported formats can still be edited without changing their model.
+    path.write_text(raw, encoding="utf-8")
+    old = invoke("format", "show", "tiny")
+    saved = invoke("format", "save", "tiny", "-", data={"yaml": raw + "# note\n", "revision": old["revision"]})
+    assert saved["yaml"].endswith("# note\n")
+    monkeypatch.setattr(tinymodels, "find_spec", lambda _: object())
+    assert invoke("format", "save", "new-tiny", "-", data={"yaml": raw, "revision": None})["yaml"] == raw
