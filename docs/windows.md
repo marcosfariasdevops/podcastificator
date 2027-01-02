@@ -28,7 +28,7 @@ does not store projects in the read-only application installation folder.
 ## Workflow
 
 Create an episode from a show format, import recordings and prepare them. Select a clip
-and select a word to cut/restore it (scissors icon) or correct its text (pencil icon). Restore the original word separately from its cut state. Use the standard GridView keyboard selection, Delete to cut/restore, F2 to correct, Ctrl+F to find in the clip, F3 to find next and Ctrl+S to save. Move or drop clips, save, or undo. Preview renders the current cuts without publishing an export and displays the
+and select a word to cut/restore it (scissors icon) or correct its text (pencil icon). Restore the original word separately from its cut state. Use the standard GridView keyboard selection, Delete to cut/restore, F2 to correct, Ctrl+F to find in the clip, F3 to find next and Ctrl+S to save. Move or drop clips, save, or undo and redo pending edits. Preview renders the current cuts without publishing an export and displays the
 word currently playing. Export saves pending cuts and produces a scored version. Inspect a selected export to see its waveform, play the published file and jump to timed findings when the score is current. Check or
 restore a selected export; existing versions are retained. Prepare and render report progress
 and support cooperative cancellation. Model and AI commands use an indeterminate busy state; the CLI does not currently stream their progress or cancellation. After a conflict or external change, discard pending

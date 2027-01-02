@@ -32,6 +32,11 @@ Kirigami.ApplicationWindow {
         episode.chooseWord(0, false)
         const original = episode.selectedOriginal
         episode.toggleWord(0)
+        if (!episode.dirty || !episode.undoPending() || episode.dirty)
+            return false
+        if (!episode.redoPending() || !episode.dirty || !episode.undoPending() || episode.dirty)
+            return false
+        episode.toggleWord(0)
         const cuts = JSON.stringify(episode.selection.cut)
         episode.correctWord(0, "corrected")
         if (episode.selectedText !== "corrected" || JSON.stringify(episode.selection.clips) !== before ||
@@ -41,6 +46,35 @@ Kirigami.ApplicationWindow {
         if (episode.selectedText !== original || JSON.stringify(episode.selection.cut) !== cuts
                 || episode.clock(65) !== "1:05"
                 || episode.findingText({kind: "hard_cut", start: 65}).indexOf("1:05") < 0)
+            return false
+        const suggestion = {clip: episode.activeClip, words: [1], text: ["everyone"]}
+        episode.suggestions = {corrections: [suggestion], proposals: []}
+        episode.acceptSuggestion(suggestion, true)
+        // Overlapping AI proposals can be accepted twice. A no-op must not erase redo.
+        episode.toggleWord(0)
+        if (!episode.undoPending() || !episode.redoStack.length)
+            return false
+        const undoCount = episode.undoStack.length
+        const redoCount = episode.redoStack.length
+        const dirtyBefore = episode.dirty
+        const noOp = {clip: episode.activeClip, words: [1], text: ["everyone"]}
+        episode.suggestions = {corrections: [noOp], proposals: []}
+        episode.acceptSuggestion(noOp, true)
+        if (episode.undoStack.length !== undoCount || episode.redoStack.length !== redoCount ||
+                episode.dirty !== dirtyBefore)
+            return false
+        if (episode.wordText(1) !== "everyone" || !episode.undoPending() || episode.wordText(1) === "everyone")
+            return false
+        if (!episode.redoPending() || episode.wordText(1) !== "everyone" || !episode.undoPending())
+            return false
+        const kept = episode.selection
+        episode.selection = null
+        episode.resetHistory()
+        if (episode.undoStack.length || episode.redoStack.length || episode.undoPending() || episode.redoPending())
+            return false
+        episode.selection = kept
+        episode.resetHistory()
+        if (episode.undoStack.length !== 0)
             return false
         episode.inspection = {name: "smoke.mp3", url: "file:///tmp/smoke.mp3", scoreStatus: "current",
             waveform: {duration: 1, min: [-0.2], max: [0.2], silences: []},
