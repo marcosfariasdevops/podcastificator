@@ -752,6 +752,8 @@
   "settings.prompts.changed": "changed",
   "settings.prompts.fixed": "Always added after it, so the app can read the answer:",
   "settings.prompts.hint": "What each AI feature is asked, in your words. A show can have its own under ai.prompts in its format file, which wins over these.",
+  "settings.prompts.reload": "Discard draft and reload",
+  "settings.prompts.reloaded": "Saved instruction reloaded.",
   "settings.prompts.restore": "Restore default",
   "settings.prompts.save": "Save",
   "settings.prompts.saved": "Saved. It applies to the next AI job.",

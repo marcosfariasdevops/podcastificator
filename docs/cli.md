@@ -126,4 +126,4 @@ using the pending cuts and returns its file URL, duration, and `words`. Each wor
 contains its start and end in preview seconds, clip ID, and zero-based source word index.
 The edit revision must still match. Previewing leaves `edit.md` and export history intact.
 
-The browser instruction editor uses the same per-feature revision contract as native clients. A stale edit is rejected; reload the instruction before retrying. New or changed TinyASR formats require the backend to be available; unchanged imported formats can still be edited.
+The browser instruction editor uses the same per-feature revision contract as native clients. A stale edit is rejected; the browser offers Discard draft and reload to read the latest instruction before retrying. New or changed TinyASR formats require the backend to be available; unchanged imported formats can still be edited.

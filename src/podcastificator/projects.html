@@ -610,39 +610,57 @@ function wireAiFeatures(g) {
 
 // The instruction of each AI feature, which the user can change; the answer format is shown but fixed (prompts.py).
 const drafts = {};   // {feature: {text, revision}}: preserve both the draft and its original revision on redraw
+const promptPending = new Set();
 let shownPrompt = "";   // the address whose instruction was scrolled to, so a redraw does not scroll again
 function promptsForm(g) {
   const open = location.hash.split("/")[2];   // #settings/ai/<feature> opens the one of that feature
   return group(esc(t("settings.prompts.title")), Object.entries(g.aiPrompts).map(([k, p]) => expander(
     `<span id="prompt-${esc(k)}">${esc(g.aiFeatures[k])}</span> <small class="mute" data-changed="${esc(k)}" ${p.text === p.default ? "hidden" : ""}>${esc(t("settings.prompts.changed"))}</small>`,
-    `<textarea rows="6" data-prompt="${esc(k)}" aria-labelledby="prompt-${esc(k)}">${esc(drafts[k]?.text ?? p.text)}</textarea>
+    `<textarea rows="6" data-prompt="${esc(k)}" aria-labelledby="prompt-${esc(k)}" ${promptPending.has(k) ? "disabled" : ""}>${esc(drafts[k]?.text ?? p.text)}</textarea>
      <p class="mute">${esc(t("settings.prompts.fixed"))}</p><p class="mute"><code>${esc(p.answer)}</code></p>
-     <p><button type="button" data-prompt-save="${esc(k)}">${esc(t("settings.prompts.save"))}</button>
-       <button type="button" class="quiet" data-prompt-reset="${esc(k)}">${esc(t("settings.prompts.restore"))}</button>
+     <p><button type="button" data-prompt-save="${esc(k)}" ${promptPending.has(k) ? "disabled" : ""}>${esc(t("settings.prompts.save"))}</button>
+       <button type="button" class="quiet" data-prompt-reset="${esc(k)}" ${promptPending.has(k) ? "disabled" : ""}>${esc(t("settings.prompts.restore"))}</button>
+       <button type="button" class="quiet" data-prompt-reload="${esc(k)}" ${promptPending.has(k) ? "disabled" : ""}>${esc(t("settings.prompts.reload"))}</button>
        <span class="mute" role="status" data-prompt-msg="${esc(k)}">${k in drafts ? esc(t("settings.prompts.unsaved")) : ""}</span></p>`, k === open || k in drafts)).join(""), { desc: esc(t("settings.prompts.hint")) });
 }
 function wirePrompts(g) {
   const at = (attr, k) => document.querySelector(`[data-${attr}="${k}"]`);
-  const put = async (k, text) => {
+  const run = async (k, request, message) => {
+    if (promptPending.has(k)) return;
+    promptPending.add(k);
     const msg = at("prompt-msg", k), area = at("prompt", k);
-    const controls = [area, at("prompt-save", k), at("prompt-reset", k)];
+    const controls = [area, at("prompt-save", k), at("prompt-reset", k), at("prompt-reload", k)];
     controls.forEach(c => c.disabled = true);
     try {
-      const revision = drafts[k]?.revision ?? g.aiPrompts[k].revision;
-      const got = await api("/api/settings/instruction/" + encodeURIComponent(k), { method: "POST", body: JSON.stringify({ instruction: text, revision }) });
-      g.aiPrompts[k] = { ...g.aiPrompts[k], text: got.instruction, default: got.default, revision: got.revision };
-      delete drafts[k]; area.value = got.instruction;
-      at("changed", k).hidden = !got.custom;
-      msg.className = "mute"; msg.textContent = t("settings.prompts.saved");
-    } catch (e) { msg.className = "err"; msg.textContent = e.message; }
-    finally { controls.forEach(c => c.disabled = false); }
+      const got = await request();
+      g.aiPrompts[k] = { ...g.aiPrompts[k], ...got };
+      delete drafts[k];
+      if (area.isConnected) {
+        area.value = got.text; at("changed", k).hidden = got.text === got.default;
+        msg.className = "mute"; msg.textContent = t(message);
+      }
+    } catch (e) {
+      const current = at("prompt-msg", k);
+      if (current) { current.className = "err"; current.textContent = e.message; }
+    } finally {
+      promptPending.delete(k);
+      if (area.isConnected) controls.forEach(c => c.disabled = false);
+      else if (location.hash.split("/")[1] === "ai") await settings();
+    }
   };
+  const put = (k, text) => run(k, async () => {
+    const revision = drafts[k]?.revision ?? g.aiPrompts[k].revision;
+    const got = await api("/api/settings/instruction/" + encodeURIComponent(k), { method: "POST", body: JSON.stringify({ instruction: text, revision }) });
+    return { text: got.instruction, default: got.default, revision: got.revision };
+  }, "settings.prompts.saved");
+  const reload = k => run(k, async () => (await api("/api/settings")).aiPrompts[k], "settings.prompts.reloaded");
   document.querySelectorAll("[data-prompt]").forEach(a => a.oninput = () => {
     const k = a.dataset.prompt, msg = at("prompt-msg", k);
     drafts[k] = { text: a.value, revision: drafts[k]?.revision ?? g.aiPrompts[k].revision }; msg.className = "mute"; msg.textContent = t("settings.prompts.unsaved");
   });
   document.querySelectorAll("[data-prompt-save]").forEach(b => b.onclick = () => put(b.dataset.promptSave, at("prompt", b.dataset.promptSave).value));
   document.querySelectorAll("[data-prompt-reset]").forEach(b => b.onclick = () => put(b.dataset.promptReset, null));
+  document.querySelectorAll("[data-prompt-reload]").forEach(b => b.onclick = () => reload(b.dataset.promptReload));
   if (shownPrompt === location.hash) return;
   shownPrompt = location.hash;
   at("prompt", location.hash.split("/")[2])?.closest("details").scrollIntoView({ block: "center" });

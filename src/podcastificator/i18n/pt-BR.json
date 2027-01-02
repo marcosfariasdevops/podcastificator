@@ -752,6 +752,8 @@
   "settings.prompts.changed": "alterada",
   "settings.prompts.fixed": "Sempre acrescentado depois, para o app conseguir ler a resposta:",
   "settings.prompts.hint": "O que se pede à IA em cada recurso, com as suas palavras. Um programa pode ter as próprias em ai.prompts no arquivo de formato, e elas valem no lugar destas.",
+  "settings.prompts.reload": "Descartar rascunho e recarregar",
+  "settings.prompts.reloaded": "Instrução salva recarregada.",
   "settings.prompts.restore": "Restaurar padrão",
   "settings.prompts.save": "Salvar",
   "settings.prompts.saved": "Salvo. Vale a partir da próxima tarefa de IA.",
