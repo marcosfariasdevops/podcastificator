@@ -39,6 +39,8 @@ AI suggestions use the saved edit. Accept individual corrections or cuts, then s
 
 ## KDE Flatpak
 
+When `podcastificator-kde.flatpak` is attached to a release, install it with `flatpak install --user podcastificator-kde.flatpak` and run `flatpak run dev.marcosfarias.Podcastificator.Kde`. The GTK Flatpak remains separate.
+
 CI builds and installs the x86-64 KDE Flatpak with its own CLI, Python and FFmpeg on the KDE 6.11
 runtime. The app has access to the default Music/Podcastificator folder. Import uses the Qt file
 dialog and the desktop file chooser portal where available. A custom library folder must be

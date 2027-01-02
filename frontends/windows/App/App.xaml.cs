@@ -25,6 +25,9 @@ public partial class App : Application
         }
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
+        catch (ArgumentException) { }
+        catch (NotSupportedException) { }
+        catch (System.Security.SecurityException) { }
     }
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {

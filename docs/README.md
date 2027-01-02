@@ -16,6 +16,7 @@ How podcastificator works, step by step, with diagrams of the main flows. The [R
 | [Flatpak](flatpak.md) | the package, what is in it, its permissions and its CI build |
 | [Releasing](releasing.md) | versions, the changelog and cutting a release |
 | [Testing and the gate](testing.md) | what CI runs, review tiers and auto-merge |
+| [Native release acceptance](native-acceptance.md) | real desktop, accessibility and parity verification |
 
 [features/](features/) holds the plans of features built in batches.
 
