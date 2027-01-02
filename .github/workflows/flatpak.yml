@@ -48,7 +48,7 @@ jobs:
     permissions:
       contents: read
     env:
-      # only a release (the tag, through workflow_call) or a manual run needs the bundle file
+      # a release/preflight requests the bundle explicitly; a manual run or a tag also builds it
       BUNDLE: ${{ inputs.bundle == true || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
