@@ -1,6 +1,6 @@
 # Native release acceptance
 
-This is the manual test protocol for issues #184 and #182. The automated CLI, Flatpak build, and WinUI UI Automation smoke are useful prerequisites; they do **not** establish that keyboard navigation, playback, localization, layout, or screen-reader behavior works in real use. Do not check off the release gate from those jobs alone.
+This is the manual test protocol for issues #184 and #182. The automated CLI, Flatpak build, and WinUI UI Automation smoke are useful prerequisites; they do **not** establish that keyboard navigation, playback, localization, layout, or screen-reader behavior works in real use. Do not check off the stable release gate from those jobs alone. An explicitly marked release candidate may be distributed for testing with interactive acceptance recorded as **not run**, but it must not replace the latest stable release.
 
 ## Environment and evidence
 

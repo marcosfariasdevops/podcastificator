@@ -65,7 +65,10 @@ jobs:
           $env:XDG_CONFIG_HOME = "$env:RUNNER_TEMP\msix-config"
           $env:PODCASTIFICATOR_EPISODES = "$env:RUNNER_TEMP\msix-episodes"
           $env:PYTHONUTF8 = '1'
-          $version = (uv version --short).Trim() + '.0'
+          $projectVersion = (uv version --short).Trim()
+          if ($projectVersion -notmatch '^(\d+\.\d+\.\d+)(rc\d+)?$') { throw "Unsupported MSIX version: $projectVersion" }
+          # CI-only MSIX identity uses the numeric release core, not the PEP 440 suffix.
+          $version = $Matches[1] + '.0'
           packaging/windows/package.ps1 -App native -Cli dist/podcastificator-cli -Output "$PWD\Podcastificator-Windows-x64.msix" -Version $version
           packaging/windows/package.ps1 -App native -Cli dist/podcastificator-cli -Output "$env:RUNNER_TEMP\first.msix" -Version '0.0.0.1'
           Copy-Item Podcastificator-Windows-x64.msix "$env:RUNNER_TEMP\upgrade.msix"
