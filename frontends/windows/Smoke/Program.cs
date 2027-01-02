@@ -47,6 +47,33 @@ var marked = (JsonObject)JsonNode.Parse("""
     """)!;
 Check(TranscriptWord.Correct(marked, "001", 0, "olá"), "Original markup incorrectly blocks correction");
 Check(TranscriptWord.Clear(marked, "001", 0) && TranscriptWord.Display(marked, "001", 0) == "<olá>", "Original markup could not be restored");
+var history = new EditHistory();
+var beforeSuggestion = (JsonObject)JsonNode.Parse("""{"revision":"r1","cut":{},"text":{},"dropped":[],"order":["001"]}""")!;
+history.Remember(EditHistory.Snapshot(beforeSuggestion));
+beforeSuggestion["text"] = new JsonObject { ["001"] = new JsonObject { ["0"] = "corrected" } };
+var undone = history.Undo(EditHistory.Snapshot(beforeSuggestion));
+Check(undone != null && undone["text"]!.ToJsonString() == "{}", "Suggestion undo did not restore the previous text");
+var redone = history.Redo(undone!);
+Check(redone != null && redone["text"]!["001"]!["0"]!.ToString() == "corrected", "Suggestion redo lost the accepted correction");
+var noOp = (JsonObject)JsonNode.Parse("""{"clips":{"001":{"words":[{"t":"original"}]}},"text":{},"cut":{},"revision":"r1","dropped":[],"order":["001"]}""")!;
+history.Clear();
+history.Remember(EditHistory.Snapshot(noOp));
+Check(TranscriptWord.Correct(noOp, "001", 0, "corrected"), "Correction setup failed");
+var noOpUndo = history.Undo(EditHistory.Snapshot(noOp));
+noOp["text"] = noOpUndo!["text"]!.DeepClone();
+var beforeNoOp = EditHistory.Snapshot(noOp);
+if (TranscriptWord.Correct(noOp, "001", 0, "original")) history.Remember(beforeNoOp);
+Check(history.RedoCount == 1 && history.Redo(EditHistory.Snapshot(noOp))?["text"]?["001"]?["0"]?.ToString() == "corrected", "No-op correction discarded redo");
+history.Clear();
+Check(history.UndoCount == 0 && history.RedoCount == 0 && history.Undo(EditHistory.Snapshot(beforeSuggestion)) == null,
+    "Cleared history still undid a lifecycle change");
+history.Remember(EditHistory.Snapshot(beforeSuggestion));
+Check(history.UndoCount == 1, "Failed-split history was not retained");
+var currentInspection = (JsonObject)JsonNode.Parse("""{"name":"ep-v1.mp3","scoreStatus":"current","findings":[{"kind":"hard_cut","start":1.5}]}""")!;
+Check(Inspection.Matches(currentInspection, "ep-v1.mp3") && Inspection.CanJump(currentInspection) && Inspection.FindingStart(currentInspection, 0) == 1.5,
+    "Current inspection helpers failed");
+currentInspection["scoreStatus"] = "stale";
+Check(!Inspection.CanJump(currentInspection) && Inspection.FindingStart(currentInspection, 0) == null, "Stale inspection still allowed finding jumps");
 var topic = (JsonObject)JsonNode.Parse("""{"revision":"rev","result":{"clip":"001","cuts":[5.25],"labels":["Opening","Discussion"]}}""")!;
 var topicPreview = TopicSplit.Read(topic, "rev", "001", 2);
 Check(topicPreview.Cuts.SequenceEqual(new[] { "5.25" }) && topicPreview.Labels[1] == "Discussion", "Topic boundaries or labels lost");
@@ -90,6 +117,32 @@ if (args.Length > 1)
     await cli.RunAsync(["edit", "undo", episode, "--revision", applied["revision"]!.ToString()]);
     var rendered = await cli.RunAsync(["render", episode], progress: progress.Add);
     Check(File.Exists(rendered["path"]!.ToString()), "Missing rendered audio");
+    var inspected = await cli.RunAsync(["project", "inspect-render", episode, Path.GetFileName(rendered["path"]!.ToString()), "--max-points", "64"]);
+    Check(inspected["kind"]!.ToString() == "render" && inspected["scoreStatus"]!.ToString() == "current", "Render inspection missing a current score");
+    Check(((JsonArray)inspected["waveform"]!["min"]!).Count > 0, "Render inspection returned no waveform");
+    Check(Inspection.Matches(inspected, Path.GetFileName(rendered["path"]!.ToString())) && Inspection.CanJump(inspected),
+        "Inspection helpers rejected a current export");
+    using (var cancellation = new CancellationTokenSource())
+    {
+        cancellation.Cancel();
+        try
+        {
+            await cli.RunAsync(["project", "inspect-render", episode, Path.GetFileName(rendered["path"]!.ToString())],
+                progress: _ => { }, cancellation: cancellation.Token);
+            throw new Exception("Expected inspection cancellation");
+        }
+        catch (OperationCanceledException) { }
+    }
+    var scorePath = rendered["path"]!.ToString();
+    scorePath = scorePath[..scorePath.LastIndexOf('.')] + ".score.json";
+    if (File.Exists(scorePath))
+    {
+        var stale = JsonNode.Parse(File.ReadAllText(scorePath))!.AsObject();
+        stale.Remove("render_source");
+        File.WriteAllText(scorePath, stale.ToJsonString());
+        var restaled = await cli.RunAsync(["project", "inspect-render", episode, Path.GetFileName(rendered["path"]!.ToString())]);
+        Check(restaled["scoreStatus"]!.ToString() == "stale" && !Inspection.CanJump(restaled), "Stale score still offered finding jumps");
+    }
     var score = await cli.RunAsync(["check", episode]);
     Check(score["score"]!["overall"]!.GetValue<int>() >= 0, "Missing score");
 }

@@ -83,6 +83,9 @@ def test_episode_check_reports_dead_air_with_its_source_and_loudness(tmp_path):
     notes, sc = check.episode(ep, cut, [], loudness=-16, check=SETTINGS, max_duration=6)
     assert notes[0].startswith("dead air 2.0s at 0:03 (ep @ 0:03.0)")
     assert any(n.startswith("episode loudness") for n in notes)
+    (finding,) = [f for f in sc["findings"] if f["kind"] == "dead_air"]
+    assert finding["start"] == pytest.approx(3, abs=.1)
+    assert finding["end"] == pytest.approx(5, abs=.1)
     by = {m["key"]: m for m in sc["metrics"]}
     assert by["dead_air"]["score"] == 80 and by["length"]["score"] < 100
     assert "clip_match" not in by and "noise" not in by       # no clips given: nothing to rate them on
