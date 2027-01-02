@@ -56,6 +56,7 @@ class SiteTest(unittest.TestCase):
                 self.assertNotIn("script", page.tags)
                 self.assertIn("#main", page.links)
                 self.assertIn("https://github.com/marcosfariasdevops/podcastificator/releases/latest", page.links)
+                self.assertIn("https://github.com/marcosfariasdevops/podcastificator/releases/tag/v0.9.0rc1", page.links)
                 self.assertIn("pt-br/" if lang == "en" else "../", page.links)
                 html = path.read_text(encoding="utf-8")
                 for asset in ("podcastificator-kde.flatpak", "Podcastificator-Windows-native-x64.zip",

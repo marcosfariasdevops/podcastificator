@@ -13,6 +13,10 @@ on:
       - 'src/podcastificator/app/icon.svg'
       - '.github/workflows/site.yml'
   workflow_dispatch:
+  workflow_run:
+    workflows: [release]
+    types: [completed]
+    branches: [main]
 
 permissions: {}
 
@@ -22,12 +26,14 @@ concurrency:
 
 jobs:
   build:
+    if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: read
     outputs:
       pages: ${{ steps.pages.outputs.enabled }}
+      candidate: ${{ steps.candidate.outputs.published }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -41,14 +47,38 @@ jobs:
         run: |
           enabled=$(gh api "repos/$GITHUB_REPOSITORY" --jq .has_pages)
           echo "enabled=$enabled" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+      - name: Verify the release candidate is public
         if: steps.pages.outputs.enabled == 'true'
+        id: candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The main push may arrive before release publication. Keep the previous site
+          # live in that case; the successful release workflow triggers another check.
+          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/v0.9.0rc1" > candidate.json; then
+            python3 - <<'PY_GATE'
+          import json, os
+          with open("candidate.json") as f:
+              release = json.load(f)
+          required = {"podcastificator.flatpak", "Podcastificator-Windows-x64.zip",
+                      "Podcastificator-macOS-arm64.zip", "podcastificator-kde.flatpak",
+                      "Podcastificator-Windows-native-x64.zip", "SHA256SUMS"}
+          names = {a["name"] for a in release["assets"] if a["size"] > 0 and a["state"] == "uploaded"}
+          ok = release["tag_name"] == "v0.9.0rc1" and release["prerelease"] and not release["draft"] and required <= names
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              print(f"published={str(ok).lower()}", file=out)
+          PY_GATE
+          else
+            echo "published=false" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        if: steps.pages.outputs.enabled == 'true' && steps.candidate.outputs.published == 'true'
         with:
           path: site/dist
 
   deploy:
     needs: build
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.build.outputs.pages == 'true'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.build.outputs.pages == 'true' && needs.build.outputs.candidate == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

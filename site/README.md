@@ -10,7 +10,7 @@ python3 site/check_site.py
 python3 -m http.server 8000 --directory site/dist
 ```
 
-The site uses the real application icon at build time and illustrates a text edit, rather than presenting a mockup as a screenshot. Download links point to the latest published release; link to its notes and documentation rather than guessing asset names. Do not describe features in development as published.
+The site uses the real application icon at build time and illustrates a text edit, rather than presenting a mockup as a screenshot. The native preview links point to the exact published RC; the stable link remains /releases/latest. Link to notes and documentation rather than guessing asset names. The deploy job checks that the RC and all expected assets are public before publishing the new pages. Do not describe features in development as published.
 
 ## GitHub Pages
 
