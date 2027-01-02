@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import threading
 from enum import StrEnum
@@ -13,13 +14,17 @@ from typing import Annotated
 
 import typer
 
-from . import aiprovider, i18n, localai, settings, tinymodels, whispermodels
+from . import aiprovider, cli_format, contentorder, i18n, localai, settings, tinymodels, whispermodels
 from .cli_edit import Json, _editor, _read
 from .protocol import emit
 
 model = typer.Typer(no_args_is_help=True, help="Manage local models.")
 ai = typer.Typer(no_args_is_help=True, help="Select an AI provider and generate suggestions.")
 config = typer.Typer(no_args_is_help=True, help="Read and change application settings.")
+
+
+ai.command("instruction")(cli_format.instruction)
+ai.command("save-instruction")(cli_format.save_instruction)
 
 
 class Backend(StrEnum):
@@ -87,11 +92,15 @@ def provider(name: str | None = typer.Argument(None), model_name: str | None = t
     """Show or select a provider. Supply cloud credentials through the environment."""
     if model_name and not name:
         raise typer.BadParameter("--model requires a provider.")
+    if model_name is not None and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/:@+-]{0,255}", model_name.strip()):
+        raise typer.BadParameter("Invalid model name.")
     if name:
         if name == "ollama" and model_name:
             settings.save({"ollama_model": model_name})
         aiprovider.save(name, models={name: model_name} if model_name and name != "ollama" else None)
-    emit({"provider": aiprovider.provider(), "providers": list(aiprovider.PROVIDERS),
+    active = aiprovider.provider()
+    chosen = contentorder.model() if active == "ollama" else aiprovider.model(active)
+    emit({"provider": active, "model": chosen, "providers": list(aiprovider.PROVIDERS),
           "cloud": {p: {"configured": bool(aiprovider.api_key(p))} for p in aiprovider.CLOUD}}, compact=as_json)
 
 
