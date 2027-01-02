@@ -20,5 +20,6 @@
     <Compile Include="../CliClient.cs" Link="CliClient.cs" />
     <Compile Include="../EditHistory.cs" Link="EditHistory.cs" />
     <Compile Include="../Inspection.cs" Link="Inspection.cs" />
+   <Compile Include="../ActionAvailability.cs" Link="ActionAvailability.cs" />
   </ItemGroup>
 </Project>
