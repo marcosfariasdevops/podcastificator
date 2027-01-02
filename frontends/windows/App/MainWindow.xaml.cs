@@ -185,8 +185,38 @@ public sealed partial class MainWindow : Window
         if (selectedIndex >= 0 && selectedIndex < rows.Count) Words.SelectedIndex = selectedIndex;
         UpdateWordActions();
     }
+    private void UpdateActionAvailability()
+    {
+        // SelectionChanged can run before InitializeComponent has finished.
+        if (Suggestions == null || Busy == null) return;
+        var order = ArrayOf(selection?["order"]);
+        int clipIndex = order.ToList().FindIndex(n => n?.ToString() == (Clips.SelectedItem as string));
+        var renders = ArrayOf(info?["renders"]);
+        int renderIndex = Renders.SelectedIndex;
+        bool hasRender = renderIndex >= 0 && renderIndex < renders.Count;
+        var state = new ActionAvailability(Busy.IsActive, current?.Path != null && info != null,
+            ArrayOf(info?["clips"]).Count > 0, selection != null, dirty, clipIndex, order.Count,
+            hasRender, hasRender && inspection?["url"] != null &&
+                Inspection.Matches(inspection, renders[renderIndex]?["name"]?.ToString() ?? ""));
+        RefreshAction.IsEnabled = NewEpisodeAction.IsEnabled = state.Idle;
+        SettingsAction.IsEnabled = state.Settings;
+        ImportAction.IsEnabled = state.Import;
+        PrepareAction.IsEnabled = state.Prepare;
+        ExportAction.IsEnabled = PreviewAction.IsEnabled = UndoAction.IsEnabled = state.Edit;
+        MoveEarlierAction.IsEnabled = state.MoveEarlier;
+        MoveLaterAction.IsEnabled = state.MoveLater;
+        DropAction.IsEnabled = SplitAction.IsEnabled = state.Clip;
+        InspectAction.IsEnabled = CheckAction.IsEnabled = state.Render;
+        PlayExportAction.IsEnabled = state.PlayExport;
+        RestoreAction.IsEnabled = state.Restore;
+        OpenExportsAction.IsEnabled = state.Project;
+        SuggestAction.IsEnabled = Features.IsEnabled = state.Suggest;
+        Clips.IsEnabled = Words.IsEnabled = state.Edit;
+        Findings.IsEnabled = state.PlayExport;
+    }
     private void UpdateWordActions()
     {
+        UpdateActionAvailability();
         // SelectionChanged may fire while XAML is still creating the named controls.
         if (CutWord == null || CorrectWord == null || RestoreWord == null || WordSearch == null || FindWord == null || SelectedWordDetails == null || SaveEdits == null || RedoEdits == null) return;
         bool hasClip = !Busy.IsActive && selection != null && Clips.SelectedItem is string cid && selection["clips"]?[cid]?["words"] is JsonArray;
@@ -460,6 +490,7 @@ public sealed partial class MainWindow : Window
     {
         // Invalidate in-flight requests too, even before they populate inspection.
         ClearInspection();
+        UpdateActionAvailability();
     }
     private Brush ThemeBrush(string key, byte alpha = 255)
     {
