@@ -3,7 +3,7 @@ name: flatpak
 # Build the Flatpak (packaging/flatpak) on the runner with the GNOME 51 SDK from Flathub, then smoke-test it: the CLI
 # runs, the runtime's ffmpeg reads every input format and has the filters and encoders, a clip transcribes, and
 # the app window's GTK 4, libadwaita and WebKitGTK 6.0 import. A pull request tests the build and makes no bundle file;
-# the release workflow calls it on a tag for the bundle, so pull requests into main (the release one from dev) skip it.
+# the release workflow explicitly requests a bundle for preflight and publication.
 # A push to dev runs it too, to save the GNOME runtime cache the pull requests restore.
 on:
   pull_request:
@@ -29,12 +29,16 @@ on:
       - .github/workflows/flatpak.yml
   workflow_dispatch:
   workflow_call:
+    inputs:
+      bundle:
+        type: boolean
+        default: false
 
 permissions: {}
 
 # why: a newer push of a pull request makes its running build stale
 concurrency:
-  group: flatpak-${{ github.event.pull_request.number || github.ref }}
+  group: flatpak-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -44,8 +48,8 @@ jobs:
     permissions:
       contents: read
     env:
-      # only a release (the tag, through workflow_call) or a manual run needs the bundle file
-      BUNDLE: ${{ github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') }}
+      # a release/preflight requests the bundle explicitly; a manual run or a tag also builds it
+      BUNDLE: ${{ inputs.bundle == true || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:

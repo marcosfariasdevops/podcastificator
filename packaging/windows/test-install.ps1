@@ -1,15 +1,16 @@
-param([Parameter(Mandatory=$true)][string]$First,[Parameter(Mandatory=$true)][string]$Upgrade)
+param([Parameter(Mandatory=$true)][string]$First,[Parameter(Mandatory=$true)][string]$Upgrade,[string]$Portable)
 $ErrorActionPreference = 'Stop'
 # Verify that the installed WinUI app activates and actually discovers the existing project.
-function Test-NativeWindow($package) {
+function Test-NativeWindow($package, [string]$portablePath) {
     Add-Type -AssemblyName UIAutomationClient
     Add-Type -AssemblyName UIAutomationTypes
     $title = "Caf$([char]0xe9) $([char]0x2014) epis$([char]0xf3)dio"
     $started = Get-Date
-    $expectedPath = Join-Path $package.InstallLocation 'Podcastificator.exe'
+    $expectedPath = if ($portablePath) { Join-Path $portablePath 'Podcastificator.exe' } else { Join-Path $package.InstallLocation 'Podcastificator.exe' }
     $trace = Join-Path $env:RUNNER_TEMP ("podcastificator-startup-" + [guid]::NewGuid() + ".log")
     $env:PODCASTIFICATOR_STARTUP_LOG = $trace
-    $launcher = Start-Process -FilePath (Join-Path $env:LOCALAPPDATA "Microsoft\WindowsApps\podcastificator-native.exe") -PassThru
+    $launch = if ($portablePath) { $expectedPath } else { Join-Path $env:LOCALAPPDATA "Microsoft\WindowsApps\podcastificator-native.exe" }
+    $launcher = Start-Process -FilePath $launch -PassThru
     $deadline = $started.AddMinutes(2)
     $process = $null
     try {
@@ -83,4 +84,12 @@ try {
     Remove-Item "Cert:\LocalMachine\TrustedPeople\$($cert.Thumbprint)" -ErrorAction SilentlyContinue
     Remove-Item "Cert:\CurrentUser\My\$($cert.Thumbprint)" -ErrorAction SilentlyContinue
     Remove-Item $cer -ErrorAction SilentlyContinue
+}
+
+# Verify the exact extracted ZIP without MSIX registration or runner certificate.
+if ($Portable) {
+    $exe = Join-Path $Portable 'cli\podcastificator-cli.exe'
+    $projects = & $exe project list --json | ConvertFrom-Json
+    if ($LASTEXITCODE -or $projects.projects.Count -ne 1 -or $projects.projects[0].title -ne ("Caf$([char]0xe9) $([char]0x2014) epis$([char]0xf3)dio")) { throw 'Existing project missing in portable ZIP' }
+    Test-NativeWindow $null $Portable
 }
